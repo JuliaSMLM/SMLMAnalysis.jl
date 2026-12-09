@@ -9,14 +9,17 @@ of focused packages that each own one part of the SMLM analysis problem. This
 page is the map: what each package does, which step it backs, and when you might
 call it directly instead of through the pipeline.
 
-All packages share the core data types from **SMLMData** (`BasicSMLD`,
+All packages share the core data types from **SMLMCore** (`BasicSMLD`,
 `Emitter2DFit`, cameras), so values pass between them without conversion.
+SMLMData 0.7.2 and later re-exports the same types, so code written against
+SMLMData works unchanged.
 
 ## Dependency map
 
 ```
-SMLMData ............ core types (Emitter, Camera, BasicSMLD, ROIBatch) — no deps
+SMLMCore ............ core types (Emitter, Camera, BasicSMLD, ROIBatch) — no SMLM deps
    │
+   ├── SMLMio ............... file reading (MIC, SMART, SMITE)
    ├── SMLMBoxer ............ ROI detection from raw frames
    ├── GaussMLE ............. GPU-accelerated MLE PSF fitting
    ├── SMLMFrameConnection .. link blinks across frames (+ uncertainty calibration)
@@ -71,7 +74,7 @@ with provenance and on-disk diagnostics. Reach past it, straight to an upstream
 package, when:
 
 - You need a **capability the pipeline doesn't expose** — an upstream function or
-  option SMLMAnalysis doesn't surface. Because all packages share SMLMData types,
+  option SMLMAnalysis doesn't surface. Because all packages share SMLMCore types,
   you can pull `result.smld` out of a pipeline and pass it to any upstream
   function.
 - You are **developing or debugging one algorithm** in isolation and want its

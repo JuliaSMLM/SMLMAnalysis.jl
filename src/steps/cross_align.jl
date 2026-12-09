@@ -36,7 +36,7 @@ end
 Align multiple SMLDs to a common reference using entropy-based alignment.
 """
 function crossalign_step(
-        smlds::Vector{<:SMLMData.BasicSMLD}, cfg::CrossAlignConfig;
+        smlds::Vector{<:SMLMCore.BasicSMLD}, cfg::CrossAlignConfig;
         outdir::Union{String, Nothing} = nothing,
         step_number::Int = 0,
         verbose::Int = Verbosity.STANDARD
@@ -100,7 +100,7 @@ the aligned data if you need the mask there.
 anyway.
 """
 function _align_edge_geometry!(
-        aligned::Vector{<:SMLMData.BasicSMLD},
+        aligned::Vector{<:SMLMCore.BasicSMLD},
         info::SMLMDriftCorrection.AlignInfo
     )
     for i in 2:length(aligned)
@@ -143,7 +143,7 @@ Multi-target dispatch: cross-channel alignment. Modifies SMLDs. Accepts both
 `labels` and `colors` (every multi-target step does), but uses neither.
 """
 function analyze(
-        smlds::Vector{<:SMLMData.BasicSMLD}, cfg::CrossAlignConfig;
+        smlds::Vector{<:SMLMCore.BasicSMLD}, cfg::CrossAlignConfig;
         outdir = nothing, step_number::Int = 0, verbose::Int = Verbosity.STANDARD,
         labels::Vector{Symbol} = Symbol[], colors::Vector{Symbol} = Symbol[]
     )

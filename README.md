@@ -252,7 +252,8 @@ When `outdir` is set, each step writes to `outdir/01_detectfit/`, `outdir/02_fil
 ## JuliaSMLM Ecosystem
 
 ```
-SMLMData (core types: Emitter, Camera, BasicSMLD)
+SMLMCore (core types: Emitter, Camera, BasicSMLD)
+    +-- SMLMio (file reading: MIC, SMART, SMITE)
     +-- SMLMBoxer (ROI detection)
     +-- GaussMLE (GPU-accelerated MLE fitting)
     +-- SMLMFrameConnection (linking across frames)
@@ -265,7 +266,7 @@ SMLMData (core types: Emitter, Camera, BasicSMLD)
     +-- SMLMAnalysis (integrates all)
 ```
 
-All packages share [SMLMData.jl](https://github.com/JuliaSMLM/SMLMData.jl) types. Coordinates are in microns throughout.
+All packages share [SMLMCore.jl](https://github.com/JuliaSMLM/SMLMCore.jl) types ([SMLMData.jl](https://github.com/JuliaSMLM/SMLMData.jl) 0.7.2 and later re-exports the same types). Coordinates are in microns throughout.
 
 ## AI Assistant Guide
 

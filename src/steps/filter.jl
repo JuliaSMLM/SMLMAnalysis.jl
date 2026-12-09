@@ -20,7 +20,7 @@ Quality-based filtering of localizations. All criteria use `(min, max)` tuples.
 
 All filters default to `nothing` (disabled).
 """
-@kwdef struct FilterConfig <: SMLMData.AbstractSMLMConfig
+@kwdef struct FilterConfig <: SMLMCore.AbstractSMLMConfig
     # All filters use (min, max) tuples. Use -Inf/Inf for unbounded.
     photons::Union{Tuple{Float64, Float64}, Nothing} = nothing      # (min, max)
     precision::Union{Tuple{Float64, Float64}, Nothing} = nothing    # (min, max) in microns

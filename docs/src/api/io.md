@@ -29,7 +29,8 @@ SMLMAnalysis.CrossCorrInfo
 ## I/O
 
 Save and load localization results, and import microscope `.h5` data. See
-[I/O & Resume](@ref) for the workflow.
+[I/O & Resume](@ref) for the workflow. The MIC and SMART readers are
+[SMLMio](https://github.com/JuliaSMLM/SMLMio.jl)'s, re-exported unchanged.
 
 ```@docs
 save_smld
@@ -44,6 +45,7 @@ load_mic_h5_block
 load_mic_h5_calibration
 load_mic_h5_calibration_for_scmos
 build_camera_from_mic_h5
+SMLMAnalysis.detect_h5_format
 ```
 
 ## Utilities

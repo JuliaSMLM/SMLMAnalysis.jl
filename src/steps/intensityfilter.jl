@@ -52,7 +52,7 @@ localizations are filtered.
   and for the tail-mass diagnostics reported in `IntensityFilterInfo` (default: 1.0).
 - `p2_n_bins::Int`: Number of histogram bins used for p₂ estimation (default: 200).
 """
-@kwdef struct IntensityFilterConfig <: SMLMData.AbstractSMLMConfig
+@kwdef struct IntensityFilterConfig <: SMLMCore.AbstractSMLMConfig
     cutoff::Float64 = 0.01
     field_mode::Symbol = :gaussian
     n_bins::Int = 10

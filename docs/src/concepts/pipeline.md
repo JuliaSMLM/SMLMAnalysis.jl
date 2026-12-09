@@ -16,7 +16,7 @@ requires no change to the orchestrator.
 
 A localization pipeline is a sequence of transformations on a localization set.
 In SMLMAnalysis each transformation is a **step**, and each step is described by
-a typed configuration struct that subtypes `SMLMData.AbstractSMLMConfig`:
+a typed configuration struct that subtypes `SMLMCore.AbstractSMLMConfig`:
 
 ```julia
 config = AnalysisConfig(

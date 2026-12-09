@@ -29,7 +29,7 @@ nothing here lives inside SMLMAnalysis:
 ```julia
 using SMLMAnalysis
 using SMLMAnalysis: analyze, StepInfo, Verbosity, AbstractSMLMConfig, AbstractSMLMInfo   # extend `analyze`, build a StepInfo, subtype the config/info hooks
-using SMLMData: BasicSMLD
+using SMLMCore: BasicSMLD
 
 # 1. A config type — parameters only, no logic.
 struct SpatialFilterConfig <: AbstractSMLMConfig

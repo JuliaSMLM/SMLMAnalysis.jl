@@ -27,7 +27,7 @@ extension hooks (for [Extending the Pipeline](https://JuliaSMLM.github.io/SMLMAn
 are reached the same way.
 
 Upstream re-exports were trimmed to the same rule: `AbstractCamera`, `BasicSMLD`,
-`Emitter2DFit`/`Emitter3DFit`, `ROIBatch` (`SMLMData`); `StaticSMLMConfig`,
+`Emitter2DFit`/`Emitter3DFit`, `ROIBatch` (`SMLMCore`); `StaticSMLMConfig`,
 `simulate`/`gen_images`, `Nmer2D`/`Line2D`/`GenericFluor` (`SMLMSim`); `fit` (`GaussMLE`);
 `frameconnect`, `CalibrationResult` (`SMLMFrameConnection`); `driftcorrect`, `align_smld`,
 `AlignInfo` (`SMLMDriftCorrection`); `run_bagol`, `BaGoLDiagnostics` (`SMLMBaGoL`);
@@ -87,8 +87,8 @@ Each returns `(result, StepInfo)` where StepInfo wraps:
 Immutable result from `analyze()`.
 
 **Fields:**
-- `smld::SMLMData.BasicSMLD` - Final localizations
-- `smld_connected::Union{SMLMData.BasicSMLD, Nothing}` - Connected localizations (if frameconnect was run)
+- `smld::SMLMCore.BasicSMLD` - Final localizations
+- `smld_connected::Union{SMLMCore.BasicSMLD, Nothing}` - Connected localizations (if frameconnect was run)
 - `drift_model` - Drift correction model (if driftcorrect was run)
 
 ### AnalysisConfig
@@ -96,7 +96,7 @@ Immutable result from `analyze()`.
 Complete pipeline description.
 
 **Fields:**
-- `camera::SMLMData.AbstractCamera` - Camera model (required)
+- `camera::SMLMCore.AbstractCamera` - Camera model (required)
 - `steps::Vector{SMLMAnalysis.AbstractSMLMConfig}` - Ordered pipeline steps
 - `roi::Union{NamedTuple, Nothing}` - Optional ROI as `(x=100:300, y=50:200)`
 - `outdir::Union{String, Nothing}` - Output directory
@@ -164,7 +164,7 @@ Result of multi-channel analysis. Access per-channel results via `result[:label]
 
 **Fields:**
 - `labels::Vector{Symbol}` - Channel labels
-- `smlds::Vector{SMLMData.BasicSMLD}` - Per-channel SMLDs (aligned if a `CrossAlignConfig` ran)
+- `smlds::Vector{SMLMCore.BasicSMLD}` - Per-channel SMLDs (aligned if a `CrossAlignConfig` ran)
 - `channels::Dict{Symbol, SMLMAnalysis.AnalysisResult}` - Per-channel results; `.smld` is the same final (aligned) data as `smlds`, `.smld_connected` the channel's pre-alignment connected data
 - `step_infos::Vector{SMLMAnalysis.StepInfo}` - The cross-channel steps' infos
 - `outdir::String` - Root output directory
@@ -355,7 +355,7 @@ re-exported: `OuterPolygonConfig`, `KdeValleyConfig`. The class is written to
 
 ### Multi-target steps
 
-Dispatch on `Vector{SMLMData.BasicSMLD}` inside a `MultiTargetConfig` pipeline.
+Dispatch on `Vector{SMLMCore.BasicSMLD}` inside a `MultiTargetConfig` pipeline.
 Every step's `analyze(smlds, cfg; outdir, step_number, verbose, labels, colors)`
 method is called with both `labels` and `colors` keywords, whether or not it
 reads either — a custom `AbstractMultiTargetStep`'s `analyze` method must accept
@@ -402,7 +402,7 @@ end
 
 ```julia
 struct FrameConnectInfo{T}
-    connected::SMLMData.BasicSMLD{T}
+    connected::SMLMCore.BasicSMLD{T}
     n_input::Int
     n_tracks::Int
     n_combined::Int
@@ -503,14 +503,17 @@ end
 ### save_smld / load_smld
 
 ```julia
-save_smld(path::String, smld::SMLMData.BasicSMLD)
-smld = load_smld(path::String) -> SMLMData.BasicSMLD
+save_smld(path::String, smld::SMLMCore.BasicSMLD)
+smld = load_smld(path::String) -> SMLMCore.BasicSMLD
 ```
 
 HDF5 serialization of SMLD data. (`save_smld` also takes
 `source_file`, `drift_model`, and `compression` keywords.)
 
 ### H5 Loading
+
+The MIC and SMART readers are SMLMio's own functions, re-exported unchanged;
+`SMLMAnalysis.detect_h5_format(path)` (SMLMio's, not exported) returns `:mic` or `:smart`.
 
 Every loader returns images as `[y, x]` then frame (`(ny, nx, frames)`) and camera maps as
 `(ny, nx)` (lab image layout, decision 0040; SMLMDocs `pixels.md`). The stored layout is the

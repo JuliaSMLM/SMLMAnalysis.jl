@@ -1,13 +1,13 @@
 # HDF5 I/O for BasicSMLD
 # Native Julia format for SMLD serialization
 #
-# Supports emitter types from SMLMData and GaussMLE:
+# Supports emitter types from SMLMCore and GaussMLE:
 # - Emitter2DFit (standard 2D)
 # - Emitter3DFit (standard 3D)
 # - Emitter2DFitSigma (GaussMLE: isotropic fitted σ)
 # - Emitter2DFitSigmaXY (GaussMLE: anisotropic fitted σx, σy)
 
-const SMLD_FORMAT_VERSION = "1.3"  # v1.3: polygon / CellPolygon user metadata (edge-classify geometry); v1.2: Added σ_xy position covariance (round-trips Emitter2DFit/Sigma/SigmaXY); v1.1: PSF width fields
+const SMLD_FORMAT_VERSION = "1.4"  # v1.4: drift model's frame count per dataset or chunk (intra_n_frames); v1.3: polygon / CellPolygon user metadata (edge-classify geometry); v1.2: Added σ_xy position covariance (round-trips Emitter2DFit/Sigma/SigmaXY); v1.1: PSF width fields
 
 # Under Checkpoint.END the pipeline watches the last checkpoint-writing step: if that
 # step saves nothing into the run's output folder, the pipeline saves its output itself
@@ -147,45 +147,45 @@ function save_smld(
                 id = Int32[e.id for e in smld.emitters]
 
                 # Write core fields
-                em["x", compress = compression] = x
-                em["y", compress = compression] = y
-                em["photons", compress = compression] = photons
-                em["bg", compress = compression] = bg
-                em["sigma_x", compress = compression] = σ_x
-                em["sigma_y", compress = compression] = σ_y
-                em["sigma_photons", compress = compression] = σ_photons
-                em["sigma_bg", compress = compression] = σ_bg
-                em["frame", compress = compression] = frame
-                em["dataset", compress = compression] = dataset
-                em["track_id", compress = compression] = track_id
-                em["id", compress = compression] = id
+                em["x", deflate = compression] = x
+                em["y", deflate = compression] = y
+                em["photons", deflate = compression] = photons
+                em["bg", deflate = compression] = bg
+                em["sigma_x", deflate = compression] = σ_x
+                em["sigma_y", deflate = compression] = σ_y
+                em["sigma_photons", deflate = compression] = σ_photons
+                em["sigma_bg", deflate = compression] = σ_bg
+                em["frame", deflate = compression] = frame
+                em["dataset", deflate = compression] = dataset
+                em["track_id", deflate = compression] = track_id
+                em["id", deflate = compression] = id
 
                 # Position covariance σ_xy (present on Emitter2DFit / Emitter2DFitSigma / SigmaXY)
                 if hasproperty(smld.emitters[1], :σ_xy)
-                    em["sigma_xy", compress = compression] = [e.σ_xy for e in smld.emitters]
+                    em["sigma_xy", deflate = compression] = [e.σ_xy for e in smld.emitters]
                 end
 
                 # 3D fields
                 if is_3d
                     z = [e.z for e in smld.emitters]
                     σ_z = [e.σ_z for e in smld.emitters]
-                    em["z", compress = compression] = z
-                    em["sigma_z", compress = compression] = σ_z
+                    em["z", deflate = compression] = z
+                    em["sigma_z", deflate = compression] = σ_z
                     # Off-diagonal position covariances (present on 3D fit types)
                     if hasproperty(smld.emitters[1], :σ_xz)
-                        em["sigma_xz", compress = compression] = [e.σ_xz for e in smld.emitters]
-                        em["sigma_yz", compress = compression] = [e.σ_yz for e in smld.emitters]
+                        em["sigma_xz", deflate = compression] = [e.σ_xz for e in smld.emitters]
+                        em["sigma_yz", deflate = compression] = [e.σ_yz for e in smld.emitters]
                     end
                 end
 
                 # GaussMLE Emitter2DFitSigma fields (isotropic PSF)
                 if has_sigma
                     psf_sigma = [e.σ for e in smld.emitters]
-                    em["psf_sigma", compress = compression] = psf_sigma
+                    em["psf_sigma", deflate = compression] = psf_sigma
 
                     if hasproperty(smld.emitters[1], :σ_σ)
                         σ_sigma = [e.σ_σ for e in smld.emitters]
-                        em["sigma_psf_sigma", compress = compression] = σ_sigma
+                        em["sigma_psf_sigma", deflate = compression] = σ_sigma
                     end
                 end
 
@@ -193,21 +193,21 @@ function save_smld(
                 if has_sigma_xy
                     psf_sigma_x = [e.σx for e in smld.emitters]
                     psf_sigma_y = [e.σy for e in smld.emitters]
-                    em["psf_sigma_x", compress = compression] = psf_sigma_x
-                    em["psf_sigma_y", compress = compression] = psf_sigma_y
+                    em["psf_sigma_x", deflate = compression] = psf_sigma_x
+                    em["psf_sigma_y", deflate = compression] = psf_sigma_y
 
                     if hasproperty(smld.emitters[1], :σ_σx)
                         σ_sigma_x = [e.σ_σx for e in smld.emitters]
                         σ_sigma_y = [e.σ_σy for e in smld.emitters]
-                        em["sigma_psf_sigma_x", compress = compression] = σ_sigma_x
-                        em["sigma_psf_sigma_y", compress = compression] = σ_sigma_y
+                        em["sigma_psf_sigma_x", deflate = compression] = σ_sigma_x
+                        em["sigma_psf_sigma_y", deflate = compression] = σ_sigma_y
                     end
                 end
 
                 # p-value (GaussMLE emitters)
                 if has_pvalue
                     pvalue = [e.pvalue for e in smld.emitters]
-                    em["pvalue", compress = compression] = pvalue
+                    em["pvalue", deflate = compression] = pvalue
                 end
             end
 
@@ -216,28 +216,28 @@ function save_smld(
             camera = smld.camera
 
             cam["type"] = camera isa IdealCamera ? "IdealCamera" : "SCMOSCamera"
-            cam["pixel_edges_x", compress = compression] = collect(camera.pixel_edges_x)
-            cam["pixel_edges_y", compress = compression] = collect(camera.pixel_edges_y)
+            cam["pixel_edges_x", deflate = compression] = collect(camera.pixel_edges_x)
+            cam["pixel_edges_y", deflate = compression] = collect(camera.pixel_edges_y)
 
             if camera isa SCMOSCamera
                 # Store calibration data (handle scalars vs arrays)
                 if camera.offset isa AbstractArray
-                    cam["offset", compress = compression] = collect(camera.offset)
+                    cam["offset", deflate = compression] = collect(camera.offset)
                 else
                     cam["offset"] = camera.offset
                 end
                 if camera.gain isa AbstractArray
-                    cam["gain", compress = compression] = collect(camera.gain)
+                    cam["gain", deflate = compression] = collect(camera.gain)
                 else
                     cam["gain"] = camera.gain
                 end
                 if camera.readnoise isa AbstractArray
-                    cam["readnoise", compress = compression] = collect(camera.readnoise)
+                    cam["readnoise", deflate = compression] = collect(camera.readnoise)
                 else
                     cam["readnoise"] = camera.readnoise
                 end
                 if camera.qe isa AbstractArray
-                    cam["qe", compress = compression] = collect(camera.qe)
+                    cam["qe", deflate = compression] = collect(camera.qe)
                 else
                     cam["qe"] = camera.qe
                 end
@@ -312,13 +312,17 @@ function _save_drift_model!(group, dm, compression::Int)
         ndims = dm.intra[1].ndims
         degree = dm.intra[1].dm[1].degree
 
+        # Frame count of each dataset's (or chunk's) intra model: chunked continuous drift
+        # correction can give the last chunk fewer frames than the others.
+        group["intra_n_frames"] = [intra.dm[1].n_frames for intra in dm.intra]
+
         intra_coeffs = zeros(ndatasets, ndims, degree)
         for d in 1:ndatasets
             for dim in 1:ndims
                 intra_coeffs[d, dim, :] = dm.intra[d].dm[dim].coefficients
             end
         end
-        group["intra_coefficients", compress = compression] = intra_coeffs
+        group["intra_coefficients", deflate = compression] = intra_coeffs
 
         # Store inter shifts: (ndatasets, ndims)
         inter_shifts = zeros(ndatasets, ndims)
@@ -327,7 +331,7 @@ function _save_drift_model!(group, dm, compression::Int)
                 inter_shifts[d, dim] = dm.inter[d].dm[dim]
             end
         end
-        group["inter_shifts", compress = compression] = inter_shifts
+        group["inter_shifts", deflate = compression] = inter_shifts
     end
 end
 
@@ -553,6 +557,9 @@ function load_smld(filepath::String)
             end
             if haskey(dc, "n_frames")
                 drift_info["n_frames"] = read(dc["n_frames"])
+            end
+            if haskey(dc, "intra_n_frames")  # format 1.4 and later
+                drift_info["intra_n_frames"] = read(dc["intra_n_frames"])
             end
             if haskey(dc, "intra_coefficients")
                 drift_info["intra_coefficients"] = read(dc["intra_coefficients"])

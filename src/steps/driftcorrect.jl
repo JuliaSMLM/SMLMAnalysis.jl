@@ -287,9 +287,9 @@ function _write_drift_stats(
             println(io, "## Entropy History")
             println(io, "- **Initial**: $(round(h[1], sigdigits = 6))")
             println(io, "- **Final**: $(round(h[end], sigdigits = 6))")
-            if abs(h[1]) > 0
-                println(io, "- **Improvement**: $(round((h[end] - h[1]) / abs(h[1]) * 100, digits = 2))%")
-            end
+            # The entropy can sit near zero and take either sign, so a percent change means
+            # nothing; report the decrease itself, in SMLMDriftCorrection's entropy units.
+            println(io, "- **Decrease**: $(round(h[1] - h[end], sigdigits = 6))")
             println(io, "- **Iterations**: $(length(h))")
         end
 

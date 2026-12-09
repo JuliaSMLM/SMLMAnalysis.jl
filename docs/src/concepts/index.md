@@ -40,7 +40,7 @@ SMLMAnalysis itself), selected purely by the config's type.
 - **Localization** — a single fitted blinking event: a position with a fitted
   uncertainty (and photons, background, …). Stored as an `Emitter2DFit` /
   `Emitter3DFit`. Positions are in **microns** throughout.
-- **SMLD** — Single-Molecule Localization Data: the `SMLMData.BasicSMLD`
+- **SMLD** — Single-Molecule Localization Data: the `SMLMCore.BasicSMLD`
   container holding a vector of emitters plus the camera, frame count, and
   dataset count. This is the value that flows between steps.
 - **Camera** — an `AbstractCamera` (`IdealCamera` or `SCMOSCamera`) that defines
@@ -54,7 +54,7 @@ SMLMAnalysis itself), selected purely by the config's type.
   (`DetectFitConfig`, `FilterConfig`, …). Each step has an `analyze(state, cfg)`
   method.
 - **Config** — a typed struct describing a step's parameters
-  (`<: SMLMData.AbstractSMLMConfig`). Configs carry parameters, not logic.
+  (`<: SMLMCore.AbstractSMLMConfig`). Configs carry parameters, not logic.
 - **Info** — the second element of every `analyze()` return tuple: a
   [`StepInfo`](@ref) per step (wrapping the upstream package's own info struct),
   aggregated into an [`AnalysisInfo`](@ref) for the whole run.

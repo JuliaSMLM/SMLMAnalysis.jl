@@ -3,7 +3,7 @@ Common helper functions shared across analysis steps.
 """
 
 # Fallback summary dispatch - overridden per step
-_step_summary(::SMLMData.AbstractSMLMInfo) = Dict{Symbol, Any}()
+_step_summary(::SMLMCore.AbstractSMLMInfo) = Dict{Symbol, Any}()
 
 """
     _require_finite(step::AbstractString, emitters, fields::Tuple)
@@ -446,13 +446,13 @@ end
 Compute output directory for a step: `outdir/02_filter/`.
 Returns nothing if outdir is nothing.
 """
-function step_outdir(outdir::Union{String, Nothing}, step_number::Int, cfg::SMLMData.AbstractSMLMConfig)
+function step_outdir(outdir::Union{String, Nothing}, step_number::Int, cfg::SMLMCore.AbstractSMLMConfig)
     outdir === nothing && return nothing
     return joinpath(outdir, "$(lpad(step_number, 2, '0'))_$(step_name(cfg))")
 end
 
 """Save step config to `config.toml` in the step output directory."""
-function _save_config!(dir::String, cfg::SMLMData.AbstractSMLMConfig)
+function _save_config!(dir::String, cfg::SMLMCore.AbstractSMLMConfig)
     filepath = joinpath(dir, "config.toml")
     return open(filepath, "w") do io
         println(io, "# $(nameof(typeof(cfg)))")
@@ -462,7 +462,7 @@ function _save_config!(dir::String, cfg::SMLMData.AbstractSMLMConfig)
 end
 
 """Check if a value is a config-like struct (has fields, not a primitive/collection)."""
-_is_config_struct(v) = isstructtype(typeof(v)) && !(v isa Union{Number, String, Symbol, AbstractArray, AbstractDict, Tuple, SMLMData.AbstractCamera})
+_is_config_struct(v) = isstructtype(typeof(v)) && !(v isa Union{Number, String, Symbol, AbstractArray, AbstractDict, Tuple, SMLMCore.AbstractCamera})
 
 """
     _toml_value(v) -> String
@@ -537,7 +537,7 @@ function _write_config_fields!(io::IO, cfg; section::String = "", table_prefix::
     nested = Symbol[]
     for f in fieldnames(typeof(cfg))
         v = getfield(cfg, f)
-        v isa SMLMData.AbstractCamera && continue
+        v isa SMLMCore.AbstractCamera && continue
         v === nothing && continue
         if _is_config_struct(v)
             push!(nested, f)

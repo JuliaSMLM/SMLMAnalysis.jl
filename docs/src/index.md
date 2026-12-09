@@ -51,7 +51,7 @@ config = AnalysisConfig(
 )
 
 (result, info) = analyze(image_stacks, config)
-result.smld          # final localizations (a SMLMData.BasicSMLD)
+result.smld          # final localizations (a SMLMCore.BasicSMLD)
 info.step_infos      # per-step history; stepinfo(info, :detectfit) looks one up by name
 ```
 
@@ -85,8 +85,9 @@ For development installs against a local checkout, see
 ## The ecosystem
 
 ```
-SMLMData (core types)
+SMLMCore (core types)
     |
+    +-- SMLMio ............... file reading (MIC, SMART, SMITE)
     +-- SMLMBoxer ............ ROI detection
     +-- GaussMLE ............. GPU-accelerated MLE fitting
     +-- SMLMFrameConnection .. linking blinks + uncertainty calibration

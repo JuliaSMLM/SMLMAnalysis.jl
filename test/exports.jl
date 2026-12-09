@@ -9,15 +9,15 @@ using Statistics
 
 @testset "exports resolve" begin
     # Every exported name must have a defined binding. This used to catch a
-    # dangling `export AbstractCamera`: SMLMData and Makie (via CairoMakie)
+    # dangling `export AbstractCamera`: SMLMData (now SMLMCore) and Makie (via CairoMakie)
     # both export an AbstractCamera, and the ambiguity left the module
     # binding undeclared even though `export` listed it. AbstractCamera is
     # no longer exported (it's an extension hook, reached as
-    # `SMLMAnalysis.SMLMData.AbstractCamera`), but this sweep still catches
+    # `SMLMAnalysis.SMLMCore.AbstractCamera`), but this sweep still catches
     # any future collision a new dependency introduces.
     dangling = [n for n in names(SMLMAnalysis) if !isdefined(SMLMAnalysis, n)]
     @test isempty(dangling)
-    @test IdealCamera <: SMLMAnalysis.SMLMData.AbstractCamera
+    @test IdealCamera <: SMLMAnalysis.SMLMCore.AbstractCamera
 end
 
 @testset "exact export set" begin
@@ -43,6 +43,19 @@ end
         :install_agent_guide, :uninstall_agent_guide, :agent_guide_status,
     ]
     @test Set(names(SMLMAnalysis)) == Set([:SMLMAnalysis; keep])
+end
+
+@testset "camera-file readers are SMLMio's own functions" begin
+    # Re-exported, not wrapped: a method or docstring SMLMio adds reaches SMLMAnalysis users,
+    # and the reader tests live in SMLMio. Types are SMLMCore's for the same reason.
+    for n in (
+            :load_mic_h5, :load_mic_h5_info, :load_mic_h5_block, :load_mic_h5_calibration,
+            :load_mic_h5_calibration_for_scmos, :build_camera_from_mic_h5, :load_smart_h5,
+            :load_smart_h5_info, :smart_h5_to_array, :detect_h5_format,
+        )
+        @test getglobal(SMLMAnalysis, n) === getglobal(SMLMAnalysis.SMLMio, n)
+    end
+    @test SMLMAnalysis.BasicSMLD === SMLMAnalysis.SMLMCore.BasicSMLD
 end
 
 @testset "non-exported but public names resolve" begin
@@ -76,7 +89,7 @@ end
             end
         )
     end
-    @test SMLMAnalysis.AbstractCamera === SMLMAnalysis.SMLMData.AbstractCamera
+    @test SMLMAnalysis.AbstractCamera === SMLMAnalysis.SMLMCore.AbstractCamera
 end
 
 @testset "docs cover every SMLMAnalysis-owned export" begin

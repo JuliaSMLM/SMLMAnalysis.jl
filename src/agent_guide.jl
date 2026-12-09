@@ -34,7 +34,8 @@ const _REF_STAMP = "by SMLMAnalysis.install_agent_guide()"
 # dependency hierarchy: core types first, then single-step packages, then the
 # higher-level grouping/clustering packages.
 _ecosystem_packages() = (
-    (SMLMData, "Core types shared by every package: Emitter2D/3D(Fit), Camera, BasicSMLD, ROIBatch"),
+    (SMLMCore, "Core types shared by every package: Emitter2D/3D(Fit), Camera, BasicSMLD, ROIBatch"),
+    (SMLMio, "File reading: MIC and SMART camera files, SMITE results"),
     (SMLMBoxer, "ROI detection from raw camera images (difference-of-Gaussians)"),
     (GaussMLE, "GPU-accelerated maximum-likelihood PSF fitting (Gaussian/astigmatic models)"),
     (MicroscopePSFs, "PSF models: Gaussian, Airy, spline, and vector PSFs"),
@@ -48,8 +49,9 @@ _ecosystem_packages() = (
 
 # Faithful to the hierarchy in CLAUDE.md / README.
 _dependency_tree() = """
-SMLMData  (core types — no deps)
+SMLMCore  (core types — no SMLM deps)
    |
+   +-- SMLMio ----------- file reading (MIC, SMART, SMITE)
    +-- SMLMBoxer ----+
    +-- GaussMLE -----+--- detection + fitting
    +-- MicroscopePSFs --- SMLMSim   (simulation)

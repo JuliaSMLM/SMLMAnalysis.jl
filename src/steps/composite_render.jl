@@ -49,7 +49,7 @@ end
 Render a multi-channel composite image. SMLDs pass through unmodified.
 """
 function composite_render_step(
-        smlds::Vector{<:SMLMData.BasicSMLD}, cfg::CompositeRenderConfig;
+        smlds::Vector{<:SMLMCore.BasicSMLD}, cfg::CompositeRenderConfig;
         outdir::Union{String, Nothing} = nothing,
         step_number::Int = 0,
         verbose::Int = Verbosity.STANDARD,
@@ -123,7 +123,7 @@ Multi-target dispatch: composite render. SMLDs pass through. Accepts both
 `labels` and `colors` (every multi-target step does), but only reads `colors`.
 """
 function analyze(
-        smlds::Vector{<:SMLMData.BasicSMLD}, cfg::CompositeRenderConfig;
+        smlds::Vector{<:SMLMCore.BasicSMLD}, cfg::CompositeRenderConfig;
         outdir = nothing, step_number::Int = 0, verbose::Int = Verbosity.STANDARD,
         labels::Vector{Symbol} = Symbol[], colors::Vector{Symbol} = Symbol[]
     )

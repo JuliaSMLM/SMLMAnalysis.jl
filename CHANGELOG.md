@@ -9,6 +9,17 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Changed
 
+- SMLMAnalysis takes its data types (emitters, cameras, SMLD containers and the extension
+  hooks `AbstractCamera`, `AbstractSMLMConfig`, `AbstractSMLMInfo`) from SMLMCore, and reads
+  MIC and SMART camera files through SMLMio, in place of SMLMData. The exported names are
+  unchanged and are the same objects SMLMData 0.7.2 and later re-export, so code that uses
+  SMLMData beside SMLMAnalysis keeps working. The readers' names, arguments and return
+  values are unchanged; the format check (MIC or SMART) is now public as SMLMio's
+  `detect_h5_format`. Requires SMLMCore 0.1.1 and SMLMio 0.1.1; an environment that also
+  holds SMLMData needs SMLMData 0.7.2 or later.
+- The drift-correction `stats.md` reports the entropy's decrease from the first iteration to
+  the last, in place of a percent improvement, which has no meaning for an entropy near zero
+  or below it.
 - The `DetectFitConfig` default detection box is now 9 pixels (was 11). This changes
   results for callers that rely on the default; pass `BoxerConfig(boxsize = 11, ...)` to
   keep the old behavior.
@@ -22,6 +33,14 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Fixed
 
+- `save_smld` stores the frame count of every intra-dataset drift model (`intra_n_frames`,
+  read back by `load_smld` into `metadata["drift_correction"]`; file format 1.4). It stored
+  only the first model's, which loses the count of a shorter last chunk in chunked drift
+  correction.
+- `save_smld` passes HDF5's `deflate` keyword; the deprecated `compress` keyword printed a
+  deprecation warning on every save.
+- DetectFit on a MIC file whose one-frame block is stored as a 2-D dataset fits that block as
+  a one-frame stack; it passed a matrix to the fitter and failed.
 - Automatic density filtering preserves sparse populations with low neighbor-count peaks, rejecting only localizations without neighbors.
 - DetectFit skips datasets with no detections while retaining their dataset indices and fit info; all-empty runs report the detection settings error.
 - Quality filtering and diagnostics support emitters without p-values; requesting `pvalue` filtering warns and skips that criterion.

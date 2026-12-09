@@ -41,7 +41,7 @@ end
 Compute pair cross-correlation g(r) between two channels. SMLDs pass through unmodified.
 """
 function crosscorr_step(
-        smlds::Vector{<:SMLMData.BasicSMLD}, cfg::CrossCorrConfig;
+        smlds::Vector{<:SMLMCore.BasicSMLD}, cfg::CrossCorrConfig;
         outdir::Union{String, Nothing} = nothing,
         step_number::Int = 0,
         verbose::Int = Verbosity.STANDARD,
@@ -109,7 +109,7 @@ both `labels` and `colors` (every multi-target step does), but only reads
 `labels`.
 """
 function analyze(
-        smlds::Vector{<:SMLMData.BasicSMLD}, cfg::CrossCorrConfig;
+        smlds::Vector{<:SMLMCore.BasicSMLD}, cfg::CrossCorrConfig;
         outdir = nothing, step_number::Int = 0, verbose::Int = Verbosity.STANDARD,
         labels::Vector{Symbol} = Symbol[], colors::Vector{Symbol} = Symbol[]
     )
@@ -129,7 +129,7 @@ end
 
 Compute pair cross-correlation g(r) between two SMLDs using KDTree + Ripley's edge correction.
 """
-function _compute_crosscorr(smld_a::SMLMData.BasicSMLD, smld_b::SMLMData.BasicSMLD, cfg::CrossCorrConfig)
+function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSMLD, cfg::CrossCorrConfig)
     em_a = smld_a.emitters
     em_b = smld_b.emitters
     n_a = length(em_a)

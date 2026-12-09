@@ -141,8 +141,8 @@ end
 # ============================================================
 
 """Pre-dispatch hook: inject pipeline-level config into step configs."""
-_prepare_step(cfg::SMLMData.AbstractSMLMConfig, ::SMLMData.AbstractCamera) = cfg
-_prepare_step(cfg::DetectFitConfig, camera::SMLMData.AbstractCamera) = _inject_camera(cfg, camera)
+_prepare_step(cfg::SMLMCore.AbstractSMLMConfig, ::SMLMCore.AbstractCamera) = cfg
+_prepare_step(cfg::DetectFitConfig, camera::SMLMCore.AbstractCamera) = _inject_camera(cfg, camera)
 
 # ============================================================
 # Primary interface: analyze(data, config::AnalysisConfig)
@@ -214,8 +214,8 @@ Convenience varargs form. Builds AnalysisConfig from positional step configs and
 ```
 """
 function analyze(
-        data, steps::SMLMData.AbstractSMLMConfig...;
-        camera::SMLMData.AbstractCamera,
+        data, steps::SMLMCore.AbstractSMLMConfig...;
+        camera::SMLMCore.AbstractCamera,
         roi = nothing,
         kwargs...
     )
@@ -285,12 +285,12 @@ it saves nothing into the run's `outdir`, `_run_pipeline` saves its output as
 Used by `_run_pipeline` to translate `Checkpoint.END` into a per-step
 "this is the final, save it" decision.
 """
-_produces_smld(::SMLMData.AbstractSMLMConfig) = true
+_produces_smld(::SMLMCore.AbstractSMLMConfig) = true
 _produces_smld(::SMLMRender.RenderConfig) = false
 _produces_smld(::SMLMClustering.AbstractStatisticsConfig) = false
 _produces_smld(::AbstractMultiTargetStep) = false
 
-function _find_final_smld_step(steps::Vector{SMLMData.AbstractSMLMConfig})
+function _find_final_smld_step(steps::Vector{SMLMCore.AbstractSMLMConfig})
     for i in length(steps):-1:1
         _produces_smld(steps[i]) && return i
     end
@@ -305,7 +305,7 @@ Under `Checkpoint.END`, save the output of the final checkpoint-writing step as
 itself. A failed save warns and returns `nothing` rather than failing a run whose
 steps all completed. Returns the path written otherwise.
 """
-function _save_final_checkpoint(smld::SMLMData.BasicSMLD, dir::String, step_number::Int, cfg, v::Int)
+function _save_final_checkpoint(smld::SMLMCore.BasicSMLD, dir::String, step_number::Int, cfg, v::Int)
     path = try
         _save_step_smld(dir, smld)
     catch err
@@ -329,7 +329,7 @@ leftover directory from an earlier, differently-shaped pipeline run into the sam
 `outdir` (fewer steps, reordered steps, a renamed step). Never deletes anything;
 this is a heads-up, not a cleanup.
 """
-function _warn_stale_step_dirs(outdir::String, steps::Vector{SMLMData.AbstractSMLMConfig})
+function _warn_stale_step_dirs(outdir::String, steps::Vector{SMLMCore.AbstractSMLMConfig})
     isdir(outdir) || return
     produced = Set(lpad(i, 2, '0') * "_" * step_name(cfg) for (i, cfg) in enumerate(steps))
     stale = filter(readdir(outdir)) do entry
@@ -354,8 +354,8 @@ Wrong step ordering produces a MethodError — e.g., FilterConfig before
 DetectFitConfig gives `no method matching analyze(::Vector{...}, ::FilterConfig)`.
 """
 function _run_pipeline(
-        initial_state, steps::Vector{SMLMData.AbstractSMLMConfig},
-        camera::SMLMData.AbstractCamera,
+        initial_state, steps::Vector{SMLMCore.AbstractSMLMConfig},
+        camera::SMLMCore.AbstractCamera,
         outdir::Union{String, Nothing}, v::Int,
         cp_level::Int = Checkpoint.EXPENSIVE;
         roi = nothing
@@ -408,7 +408,7 @@ function _run_pipeline(
             if watch
                 recorder = _CheckpointRecorder(outdir)
                 (state, step_info) = with(run_step, _CHECKPOINT_RECORDERS => (_CHECKPOINT_RECORDERS[]..., recorder))
-                if !recorder.saved[] && state isa SMLMData.BasicSMLD
+                if !recorder.saved[] && state isa SMLMCore.BasicSMLD
                     _save_final_checkpoint(state, step_outdir(outdir, i, cfg), i, cfg, v)
                 end
             else
@@ -418,7 +418,7 @@ function _run_pipeline(
             push!(step_infos, step_info)
 
             # Track last SMLD for result construction
-            if state isa SMLMData.BasicSMLD
+            if state isa SMLMCore.BasicSMLD
                 last_smld = state
             end
         end
@@ -465,7 +465,7 @@ own subdir) but captures what those don't: the camera, the global ROI crop,
 verbosity, checkpoint level, and a manifest of the step sequence.
 """
 function _save_pipeline_config!(
-        dir::String, steps, camera::SMLMData.AbstractCamera,
+        dir::String, steps, camera::SMLMCore.AbstractCamera,
         roi, verbose::Int, checkpoint::Int
     )
     filepath = joinpath(dir, "config.toml")
@@ -500,7 +500,7 @@ Write a compact `[camera]` provenance block: type, pixel grid dimensions, and
 pixel size derived from the edge vectors (rather than dumping the full edges).
 sCMOS calibration fields are written as scalars, or summarized by shape if maps.
 """
-function _write_camera!(io::IO, cam::SMLMData.AbstractCamera)
+function _write_camera!(io::IO, cam::SMLMCore.AbstractCamera)
     println(io, "\n[camera]")
     println(io, "type = \"$(nameof(typeof(cam)))\"")
     if hasproperty(cam, :pixel_edges_x) && hasproperty(cam, :pixel_edges_y)
