@@ -7,7 +7,12 @@
 # - Emitter2DFitSigma (GaussMLE: isotropic fitted σ)
 # - Emitter2DFitSigmaXY (GaussMLE: anisotropic fitted σx, σy)
 
-const SMLD_FORMAT_VERSION = "1.4"  # v1.4: drift model's frame count per dataset or chunk (intra_n_frames); v1.3: polygon / CellPolygon user metadata (edge-classify geometry); v1.2: Added σ_xy position covariance (round-trips Emitter2DFit/Sigma/SigmaXY); v1.1: PSF width fields
+const SMLD_FORMAT_VERSION = "1.3"  # v1.3: polygon / CellPolygon user metadata (edge-classify geometry); v1.2: Added σ_xy position covariance (round-trips Emitter2DFit/Sigma/SigmaXY); v1.1: PSF width fields
+# A 1.3 file may also hold drift_correction/intra_n_frames (since SMLMAnalysis 0.2.1); readers
+# that do not know it ignore it, so it needs no new version.
+
+# metadata entries load_smld fills from a file's header; save_smld does not copy them
+const _LOADED_HEADER_KEYS = ("smld_format_version", "saved_package_version", "save_timestamp")
 
 # Under Checkpoint.END the pipeline watches the last checkpoint-writing step: if that
 # step saves nothing into the run's output folder, the pipeline saves its output itself
@@ -66,7 +71,10 @@ Supports all emitter types including GaussMLE types with fitted PSF widths:
 /provenance         - Source file info
 /user_metadata      - smld.metadata values: strings, numbers, numeric/string arrays,
                       polygons (Vector{NTuple{2,Float64}}) and Vector{CellPolygon}
-                      (edge-classify geometry); other types are skipped with a warning
+                      (edge-classify geometry); other types are skipped with a warning.
+                      The entries load_smld takes from a file's header
+                      (smld_format_version, saved_package_version, save_timestamp)
+                      are not copied: this save writes its own.
 ```
 
 # Example
@@ -259,6 +267,9 @@ function save_smld(
             if !isempty(smld.metadata)
                 user_meta = create_group(fid, "user_metadata")
                 for (key, value) in smld.metadata
+                    # Entries load_smld fills from a file's header: a result loaded and saved
+                    # again gets new ones from this save, not copies of the old file's.
+                    key in _LOADED_HEADER_KEYS && continue
                     if value isa AbstractVector{NTuple{2, Float64}}
                         _write_polygon!(user_meta, key, value)
                     elseif value isa AbstractVector{SMLMClustering.CellPolygon}
@@ -312,8 +323,8 @@ function _save_drift_model!(group, dm, compression::Int)
         ndims = dm.intra[1].ndims
         degree = dm.intra[1].dm[1].degree
 
-        # Frame count of each dataset's (or chunk's) intra model: chunked continuous drift
-        # correction can give the last chunk fewer frames than the others.
+        # Each intra model's own frame count. SMLMDriftCorrection releases so far give every
+        # model the same count (the n_frames entry above); this keeps models whose counts differ.
         group["intra_n_frames"] = [intra.dm[1].n_frames for intra in dm.intra]
 
         intra_coeffs = zeros(ndatasets, ndims, degree)
@@ -532,6 +543,15 @@ function load_smld(filepath::String)
         # Build metadata dict
         metadata = Dict{String, Any}()
 
+        # Read user metadata first, so the entries this file's own header gives below take
+        # precedence over stale copies a re-saved result may carry.
+        if haskey(fid, "user_metadata")
+            user_meta = fid["user_metadata"]
+            for key in keys(user_meta)
+                metadata[key] = _read_user_metadata(user_meta[key])
+            end
+        end
+
         # Read provenance
         if haskey(fid, "provenance")
             prov = fid["provenance"]
@@ -558,7 +578,7 @@ function load_smld(filepath::String)
             if haskey(dc, "n_frames")
                 drift_info["n_frames"] = read(dc["n_frames"])
             end
-            if haskey(dc, "intra_n_frames")  # format 1.4 and later
+            if haskey(dc, "intra_n_frames")  # written since 0.2.1
                 drift_info["intra_n_frames"] = read(dc["intra_n_frames"])
             end
             if haskey(dc, "intra_coefficients")
@@ -568,14 +588,6 @@ function load_smld(filepath::String)
                 drift_info["inter_shifts"] = read(dc["inter_shifts"])
             end
             metadata["drift_correction"] = drift_info
-        end
-
-        # Read user metadata
-        if haskey(fid, "user_metadata")
-            user_meta = fid["user_metadata"]
-            for key in keys(user_meta)
-                metadata[key] = _read_user_metadata(user_meta[key])
-            end
         end
 
         return BasicSMLD(emitters, camera, n_frames, n_datasets, metadata)

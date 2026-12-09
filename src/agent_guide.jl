@@ -188,7 +188,7 @@ function _render_guide(entries, refprefix::AbstractString)
     println(io)
     for e in entries
         println(io, "- **$(e.name)** `v$(e.version)` — $(e.role)  ")
-        println(io, "  Full API: [`$(refprefix)/$(e.name).md`]($(refprefix)/$(e.name).md) *(source: $(e.source))*")
+        println(io, "  API reference: [`$(refprefix)/$(e.name).md`]($(refprefix)/$(e.name).md) *(source: $(e.source))*")
     end
     println(io)
     println(io, "## Where to start")
@@ -200,7 +200,7 @@ function _render_guide(entries, refprefix::AbstractString)
         io, "- Full SMLMAnalysis API (pipeline, step configs, I/O, multi-target): see ",
         "[`$(refprefix)/SMLMAnalysis.md`]($(refprefix)/SMLMAnalysis.md)."
     )
-    println(io, "- Each `reference/*.md` above is that package's own `api_overview.md`, copied verbatim.")
+    println(io, "- Each `reference/*.md` above is a verbatim copy of the source named beside it: the package's own `api_overview.md`, or its README where it has none.")
     return String(take!(io))
 end
 

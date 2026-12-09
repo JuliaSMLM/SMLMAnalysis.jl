@@ -27,7 +27,8 @@ extension hooks (for [Extending the Pipeline](https://JuliaSMLM.github.io/SMLMAn
 are reached the same way.
 
 Upstream re-exports were trimmed to the same rule: `AbstractCamera`, `BasicSMLD`,
-`Emitter2DFit`/`Emitter3DFit`, `ROIBatch` (`SMLMCore`); `StaticSMLMConfig`,
+`Emitter2DFit`/`Emitter3DFit`, `ROIBatch` (`SMLMCore`); `detect_h5_format` (`SMLMio`);
+`StaticSMLMConfig`,
 `simulate`/`gen_images`, `Nmer2D`/`Line2D`/`GenericFluor` (`SMLMSim`); `fit` (`GaussMLE`);
 `frameconnect`, `CalibrationResult` (`SMLMFrameConnection`); `driftcorrect`, `align_smld`,
 `AlignInfo` (`SMLMDriftCorrection`); `run_bagol`, `BaGoLDiagnostics` (`SMLMBaGoL`);

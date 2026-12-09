@@ -168,3 +168,19 @@ end
     @test SMLMAnalysis._calc_max_drift(m1, :continuous) ≈ old atol = 1.0e-6
     @test SMLMAnalysis._calc_max_drift(m1, :registered) ≈ old atol = 1.0e-6
 end
+
+@testset "Driftcorrect stats.md reports the entropy decrease, not a percent" begin
+    # An entropy that starts at zero and ends below it: a percent change would divide by
+    # zero, and its sign would flip with the entropy's. The decrease is first minus last.
+    m = SMLMDriftCorrection.LegendrePolynomial(2, 1, 100; degree = 1)
+    cfg = DriftConfig(quality = :iterative)
+    info = (history = [0.0, -0.5, -2.0], entropy = -2.0)
+    mktempdir() do dir
+        SMLMAnalysis._write_drift_stats(dir, cfg, m, 1.0, 10.0, [0.0], 100, true, 3, info)
+        txt = read(joinpath(dir, "stats.md"), String)
+        @test occursin("## Entropy History", txt)
+        @test occursin("- **Decrease**: 2.0\n", txt)
+        @test !occursin("Improvement", txt)
+        @test !occursin("%", split(txt, "## Entropy History")[2])
+    end
+end

@@ -72,7 +72,7 @@ end
         :CompositeRenderInfo, :CrossAlignInfo, :CrossCorrInfo, :step_name, :step_outdir,
         # Upstream re-exports, qualified with their owning package in the docs but
         # also reachable one level down as SMLMAnalysis.Name.
-        :AbstractCamera, :BasicSMLD, :Emitter2DFit, :Emitter3DFit, :ROIBatch,
+        :AbstractCamera, :BasicSMLD, :Emitter2DFit, :Emitter3DFit, :ROIBatch, :detect_h5_format,
         :StaticSMLMConfig, :simulate, :gen_images, :Nmer2D, :Line2D, :GenericFluor,
         :fit, :frameconnect, :CalibrationResult, :driftcorrect, :align_smld, :AlignInfo,
         :run_bagol, :BaGoLDiagnostics, :render, :cluster, :cluster_statistics,

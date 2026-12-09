@@ -83,6 +83,8 @@ end
     ]
     smld = SMLMAnalysis.BasicSMLD(em, cam, 6, 2, Dict{String, Any}())
     dm = SMLMDriftCorrection.LegendrePolynomial(smld; degree = 2)
+    # a second intra model with its own, shorter frame count: the file must keep both
+    dm.intra[2] = SMLMDriftCorrection.IntraLegendre(2, 3; degree = 2)
     mktempdir() do dir
         p = SMLMAnalysis._save_step_smld(
             joinpath(dir, "03_driftcorrect"), smld;
@@ -98,9 +100,26 @@ end
         @test (s2.n_frames, s2.n_datasets) == (6, 2)
         @test s2.camera.pixel_edges_x == cam.pixel_edges_x
         @test s2.metadata["drift_correction"]["model_type"] == "LegendrePolynomial"
-        # each intra model's frame count is kept (chunked models can have a shorter last chunk)
-        @test s2.metadata["drift_correction"]["intra_n_frames"] == [i.dm[1].n_frames for i in dm.intra]
-        @test length(s2.metadata["drift_correction"]["intra_n_frames"]) == 2
+        # each intra model's own frame count is kept, not only the first one's
+        @test s2.metadata["drift_correction"]["intra_n_frames"] == [6, 3]
+        @test s2.metadata["drift_correction"]["n_frames"] == 6
+        # loaded and saved again: the header entries are this save's, not copies of the
+        # first file's (load_smld reads user metadata first, save_smld skips these keys)
+        s2.metadata["save_timestamp"] = "stale"
+        delete!(s2.metadata, "drift_correction")  # a Dict; save_smld would warn and skip it
+        p3 = save_smld(joinpath(dir, "resaved.h5"), s2)
+        s3 = load_smld(p3)
+        @test s3.metadata["save_timestamp"] != "stale"
+        @test s3.metadata["smld_format_version"] == SMLMAnalysis.SMLD_FORMAT_VERSION
+        SMLMAnalysis.HDF5.h5open(p3, "r") do f
+            @test !haskey(f["user_metadata"], "save_timestamp")
+            @test !haskey(f["user_metadata"], "smld_format_version")
+            # compression still applied to the emitter columns (HDF5's deflate keyword)
+            @test any(
+                flt -> flt isa SMLMAnalysis.HDF5.Filters.Deflate,
+                SMLMAnalysis.HDF5.get_create_properties(f["emitters/x"]).filters
+            )
+        end
         @test SMLMAnalysis._save_step_smld(nothing, smld; filename = "x.h5") === nothing
     end
 end
@@ -338,8 +357,8 @@ end
 end
 
 @testset "detectfit fits a one-frame MIC block stored as a 2-D dataset" begin
-    # load_mic_h5_block returns such a block as a Matrix; detectfit must fit it as a
-    # one-frame stack, not pass a Matrix to the fitter.
+    # load_mic_h5_block returns such a block as a Matrix; DetectFit's source loader hands it
+    # on as a one-frame [y, x, frame] stack, like every other block, and the fit finds the spot.
     ny, nx, nf, Δ = 24, 40, 3, 0.1
     r, c = 8, 29
     σpx = 0.13 / Δ
@@ -367,6 +386,8 @@ end
             fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu),
             path = path, pixel_size = Δ,
         )
+        @test size(SMLMAnalysis._load_source((path = path, block = 1, format = :mic), Verbosity.SILENT)) ==
+            (ny, nx, 1)
         # load_mic_h5_info warns that it cannot count the 2-D block's frames
         smld, _ = analyze(nothing, cfg; verbose = Verbosity.SILENT)
         from_2d = [e for e in smld.emitters if e.dataset == 1]
