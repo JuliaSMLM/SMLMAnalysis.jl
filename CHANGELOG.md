@@ -7,6 +7,8 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-10
+
 ### Changed
 
 - SMLMAnalysis takes its data types (emitters, cameras, SMLD containers and the extension
@@ -150,7 +152,8 @@ without swapping x and y.
 First registered release. The merged pull requests are listed in the
 [v0.1.0 release notes](https://github.com/JuliaSMLM/SMLMAnalysis.jl/releases/tag/v0.1.0).
 
-[Unreleased]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/releases/tag/v0.1.0
