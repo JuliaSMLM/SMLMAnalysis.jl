@@ -40,7 +40,7 @@ config = AnalysisConfig(
 # Re-exported Types
 Only the names a user must type to build/run a pipeline are exported; see
 `api_overview.md` for the exact list. Highlights:
-- SMLMData: IdealCamera, SCMOSCamera (cameras)
+- SMLMCore: IdealCamera, SCMOSCamera (cameras)
 - GaussMLE: GaussMLEConfig, PSF models
 - SMLMFrameConnection: FrameConnectConfig, CalibrationConfig
 - SMLMDriftCorrection: DriftConfig, AlignConfig
@@ -63,8 +63,13 @@ using TOML: TOML
 
 # Core dependencies. Every name is imported explicitly (ExplicitImports checks this in
 # test/qa/qa.jl); qualified access (SMLMDriftCorrection.driftcorrect) needs only the module.
-using SMLMData: SMLMData, AbstractEmitter, BasicSMLD, Emitter2DFit, Emitter3DFit,
+# The data types (emitters, cameras, SMLD containers) are SMLMCore's. SMLMData 0.7.2 and later
+# re-export the same objects, so code written against SMLMData.BasicSMLD still matches.
+using SMLMCore: SMLMCore, AbstractEmitter, BasicSMLD, Emitter2DFit, Emitter3DFit,
     IdealCamera, ROIBatch, SCMOSCamera
+using SMLMio: SMLMio, build_camera_from_mic_h5, detect_h5_format, load_mic_h5, load_mic_h5_block,
+    load_mic_h5_calibration, load_mic_h5_calibration_for_scmos, load_mic_h5_info, load_smart_h5,
+    load_smart_h5_info, smart_h5_to_array
 using SMLMSim: SMLMSim, GenericFluor, Nmer2D, StaticSMLMConfig, gen_images, simulate
 using SMLMBoxer: SMLMBoxer, BoxerConfig
 using GaussMLE: GaussMLE, AstigmaticXYZNB, GaussMLEConfig, GaussianXYNB, GaussianXYNBS,
@@ -90,8 +95,8 @@ using Distributions: Poisson, ccdf, Gamma, pdf
 # Upstream names reachable as SMLMAnalysis.Name without being exported (api_overview.md,
 # "Non-exported but public"; test/exports.jl checks each one resolves). Nothing in src uses
 # them, so test/qa/qa.jl exempts them from ExplicitImports' stale-import check.
-# The three SMLMData abstract types are extension hooks.
-using SMLMData: AbstractCamera, AbstractSMLMConfig, AbstractSMLMInfo
+# The three SMLMCore abstract types are extension hooks.
+using SMLMCore: AbstractCamera, AbstractSMLMConfig, AbstractSMLMInfo
 using SMLMSim: Line2D
 using GaussMLE: fit
 using SMLMFrameConnection: CalibrationResult, frameconnect
@@ -103,9 +108,9 @@ using SMLMClustering: AbstractClusterConfig, AbstractEdgeClassifyConfig,
     EdgeClassifyInfo, MultiCellMask, cluster, cluster_statistics, in_cell, interior_fraction,
     interior_mask
 
-# Re-export from SMLMData (cameras only — a user must type these to build a
+# Re-export from SMLMCore (cameras only — a user must type these to build a
 # pipeline; Emitter2DFit/Emitter3DFit/BasicSMLD/ROIBatch are receive-only and
-# reached via SMLMData.Name; AbstractCamera/AbstractSMLMConfig/AbstractSMLMInfo
+# reached via SMLMCore.Name; AbstractCamera/AbstractSMLMConfig/AbstractSMLMInfo
 # are extension hooks, not exported — see workflows/extending.md)
 export IdealCamera, SCMOSCamera
 
@@ -229,10 +234,9 @@ include("io/atomic.jl")
 include("io/smld_io.jl")
 export save_smld, load_smld, smld_info
 
-include("io/smart_h5.jl")
+# Camera files (MIC and SMART) are read by SMLMio; its readers are re-exported under the names
+# SMLMAnalysis has always exported (imported at the top of this file).
 export load_smart_h5, load_smart_h5_info, smart_h5_to_array
-
-include("io/mic_h5.jl")
 export load_mic_h5, load_mic_h5_info, load_mic_h5_block,
     load_mic_h5_calibration, load_mic_h5_calibration_for_scmos
 export build_camera_from_mic_h5

@@ -5,7 +5,7 @@ CurrentModule = SMLMAnalysis
 # Data Model & Provenance
 
 Everything that flows between steps is built from a handful of types defined in
-**SMLMData** and shared across the whole ecosystem. Knowing them makes the
+**SMLMCore** and shared across the whole ecosystem. Knowing them makes the
 `(result, info)` tuples and the on-disk outputs easy to read.
 
 ## Localizations: emitters
@@ -36,7 +36,7 @@ them, [Bayesian Grouping](@ref "Bayesian Grouping (BaGoL)") groups by them, and
 
 ## The container: `BasicSMLD`
 
-A whole localization set is a `SMLMData.BasicSMLD`:
+A whole localization set is a `SMLMCore.BasicSMLD`:
 
 ```julia
 struct BasicSMLD
@@ -84,7 +84,7 @@ pixel↔physical conversion is needed — detection, MLE fitting, and
 camera's pixel resolution). The camera also rides along through I/O, so a reloaded
 SMLD still knows its geometry.
 
-Two camera types are re-exported from SMLMData:
+Two camera types are re-exported from SMLMCore:
 
 - **`IdealCamera(nx, ny, pixel_size)`** — a uniform pixel grid with Poisson-only
   noise. `pixel_size` is in microns: `IdealCamera(256, 128, 0.1)` is a 256×128

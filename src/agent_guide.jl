@@ -34,7 +34,8 @@ const _REF_STAMP = "by SMLMAnalysis.install_agent_guide()"
 # dependency hierarchy: core types first, then single-step packages, then the
 # higher-level grouping/clustering packages.
 _ecosystem_packages() = (
-    (SMLMData, "Core types shared by every package: Emitter2D/3D(Fit), Camera, BasicSMLD, ROIBatch"),
+    (SMLMCore, "Core types shared by every package: Emitter2D/3D(Fit), Camera, BasicSMLD, ROIBatch"),
+    (SMLMio, "File reading: MIC and SMART camera files, SMITE results"),
     (SMLMBoxer, "ROI detection from raw camera images (difference-of-Gaussians)"),
     (GaussMLE, "GPU-accelerated maximum-likelihood PSF fitting (Gaussian/astigmatic models)"),
     (MicroscopePSFs, "PSF models: Gaussian, Airy, spline, and vector PSFs"),
@@ -48,8 +49,9 @@ _ecosystem_packages() = (
 
 # Faithful to the hierarchy in CLAUDE.md / README.
 _dependency_tree() = """
-SMLMData  (core types — no deps)
+SMLMCore  (core types — no SMLM deps)
    |
+   +-- SMLMio ----------- file reading (MIC, SMART, SMITE)
    +-- SMLMBoxer ----+
    +-- GaussMLE -----+--- detection + fitting
    +-- MicroscopePSFs --- SMLMSim   (simulation)
@@ -186,7 +188,7 @@ function _render_guide(entries, refprefix::AbstractString)
     println(io)
     for e in entries
         println(io, "- **$(e.name)** `v$(e.version)` — $(e.role)  ")
-        println(io, "  Full API: [`$(refprefix)/$(e.name).md`]($(refprefix)/$(e.name).md) *(source: $(e.source))*")
+        println(io, "  API reference: [`$(refprefix)/$(e.name).md`]($(refprefix)/$(e.name).md) *(source: $(e.source))*")
     end
     println(io)
     println(io, "## Where to start")
@@ -198,7 +200,7 @@ function _render_guide(entries, refprefix::AbstractString)
         io, "- Full SMLMAnalysis API (pipeline, step configs, I/O, multi-target): see ",
         "[`$(refprefix)/SMLMAnalysis.md`]($(refprefix)/SMLMAnalysis.md)."
     )
-    println(io, "- Each `reference/*.md` above is that package's own `api_overview.md`, copied verbatim.")
+    println(io, "- Each `reference/*.md` above is a verbatim copy of the source named beside it: the package's own `api_overview.md`, or its README where it has none.")
     return String(take!(io))
 end
 

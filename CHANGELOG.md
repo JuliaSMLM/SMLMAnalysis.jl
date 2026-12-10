@@ -9,6 +9,30 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Changed
 
+- SMLMAnalysis takes its data types (emitters, cameras, SMLD containers and the extension
+  hooks `AbstractCamera`, `AbstractSMLMConfig`, `AbstractSMLMInfo`) from SMLMCore, and reads
+  MIC and SMART camera files through SMLMio, in place of SMLMData. Requires SMLMCore 0.1.1
+  and SMLMio 0.1.1; an environment that also holds SMLMData needs SMLMData 0.7.2 or later.
+  - The exported names are unchanged. The types are the same objects SMLMData 0.7.2 and later
+    re-export, so `SMLMData.BasicSMLD` and the camera types still match SMLMAnalysis's.
+    SMLMData does not re-export the MIC and SMART readers; they come from SMLMio, and
+    SMLMAnalysis re-exports them.
+  - SMLMData is no longer a dependency, so `SMLMAnalysis.SMLMData` no longer exists. Code that
+    reached SMLMData's functions through it (`SMLMAnalysis.SMLMData.filter_roi`) uses
+    `SMLMAnalysis.SMLMCore.filter_roi`, or adds SMLMData or SMLMCore to its own environment.
+  - `IdealCamera` given pixel ranges (SMLMCore 0.1.1) throws `ArgumentError` for a range that
+    starts anywhere but 0 or 1 (a crop such as `101:200`); such a range silently gave a camera
+    at 0 µm. Build a cropped camera from its pixel edges.
+  - The readers keep their names and arguments; SMLMio 0.1.1 checks their input more strictly
+    (see its CHANGELOG). `has_calibration` is `true` only when the `Calibration` group holds all
+    three maps (`CCDOffset`, `CCDVar`, `Gain`); an empty or partial group gave `true`. An unknown
+    file format, a block that cannot be found or read, and `max_frames` or `max_blocks` below
+    their minimum throw `ArgumentError`, where they threw `ErrorException` or `BoundsError` or,
+    for `max_frames = -1`, returned an empty stack. The format check (MIC or SMART) is public as
+    `detect_h5_format`.
+- The drift-correction `stats.md` reports the entropy's decrease from the first iteration to
+  the last (`Decrease`), in place of a percent improvement, which has no meaning for an
+  entropy near zero or below it.
 - The `DetectFitConfig` default detection box is now 9 pixels (was 11). This changes
   results for callers that rely on the default; pass `BoxerConfig(boxsize = 11, ...)` to
   keep the old behavior.
@@ -22,6 +46,16 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Fixed
 
+- `save_smld` also stores each intra-dataset drift model's own frame count
+  (`intra_n_frames`), which `load_smld` reads back into `metadata["drift_correction"]`; only
+  the first model's count was stored. SMLMDriftCorrection releases so far give every model the
+  same count; a model whose counts differ now round-trips. Older readers ignore the entry, and
+  the file format stays 1.3.
+- A result loaded with `load_smld` and saved again keeps this save's format version, package
+  version and save time: `save_smld` no longer copies the loaded file's entries into the new
+  file's user metadata, and `load_smld` gives a file's own header precedence over them.
+- `save_smld` passes HDF5's `deflate` keyword in place of the deprecated `compress`, with the
+  same compression; with deprecation warnings on (as under `Pkg.test`) it no longer warns.
 - Automatic density filtering preserves sparse populations with low neighbor-count peaks, rejecting only localizations without neighbors.
 - DetectFit skips datasets with no detections while retaining their dataset indices and fit info; all-empty runs report the detection settings error.
 - Quality filtering and diagnostics support emitters without p-values; requesting `pvalue` filtering warns and skips that criterion.

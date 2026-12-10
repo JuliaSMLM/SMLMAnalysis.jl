@@ -31,6 +31,7 @@ makedocs(;
         SMLMAnalysis.SMLMRender,
         SMLMAnalysis.SMLMBaGoL,
         SMLMAnalysis.SMLMClustering,
+        SMLMAnalysis.SMLMio,
     ],
     authors = "klidke@unm.edu",
     sitename = "SMLMAnalysis.jl",

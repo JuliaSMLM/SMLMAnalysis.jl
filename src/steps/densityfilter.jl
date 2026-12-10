@@ -13,7 +13,7 @@ Density-based filtering that removes isolated localizations lacking nearby neigh
   isolated and clustered populations (default: `:auto`). If the rightmost peak is
   at four neighbors or fewer, warns and keeps emitters with at least one neighbor.
 """
-@kwdef struct DensityFilterConfig <: SMLMData.AbstractSMLMConfig
+@kwdef struct DensityFilterConfig <: SMLMCore.AbstractSMLMConfig
     n_sigma::Float64 = 2.0
     min_neighbors::Union{Int, Symbol} = :auto  # :auto uses valley detection (see _valley_threshold)
 

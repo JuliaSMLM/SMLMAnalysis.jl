@@ -52,13 +52,13 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
   in the output SMLD (original source indices preserved in `DetectFitInfo.selected_source_indices`).
   Default `nothing` uses all resolved slots.
 """
-@kwdef struct DetectFitConfig <: SMLMData.AbstractSMLMConfig
+@kwdef struct DetectFitConfig <: SMLMCore.AbstractSMLMConfig
     # Embedded upstream configs
     boxer::SMLMBoxer.BoxerConfig = SMLMBoxer.BoxerConfig(boxsize = 9, psf_sigma = 0.135)
     fitter::GaussMLEConfig = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20)
 
     # Camera (optional - injected by AnalysisConfig pipeline, required for standalone analyze())
-    camera::Union{SMLMData.AbstractCamera, Nothing} = nothing
+    camera::Union{SMLMCore.AbstractCamera, Nothing} = nothing
 
     # Data source (for file-based workflows)
     path::Union{String, Nothing} = nothing
@@ -164,7 +164,7 @@ end
 
 # GaussMLE includes the camera edge origin in its physical emitter coordinates.
 # crop_camera preserves that origin, so these bounds also apply to ROI crops.
-function _drop_out_of_field_emitters!(emitters::AbstractVector, camera::SMLMData.AbstractCamera)
+function _drop_out_of_field_emitters!(emitters::AbstractVector, camera::SMLMCore.AbstractCamera)
     xmin, xmax = first(camera.pixel_edges_x), last(camera.pixel_edges_x)
     ymin, ymax = first(camera.pixel_edges_y), last(camera.pixel_edges_y)
     n_before = length(emitters)
@@ -194,7 +194,7 @@ Run combined detection and fitting on image data.
 `(smld::BasicSMLD, info::DetectFitInfo)`
 """
 function detectfit(
-        data::Vector{<:AbstractArray{<:Real, 3}}, camera::SMLMData.AbstractCamera, cfg::DetectFitConfig;
+        data::Vector{<:AbstractArray{<:Real, 3}}, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig;
         outdir::Union{String, Nothing} = nothing,
         step_number::Int = 1,
         verbose::Int = Verbosity.STANDARD,
@@ -224,7 +224,7 @@ end
 # per-dataset detect/fit loop through overlay assembly, the SMLD build, and output
 # writing lives here.
 function _detectfit_core(
-        image_stacks, camera::SMLMData.AbstractCamera, cfg::DetectFitConfig;
+        image_stacks, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig;
         outdir::Union{String, Nothing}, dir::Union{String, Nothing},
         v::Int, checkpoint::Int, n_datasets_val::Int,
         selected_indices::Union{Vector{Int}, Nothing}
@@ -418,7 +418,7 @@ end
 
 Convenience method for a single image stack. Wraps into a 1-element vector.
 """
-function detectfit(images::AbstractArray{<:Real, 3}, camera::SMLMData.AbstractCamera, cfg::DetectFitConfig; kwargs...)
+function detectfit(images::AbstractArray{<:Real, 3}, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig; kwargs...)
     return detectfit([images], camera, cfg; kwargs...)
 end
 
@@ -430,7 +430,7 @@ frame (see [`DetectFitConfig`](@ref)).
 Each data source is loaded one at a time for memory efficiency.
 """
 function detectfit(
-        camera::SMLMData.AbstractCamera, cfg::DetectFitConfig;
+        camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig;
         outdir::Union{String, Nothing} = nothing,
         step_number::Int = 1,
         verbose::Int = Verbosity.STANDARD,
@@ -473,7 +473,7 @@ auto-build (which those fields drive) never runs and they would otherwise be sil
 ignored. Build the camera with `build_camera_from_mic_h5(path; pixel_size, qe)` and pass
 it to `AnalysisConfig(...; camera=...)` instead.
 """
-function _inject_camera(cfg::DetectFitConfig, camera::SMLMData.AbstractCamera)
+function _inject_camera(cfg::DetectFitConfig, camera::SMLMCore.AbstractCamera)
     cfg.camera !== nothing && return cfg
     if cfg.pixel_size !== nothing || cfg.qe != 1.0
         throw(
@@ -501,7 +501,7 @@ function _auto_camera(cfg::DetectFitConfig)
         h5_path = cfg.path !== nothing ? cfg.path :
             cfg.paths !== nothing ? cfg.paths[1] :
             throw(ArgumentError("Auto-camera requires path or paths in DetectFitConfig"))
-        format = cfg.h5_format == :auto ? _detect_h5_format(h5_path) : cfg.h5_format
+        format = cfg.h5_format == :auto ? detect_h5_format(h5_path) : cfg.h5_format
         format == :mic || throw(ArgumentError("Auto-camera from H5 only supported for :mic format, got :$format"))
         return build_camera_from_mic_h5(h5_path; pixel_size = cfg.pixel_size, qe = cfg.qe)
     end
@@ -580,19 +580,6 @@ end
 # File source resolution
 # ============================================================
 
-"""Detect H5 file format by checking internal structure"""
-function _detect_h5_format(filepath::String)
-    return HDF5.h5open(filepath, "r") do f
-        if haskey(f, "Main/data")
-            return :smart
-        elseif haskey(f, "Channel01/Zposition001")
-            return :mic
-        else
-            error("Unknown H5 format: $filepath")
-        end
-    end
-end
-
 """
 Resolve file-based sources from config options.
 
@@ -602,7 +589,7 @@ Dataset count is determined from the data structure, not from a config field.
 function _resolve_file_sources(cfg::DetectFitConfig)
     # Multiple files: one per dataset
     if cfg.paths !== nothing
-        format = cfg.h5_format == :auto ? _detect_h5_format(cfg.paths[1]) : cfg.h5_format
+        format = cfg.h5_format == :auto ? detect_h5_format(cfg.paths[1]) : cfg.h5_format
         return [(path = p, frame_range = nothing, format = format) for p in cfg.paths]
     end
 
@@ -610,7 +597,7 @@ function _resolve_file_sources(cfg::DetectFitConfig)
     cfg.path === nothing && throw(ArgumentError("Must specify path or paths"))
 
     # Detect format
-    format = cfg.h5_format == :auto ? _detect_h5_format(cfg.path) : cfg.h5_format
+    format = cfg.h5_format == :auto ? detect_h5_format(cfg.path) : cfg.h5_format
 
     # Explicit frame ranges
     if cfg.dataset_frames !== nothing
@@ -653,8 +640,10 @@ function _load_source(source, v)
         end
     elseif source.format == :mic
         if haskey(source, :block)
-            # Block-based loading (efficient for MIC format)
-            return load_mic_h5_block(source.path, source.block)
+            # Block-based loading (efficient for MIC format). A one-frame block stored as a
+            # 2-D dataset comes back as a Matrix; the fit takes [y, x, frame] stacks.
+            block = load_mic_h5_block(source.path, source.block)
+            return ndims(block) == 2 ? reshape(block, size(block)..., 1) : block
         elseif source.frame_range === nothing
             # Load all frames
             images, _ = load_mic_h5(source.path)

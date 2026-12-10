@@ -71,7 +71,7 @@ function analyze(channels::Vector{<:Tuple}, config::MultiTargetConfig)
     # Phase 1: Per-channel pipelines
     channel_results = Dict{Symbol, AnalysisResult}()
     channel_infos = Dict{Symbol, AnalysisInfo}()
-    smlds = SMLMData.BasicSMLD[]
+    smlds = SMLMCore.BasicSMLD[]
 
     for (i, (data, acfg)) in enumerate(channels)
         label = config.labels[i]
@@ -136,7 +136,7 @@ end
 Save `smld_<label>.h5` from the post-multi-target-step `state` and rebuild each
 channel's `AnalysisResult` around it, so `result[label].smld` agrees with
 `result.smlds`. `smld_connected` and `drift_model` stay from the channel run.
-Requires that `state` is a `Vector{<:SMLMData.BasicSMLD}` with one entry per
+Requires that `state` is a `Vector{<:SMLMCore.BasicSMLD}` with one entry per
 label, in label order — the exact type `_write_composite_readme!` requires of
 it right after this call. A custom multi-target step that returns anything
 else (wrong length; an untyped container like `Any[...]` even if its actual
@@ -152,7 +152,7 @@ function _finalize_channels!(
         labels::Vector{Symbol}, outdir::String;
         verbose::Int = Verbosity.STANDARD
     )
-    if !(state isa Vector{<:SMLMData.BasicSMLD} && length(state) == length(labels))
+    if !(state isa Vector{<:SMLMCore.BasicSMLD} && length(state) == length(labels))
         throw(ArgumentError("Multi-target steps must return a Vector with one BasicSMLD per channel, in label order; got $(typeof(state)) for labels $labels"))
     end
     for (i, label) in enumerate(labels)
@@ -174,7 +174,7 @@ channel labels, multi-target steps, and per-channel localization counts.
 """
 function _write_composite_readme!(
         composite_dir::String, config::MultiTargetConfig,
-        smlds::Vector{<:SMLMData.BasicSMLD},
+        smlds::Vector{<:SMLMCore.BasicSMLD},
         step_infos::Vector{StepInfo}
     )
     filepath = joinpath(composite_dir, "README.md")

@@ -21,9 +21,9 @@ using Statistics
         @test isfile(joinpath(skill, "SKILL.md"))
 
         refs = readdir(joinpath(skill, "reference"))
-        # SMLMAnalysis + the 10 ecosystem packages, each with a reference file.
-        @test length(refs) == 11
-        for name in ("SMLMAnalysis", "SMLMData", "GaussMLE", "SMLMBaGoL", "SMLMRender")
+        # SMLMAnalysis + the 11 ecosystem packages, each with a reference file.
+        @test length(refs) == 12
+        for name in ("SMLMAnalysis", "SMLMCore", "SMLMio", "GaussMLE", "SMLMBaGoL", "SMLMRender")
             @test "$name.md" in refs
         end
 
@@ -133,7 +133,7 @@ using Statistics
         notes = joinpath(refdir, "personal-notes.md")
         write(notes, "mine")
 
-        datamd = joinpath(refdir, "SMLMData.md")
+        datamd = joinpath(refdir, "SMLMCore.md")
         rm(datamd)   # force a visible change so we can tell a refresh regenerates it
 
         @test install_agent_guide(dir = dir) == skill      # plain refresh, no overwrite
@@ -156,7 +156,7 @@ using Statistics
         notes = joinpath(refdir, "personal-notes.md")
         write(notes, "mine")
 
-        datamd = joinpath(refdir, "SMLMData.md")
+        datamd = joinpath(refdir, "SMLMCore.md")
         rm(datamd)
 
         @test install_agent_guide(dir = dir, tool = :codex) == bundle
@@ -179,7 +179,7 @@ using Statistics
     mktempdir() do dir
         skill = install_agent_guide(dir = dir)
         refdir = joinpath(skill, "reference")
-        datamd = joinpath(refdir, "SMLMData.md")
+        datamd = joinpath(refdir, "SMLMCore.md")
         rm(datamd)
         mkpath(datamd)
         write(joinpath(datamd, "keep.txt"), "keep")
@@ -262,8 +262,8 @@ using Statistics
             refdir = joinpath(skill, "reference")
             external = joinpath(dir, "external-ref.md")
             write(external, "not ours")
-            rm(joinpath(refdir, "SMLMData.md"))
-            symlink(external, joinpath(refdir, "SMLMData.md"))
+            rm(joinpath(refdir, "SMLMCore.md"))
+            symlink(external, joinpath(refdir, "SMLMCore.md"))
 
             @test_throws ArgumentError install_agent_guide(dir = dir)
             @test read(external, String) == "not ours"   # external file untouched
@@ -275,7 +275,7 @@ using Statistics
         mktempdir() do dir
             skill = install_agent_guide(dir = dir)
             refdir = joinpath(skill, "reference")
-            datamd = joinpath(refdir, "SMLMData.md")
+            datamd = joinpath(refdir, "SMLMCore.md")
             write(datamd, "hand-edited, no stamp\n")
 
             @test_throws ErrorException install_agent_guide(dir = dir)
@@ -432,7 +432,7 @@ using Statistics
         @test bundle == joinpath(dir, "smlm-agent-guide")
         @test isfile(joinpath(bundle, "GUIDE.md"))
         @test occursin("x-installer: SMLMAnalysis", read(joinpath(bundle, "GUIDE.md"), String))
-        @test length(readdir(joinpath(bundle, "reference"))) == 11
+        @test length(readdir(joinpath(bundle, "reference"))) == 12
 
         agents = read(joinpath(dir, "AGENTS.md"), String)
         @test occursin("My project rules", agents)                   # user content kept

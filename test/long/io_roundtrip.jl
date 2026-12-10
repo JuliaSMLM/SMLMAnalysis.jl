@@ -83,6 +83,8 @@ end
     ]
     smld = SMLMAnalysis.BasicSMLD(em, cam, 6, 2, Dict{String, Any}())
     dm = SMLMDriftCorrection.LegendrePolynomial(smld; degree = 2)
+    # a second intra model with its own, shorter frame count: the file must keep both
+    dm.intra[2] = SMLMDriftCorrection.IntraLegendre(2, 3; degree = 2)
     mktempdir() do dir
         p = SMLMAnalysis._save_step_smld(
             joinpath(dir, "03_driftcorrect"), smld;
@@ -98,6 +100,26 @@ end
         @test (s2.n_frames, s2.n_datasets) == (6, 2)
         @test s2.camera.pixel_edges_x == cam.pixel_edges_x
         @test s2.metadata["drift_correction"]["model_type"] == "LegendrePolynomial"
+        # each intra model's own frame count is kept, not only the first one's
+        @test s2.metadata["drift_correction"]["intra_n_frames"] == [6, 3]
+        @test s2.metadata["drift_correction"]["n_frames"] == 6
+        # loaded and saved again: the header entries are this save's, not copies of the
+        # first file's (load_smld reads user metadata first, save_smld skips these keys)
+        s2.metadata["save_timestamp"] = "stale"
+        delete!(s2.metadata, "drift_correction")  # a Dict; save_smld would warn and skip it
+        p3 = save_smld(joinpath(dir, "resaved.h5"), s2)
+        s3 = load_smld(p3)
+        @test s3.metadata["save_timestamp"] != "stale"
+        @test s3.metadata["smld_format_version"] == SMLMAnalysis.SMLD_FORMAT_VERSION
+        SMLMAnalysis.HDF5.h5open(p3, "r") do f
+            @test !haskey(f["user_metadata"], "save_timestamp")
+            @test !haskey(f["user_metadata"], "smld_format_version")
+            # compression still applied to the emitter columns (HDF5's deflate keyword)
+            @test any(
+                flt -> flt isa SMLMAnalysis.HDF5.Filters.Deflate,
+                SMLMAnalysis.HDF5.get_create_properties(f["emitters/x"]).filters
+            )
+        end
         @test SMLMAnalysis._save_step_smld(nothing, smld; filename = "x.h5") === nothing
     end
 end
@@ -154,53 +176,6 @@ end
         @test parsed_info["n_after"] == 3
         @test parsed_info["field_mode"] == "gaussian"
         @test !haskey(parsed_info, "p2_estimate")
-    end
-end
-
-@testset "MIC H5 calibration units" begin
-    # SMITE convention: RawData = Gain_stored*photons + Offset (ADU); CCDVar is the
-    # dark variance in ADU². Regression coverage for the ADU→e⁻ readnoise conversion
-    # (load_mic_h5_calibration_for_scmos must divide by the stored ADU/e⁻ gain, not
-    # just take sqrt(variance)).
-    mktempdir() do dir
-        path = joinpath(dir, "cal.h5")
-        offset_adu = fill(100.0, 4, 4)
-        gain_stored = fill(2.0, 4, 4)  # ADU/e⁻
-        var_adu2 = fill(4.0, 4, 4)     # ADU² → readnoise = sqrt(4)/2 = 1.0 e⁻ rms
-        SMLMAnalysis.HDF5.h5open(path, "w") do f
-            g = SMLMAnalysis.HDF5.create_group(f, "Calibration")
-            g["CCDOffset"] = offset_adu
-            g["CCDVar"] = var_adu2
-            g["Gain"] = gain_stored
-        end
-
-        cal = SMLMAnalysis.load_mic_h5_calibration_for_scmos(path)
-        @test all(cal.readnoise .≈ 1.0f0)
-        @test all(cal.gain .≈ 0.5f0)     # e⁻/ADU = 1/gain_stored
-        @test all(cal.offset .≈ 100.0f0)
-
-        cam = build_camera_from_mic_h5(path; pixel_size = 0.1)
-        @test all(cam.readnoise .≈ 1.0f0)
-        @test all(cam.gain .≈ 0.5f0)
-        @test all(cam.offset .≈ 100.0f0)
-    end
-end
-
-@testset "load_mic_h5 warns on an unreadable data block" begin
-    # Data002 is a group without its nested dataset, so _resolve_data_path
-    # throws for it — load_mic_h5 must @warn (naming the block and the error)
-    # and skip it, rather than the previous bare `catch; continue`.
-    mktempdir() do dir
-        path = joinpath(dir, "corrupt.h5")
-        SMLMAnalysis.HDF5.h5open(path, "w") do f
-            g = SMLMAnalysis.HDF5.create_group(f, "Channel01/Zposition001")
-            g["Data001"] = rand(Float32, 4, 4, 3)
-            SMLMAnalysis.HDF5.create_group(g, "Data002")
-        end
-        @test_logs (:warn, r"load_mic_h5: skipping unreadable data block \"Data002\"") match_mode = :any load_mic_h5(path)
-        images, dataset_indices = load_mic_h5(path)
-        @test size(images, 3) == 3
-        @test all(==(1), dataset_indices)
     end
 end
 
@@ -315,32 +290,9 @@ end
     end
 end
 
-@testset "load_smart_h5 with an integer frame_range returns one frame" begin
-    # `data[:, :, frame_range]` returns a Matrix (not a 3-D array) for an Int
-    # frame_range -- a single frame index, not just a range, is a supported
-    # (and documented) call shape.
-    mktempdir() do dir
-        path = joinpath(dir, "smart.h5")
-        data = rand(UInt16, 8, 6, 3)
-        SMLMAnalysis.HDF5.h5open(path, "w") do f
-            g = SMLMAnalysis.HDF5.create_group(f, "Main")
-            g["data"] = data
-            # tagged [y, x]: an untagged file would be legacy [x, y] and convert
-            SMLMAnalysis.HDF5.attrs(g["data"])["dimension_order"] = "HWN"
-        end
-
-        frame = load_smart_h5(path; frame_range = 2)
-        @test frame isa Matrix
-        @test frame == data[:, :, 2]
-
-        frames = load_smart_h5(path; frame_range = 2:3)
-        @test size(frames) == (8, 6, 2)
-    end
-end
-
 # ============================================================
 # Image layout (lab decision 0040), end to end: the unit tests of the readers and of the
-# dimension_order rule are in test/io_layout.jl (Core).
+# dimension_order rule are SMLMio's (its test/test_h5_readers.jl).
 # ============================================================
 
 # Minimal MIC file writer: block is [y, x, frame]; legacy MATLAB files store [x, y].
@@ -401,5 +353,47 @@ end
         @test length(locs[1]) == length(locs[2])
         @test locs[1][1].x ≈ locs[2][1].x atol = 1.0e-4
         @test locs[1][1].y ≈ locs[2][1].y atol = 1.0e-4
+    end
+end
+
+@testset "detectfit fits a one-frame MIC block stored as a 2-D dataset" begin
+    # load_mic_h5_block returns such a block as a Matrix; DetectFit's source loader hands it
+    # on as a one-frame [y, x, frame] stack, like every other block, and the fit finds the spot.
+    ny, nx, nf, Δ = 24, 40, 3, 0.1
+    r, c = 8, 29
+    σpx = 0.13 / Δ
+    frame = Float32[
+        100 + 3000 * exp(-((y - r)^2 + (x - c)^2) / (2σpx^2)) for y in 1:ny, x in 1:nx
+    ]
+    H5 = SMLMAnalysis.HDF5
+    mktempdir() do dir
+        path = joinpath(dir, "twod_block.h5")
+        H5.h5open(path, "w") do f
+            md = H5.create_group(f, "Metadata")
+            H5.attrs(md)["Version"] = "SEQv2"
+            H5.attrs(md)["Writer"] = "MicroscopeSeqSR 0.1.0-DEV"
+            g1 = H5.create_group(f, "Channel01/Zposition001/Data0001")
+            g1["Data0001"] = round.(UInt16, frame)                              # 2-D: one frame
+            g2 = H5.create_group(f, "Channel01/Zposition001/Data0002")
+            g2["Data0002"] = round.(UInt16, repeat(frame; outer = (1, 1, nf)))  # 3-D
+            cg = H5.create_group(f, "Calibration")
+            cg["CCDOffset"] = fill(100.0f0, ny, nx)
+            cg["CCDVar"] = fill(4.0f0, ny, nx)
+            cg["Gain"] = fill(1.0f0, ny, nx)
+        end
+        cfg = DetectFitConfig(
+            boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.13, backend = :cpu),
+            fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu),
+            path = path, pixel_size = Δ,
+        )
+        @test size(SMLMAnalysis._load_source((path = path, block = 1, format = :mic), Verbosity.SILENT)) ==
+            (ny, nx, 1)
+        # load_mic_h5_info warns that it cannot count the 2-D block's frames
+        smld, _ = analyze(nothing, cfg; verbose = Verbosity.SILENT)
+        from_2d = [e for e in smld.emitters if e.dataset == 1]
+        @test length(from_2d) == 1
+        @test abs(only(from_2d).x - (c - 0.5) * Δ) < 0.02
+        @test abs(only(from_2d).y - (r - 0.5) * Δ) < 0.02
+        @test count(e -> e.dataset == 2, smld.emitters) == nf
     end
 end

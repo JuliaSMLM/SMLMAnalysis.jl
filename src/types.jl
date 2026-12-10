@@ -113,14 +113,14 @@ cam_cropped = crop_camera(cam, 100:300, 50:200)
 # cam_cropped.pixel_edges_x[1] = 10.0 μm (not 0!)
 ```
 """
-function crop_camera(camera::SMLMData.IdealCamera, roi_x::UnitRange{Int}, roi_y::UnitRange{Int})
+function crop_camera(camera::SMLMCore.IdealCamera, roi_x::UnitRange{Int}, roi_y::UnitRange{Int})
     # Slice pixel edges (need +1 for edges)
     new_edges_x = camera.pixel_edges_x[roi_x.start:(roi_x.stop + 1)]
     new_edges_y = camera.pixel_edges_y[roi_y.start:(roi_y.stop + 1)]
-    return SMLMData.IdealCamera(new_edges_x, new_edges_y)
+    return SMLMCore.IdealCamera(new_edges_x, new_edges_y)
 end
 
-function crop_camera(camera::SMLMData.SCMOSCamera, roi_x::UnitRange{Int}, roi_y::UnitRange{Int})
+function crop_camera(camera::SMLMCore.SCMOSCamera, roi_x::UnitRange{Int}, roi_y::UnitRange{Int})
     # Slice pixel edges (need +1 for edges)
     new_edges_x = camera.pixel_edges_x[roi_x.start:(roi_x.stop + 1)]
     new_edges_y = camera.pixel_edges_y[roi_y.start:(roi_y.stop + 1)]
@@ -130,7 +130,7 @@ function crop_camera(camera::SMLMData.SCMOSCamera, roi_x::UnitRange{Int}, roi_y:
         return param isa Matrix ? param[roi_y, roi_x] : param
     end
 
-    return SMLMData.SCMOSCamera(
+    return SMLMCore.SCMOSCamera(
         new_edges_x,
         new_edges_y,
         crop_param(camera.offset, roi_y, roi_x),
@@ -155,7 +155,7 @@ function crop_images(images::AbstractArray{T, 3}, roi_x::UnitRange{Int}, roi_y::
 end
 
 # ============================================================
-# Step Configs - use AbstractSMLMConfig from SMLMData
+# Step Configs - use AbstractSMLMConfig from SMLMCore
 # ============================================================
 
 """
@@ -164,14 +164,14 @@ end
 Abstract supertype for steps that operate on `Vector{BasicSMLD}` in the
 multi-target pipeline (composite rendering, cross-channel alignment, etc.).
 """
-abstract type AbstractMultiTargetStep <: SMLMData.AbstractSMLMConfig end
+abstract type AbstractMultiTargetStep <: SMLMCore.AbstractSMLMConfig end
 
 """
     step_name(cfg::AbstractSMLMConfig) -> String
 
 Derive step name from config type (e.g., `FilterConfig` → `"filter"`, `DriftConfig` → `"drift"`).
 """
-step_name(cfg::SMLMData.AbstractSMLMConfig) = lowercase(replace(string(nameof(typeof(cfg))), r"Config|Options" => ""))
+step_name(cfg::SMLMCore.AbstractSMLMConfig) = lowercase(replace(string(nameof(typeof(cfg))), r"Config|Options" => ""))
 
 # ============================================================
 # StepInfo - typed step record
@@ -190,17 +190,17 @@ Record of a completed pipeline step, stored in AnalysisInfo.
 - `summary::Dict{Symbol, Any}`: Summary statistics (counts, acceptance rates, etc.)
 - `info::Union{AbstractSMLMInfo, Nothing}`: Typed upstream info struct (DriftInfo, FrameConnectInfo, etc.)
 """
-struct StepInfo <: SMLMData.AbstractSMLMInfo
+struct StepInfo <: SMLMCore.AbstractSMLMInfo
     number::Int
     name::String
-    config::SMLMData.AbstractSMLMConfig
+    config::SMLMCore.AbstractSMLMConfig
     timestamp::DateTime
     elapsed_s::Float64
     summary::Dict{Symbol, Any}
-    info::Union{SMLMData.AbstractSMLMInfo, Nothing}
+    info::Union{SMLMCore.AbstractSMLMInfo, Nothing}
 end
 
-function StepInfo(number::Int, cfg::SMLMData.AbstractSMLMConfig, elapsed_s::Float64, summary::Dict{Symbol, Any}; info = nothing)
+function StepInfo(number::Int, cfg::SMLMCore.AbstractSMLMConfig, elapsed_s::Float64, summary::Dict{Symbol, Any}; info = nothing)
     return StepInfo(number, step_name(cfg), cfg, now(), elapsed_s, summary, info)
 end
 
@@ -224,7 +224,7 @@ value (NaN/Inf) in one of its `AbstractFloat` fields (x, y, photons, bg, σ, ...
 `n_out_of_field` counts fitted emitters dropped because x or y lies beyond the
 camera's first or last pixel edge. `n_fits` counts fits before these removals.
 """
-@kwdef struct DetectFitInfo <: SMLMData.AbstractSMLMInfo
+@kwdef struct DetectFitInfo <: SMLMCore.AbstractSMLMInfo
     boxes_info::Vector{SMLMBoxer.BoxesInfo}
     fit_info::Vector{GaussMLE.GaussMLEFitInfo}
     n_datasets::Int
@@ -250,7 +250,7 @@ DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dat
 
 Info from quality filtering step.
 """
-struct FilterInfo <: SMLMData.AbstractSMLMInfo
+struct FilterInfo <: SMLMCore.AbstractSMLMInfo
     n_before::Int
     n_after::Int
     elapsed_s::Float64
@@ -261,7 +261,7 @@ end
 
 Info from density-based filtering step.
 """
-struct DensityFilterInfo <: SMLMData.AbstractSMLMInfo
+struct DensityFilterInfo <: SMLMCore.AbstractSMLMInfo
     n_before::Int
     n_after::Int
     threshold::Int
@@ -286,7 +286,7 @@ Info from intensity-based multi-emitter rejection step.
 - `p2_tail_obs::Union{Float64, Nothing}`: Observed tail mass fraction above threshold
 - `p2_tail_f2::Union{Float64, Nothing}`: Double-distribution tail mass fraction above threshold
 """
-struct IntensityFilterInfo <: SMLMData.AbstractSMLMInfo
+struct IntensityFilterInfo <: SMLMCore.AbstractSMLMInfo
     n_before::Int
     n_after::Int
     field_mode::Symbol
@@ -305,7 +305,7 @@ end
 
 Info from a multi-channel composite render step.
 """
-struct CompositeRenderInfo <: SMLMData.AbstractSMLMInfo
+struct CompositeRenderInfo <: SMLMCore.AbstractSMLMInfo
     render_info::SMLMRender.RenderInfo
     strategy::Symbol
     zoom::Float64
@@ -318,7 +318,7 @@ end
 
 Info from cross-channel alignment step.
 """
-struct CrossAlignInfo <: SMLMData.AbstractSMLMInfo
+struct CrossAlignInfo <: SMLMCore.AbstractSMLMInfo
     align_info::SMLMDriftCorrection.AlignInfo
     shifts::Vector{Vector{Float64}}
     max_shift_nm::Float64
@@ -342,7 +342,7 @@ Info from pair cross-correlation g(r) step.
 - `channel_b::Symbol`: Label for channel B
 - `elapsed_s::Float64`: Elapsed time (s)
 """
-struct CrossCorrInfo <: SMLMData.AbstractSMLMInfo
+struct CrossCorrInfo <: SMLMCore.AbstractSMLMInfo
     r::Vector{Float64}
     g::Vector{Float64}
     n_a::Int
@@ -369,7 +369,7 @@ Info from BaGoL grouping step.
 - `n_partitions::Int`: Number of spatial partitions used
 - `diagnostics::SMLMBaGoL.BaGoLDiagnostics`: Full diagnostics for advanced use
 """
-struct BaGoLInfo <: SMLMData.AbstractSMLMInfo
+struct BaGoLInfo <: SMLMCore.AbstractSMLMInfo
     n_locs_in::Int
     n_emitters::Int
     compression::Float64
@@ -394,7 +394,7 @@ Aggregated metadata from all analysis steps, following the tuple-pattern.
 
 Look up a step by name with the [`stepinfo`](@ref) / [`stepinfos`](@ref) accessors.
 """
-struct AnalysisInfo <: SMLMData.AbstractSMLMInfo
+struct AnalysisInfo <: SMLMCore.AbstractSMLMInfo
     elapsed_s::Float64
     step_infos::Vector{StepInfo}
 end
@@ -427,8 +427,8 @@ stepinfo(info, :driftcorrect).info # Step info from upstream packages
 ```
 """
 struct AnalysisResult
-    smld::SMLMData.BasicSMLD
-    smld_connected::Union{SMLMData.BasicSMLD, Nothing}
+    smld::SMLMCore.BasicSMLD
+    smld_connected::Union{SMLMCore.BasicSMLD, Nothing}
     drift_model::Union{SMLMDriftCorrection.AbstractIntraInter, Nothing}
 end
 
@@ -455,7 +455,7 @@ example below shows. The pipeline executes steps in order.
 
 # Fields
 - `camera::AbstractCamera`: Camera model (required, no default)
-- `steps::Vector{SMLMData.AbstractSMLMConfig}`: Ordered pipeline steps
+- `steps::Vector{SMLMCore.AbstractSMLMConfig}`: Ordered pipeline steps
 - `roi::Union{NamedTuple, Nothing}`: Optional ROI as `(x=100:300, y=50:200)` to crop images/camera
 - `outdir::Union{String, Nothing}`: Output directory for results
 - `verbose::Int`: Verbosity level (default: STANDARD)
@@ -479,9 +479,9 @@ config = AnalysisConfig(
 (result, info) = analyze(image_stacks, config)
 ```
 """
-@kwdef struct AnalysisConfig <: SMLMData.AbstractSMLMConfig
-    camera::SMLMData.AbstractCamera
-    steps::Vector{SMLMData.AbstractSMLMConfig} = SMLMData.AbstractSMLMConfig[]
+@kwdef struct AnalysisConfig <: SMLMCore.AbstractSMLMConfig
+    camera::SMLMCore.AbstractCamera
+    steps::Vector{SMLMCore.AbstractSMLMConfig} = SMLMCore.AbstractSMLMConfig[]
     roi::Union{@NamedTuple{x::UnitRange{Int}, y::UnitRange{Int}}, Nothing} = nothing
     outdir::Union{String, Nothing} = nothing
     verbose::Int = Verbosity.STANDARD
@@ -495,8 +495,8 @@ config = AnalysisConfig(
 end
 
 # Varargs constructor: AnalysisConfig(step1, step2, ...; camera=cam, outdir="out/")
-function AnalysisConfig(steps::SMLMData.AbstractSMLMConfig...; camera::SMLMData.AbstractCamera, kwargs...)
-    return AnalysisConfig(; camera = camera, steps = collect(SMLMData.AbstractSMLMConfig, steps), kwargs...)
+function AnalysisConfig(steps::SMLMCore.AbstractSMLMConfig...; camera::SMLMCore.AbstractCamera, kwargs...)
+    return AnalysisConfig(; camera = camera, steps = collect(SMLMCore.AbstractSMLMConfig, steps), kwargs...)
 end
 
 # ============================================================
@@ -505,7 +505,7 @@ end
 
 # Compact one-line config display. Registered per SMLMAnalysis-owned config type at
 # the bottom of SMLMAnalysis.jl (after the step includes define those types), NOT on
-# SMLMData.AbstractSMLMConfig — dispatching Base.show on the upstream abstract type
+# SMLMCore.AbstractSMLMConfig — dispatching Base.show on the upstream abstract type
 # would be type piracy that restyles every config subtype across the ecosystem
 # (FrameConnectConfig, DriftConfig, RenderConfig, DBSCANConfig, …).
 function _show_config(io::IO, cfg)
@@ -580,7 +580,7 @@ mt = MultiTargetConfig(
 )
 ```
 """
-@kwdef struct MultiTargetConfig <: SMLMData.AbstractSMLMConfig
+@kwdef struct MultiTargetConfig <: SMLMCore.AbstractSMLMConfig
     labels::Vector{Symbol}
     colors::Vector{Symbol} = _default_colors(length(labels))
     steps::Vector{AbstractMultiTargetStep} = AbstractMultiTargetStep[]
@@ -601,7 +601,7 @@ the final SMLD vectors for composite rendering.
 
 # Fields
 - `labels::Vector{Symbol}`: Channel labels in order
-- `smlds::Vector{SMLMData.BasicSMLD}`: Per-channel final SMLDs, after the multi-target
+- `smlds::Vector{SMLMCore.BasicSMLD}`: Per-channel final SMLDs, after the multi-target
   steps (aligned if an alignment step ran)
 - `channels::Dict{Symbol, AnalysisResult}`: Per-channel results. `.smld` is the same
   final (aligned) data as `smlds`; `.smld_connected` is the channel's pre-alignment
@@ -618,7 +618,7 @@ result.smlds         # Vector of all SMLDs
 """
 struct MultiTargetResult
     labels::Vector{Symbol}
-    smlds::Vector{SMLMData.BasicSMLD}
+    smlds::Vector{SMLMCore.BasicSMLD}
     channels::Dict{Symbol, AnalysisResult}
     step_infos::Vector{StepInfo}
     outdir::String
@@ -640,7 +640,7 @@ Aggregated metadata from a multi-target analysis.
 Look up a cross-channel step by name with the [`stepinfo`](@ref) / [`stepinfos`](@ref)
 accessors (these search `step_infos`, not the per-channel `channels`).
 """
-struct MultiTargetInfo <: SMLMData.AbstractSMLMInfo
+struct MultiTargetInfo <: SMLMCore.AbstractSMLMInfo
     elapsed_s::Float64
     channels::Dict{Symbol, AnalysisInfo}
     step_infos::Vector{StepInfo}
@@ -677,7 +677,7 @@ The FIRST pipeline step whose config `isa T`, searching `info.step_infos`. Throw
 `ArgumentError` (listing the available step names) if none matches. Useful when the step
 name is unknown or ambiguous but the config type is not, e.g. `stepinfo(info, DriftConfig)`.
 """
-function stepinfo(info::AnalysisInfo, T::Type{<:SMLMData.AbstractSMLMConfig})
+function stepinfo(info::AnalysisInfo, T::Type{<:SMLMCore.AbstractSMLMConfig})
     idx = findfirst(si -> si.config isa T, info.step_infos)
     idx === nothing && throw(
         ArgumentError(
@@ -704,7 +704,7 @@ stepinfos(info::Union{AnalysisInfo, MultiTargetInfo}, name::Union{Symbol, Abstra
 All steps whose config `isa T`, in pipeline order (empty if none). Mirrors the
 type-based [`stepinfo`](@ref).
 """
-stepinfos(info::AnalysisInfo, T::Type{<:SMLMData.AbstractSMLMConfig}) =
+stepinfos(info::AnalysisInfo, T::Type{<:SMLMCore.AbstractSMLMConfig}) =
     filter(si -> si.config isa T, info.step_infos)
 
 function Base.show(io::IO, mtr::MultiTargetResult)
