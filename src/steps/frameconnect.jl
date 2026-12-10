@@ -208,7 +208,10 @@ function _save_frameconnect_figures(dir, smld_connected)
     fig = Figure(size = (800, 500))
     ax = Axis(fig[1, 1], xlabel = "Localizations per Track", ylabel = "Count", title = "Track Size Distribution")
     max_locs = min(maximum(locs_per_track), 50)
-    hist!(ax, clamp.(locs_per_track, 1, max_locs), bins = max_locs)
+    # Counts are integers: one bin per integer, edges at the half-integers, so each bar is
+    # centered on its count (`bins = max_locs` spread the edges over the data range instead).
+    # Tracks longer than `max_locs` are clamped into the last bar.
+    hist!(ax, clamp.(locs_per_track, 1, max_locs), bins = 0.5:1:(max_locs + 0.5))
     vlines!(ax, [median(locs_per_track)], color = :red, linestyle = :dash, label = "Median")
     vlines!(ax, [koff_stats.mean_length], color = :blue, linestyle = :dot, label = "Mean")
 
