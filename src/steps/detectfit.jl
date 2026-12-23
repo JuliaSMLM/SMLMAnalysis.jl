@@ -203,6 +203,9 @@ function detectfit(
     v = verbose
     dir = step_outdir(outdir, step_number, cfg)
 
+    (cfg.path === nothing && cfg.paths === nothing) ||
+        @warn "detectfit: images were passed, so DetectFitConfig's path/paths/dataset_frames are not used"
+
     # Apply dataset selection (Option C: uniform across all source modes)
     selected_indices = cfg.datasets === nothing ? nothing : collect(cfg.datasets)
     data = _select_sources(data, cfg.datasets)
@@ -251,11 +254,14 @@ function _detectfit_core(
     sample_roi_x = Int[]
     sample_roi_y = Int[]
     sample_roi_frames = Int[]       # remapped to 1:n_total_samples for indexing sample_images
-    sample_abs_frames = Int[]       # absolute frame labels for display
+    sample_ds_frames = Tuple{Int, Int}[]  # (dataset, frame in dataset) of each sampled frame
     samples_collected = 0
+    # With more datasets than samples, take one frame from each of n_sample_frames datasets
+    # spread from the first to the last, not from the first n_sample_frames datasets.
+    sampled_datasets = n_datasets_val > n_sample_frames ?
+        [round(Int, x) for x in range(1, n_datasets_val, length = n_sample_frames)] : collect(1:n_datasets_val)
     sample_movie_stacks = Vector{Any}()   # DEBUG: ~100-frame raw window per gallery frame
-    sample_movie_starts = Int[]           # absolute frame # of each window's first frame
-    frame_offset = 0
+    sample_movie_starts = Int[]           # frame in dataset of each window's first frame
 
     t = @elapsed begin
         for (ds, images) in enumerate(image_stacks)
@@ -291,21 +297,21 @@ function _detectfit_core(
             v >= Verbosity.PROGRESS && @info "    $n_rois ROIs -> $n_fits fits (detect: $(round(boxes_info.elapsed_s, digits = 2))s/$(boxes_info.backend), fit: $(round(fit_info.elapsed_s, digits = 2))s/$(fit_info.backend)$removed)"
 
             # Capture sample data spread across all datasets for overlay plots
-            if dir !== nothing && samples_collected < n_sample_frames
+            if dir !== nothing && samples_collected < n_sample_frames && ds in sampled_datasets
                 remaining = n_sample_frames - samples_collected
-                remaining_ds = n_datasets_val - ds + 1
+                remaining_ds = count(>=(ds), sampled_datasets)
                 n_this = clamp(remaining ÷ remaining_ds, 1, min(n_frames_ds, remaining))
                 idxs = n_this == 1 ? [cld(n_frames_ds, 2)] : [round(Int, x) for x in range(1, n_frames_ds, length = n_this)]
 
                 for idx in idxs
                     push!(sample_image_slices, collect(images[:, :, idx]))
-                    push!(sample_abs_frames, frame_offset + idx)
+                    push!(sample_ds_frames, (ds, idx))
                     if v >= Verbosity.DEBUG
                         # 100-frame window kept in-block (shifted if idx near the block end);
-                        # the gallery frame idx is always within it. Order matches sample_abs_frames.
+                        # the gallery frame idx is always within it. Order matches sample_ds_frames.
                         i1 = clamp(idx, 1, max(1, n_frames_ds - 99))
                         push!(sample_movie_stacks, collect(images[:, :, i1:min(i1 + 99, n_frames_ds)]))
-                        push!(sample_movie_starts, frame_offset + i1)
+                        push!(sample_movie_starts, i1)
                     end
                 end
 
@@ -320,7 +326,6 @@ function _detectfit_core(
                 end
                 samples_collected += n_this
             end
-            frame_offset += n_frames_ds
 
             # Set dataset field in place (all emitter types are mutable) and
             # accumulate this dataset's already-concretely-typed vector.
@@ -331,6 +336,12 @@ function _detectfit_core(
                 push!(emitter_batches, smld_ds.emitters)
             end
         end
+
+        # Absolute frame of a dataset's frame, by the rule every later step uses (the filter
+        # step matches fits to these frames with it), known once every dataset is loaded.
+        abs_frame(d, f) = (d - 1) * n_frames_per_dataset + f
+        sample_abs_frames = [abs_frame(d, f) for (d, f) in sample_ds_frames]
+        sample_movie_starts = [abs_frame(d, f) for ((d, _), f) in zip(sample_ds_frames, sample_movie_starts)]
 
         # Assemble sample data for overlay plots
         sample_images = nothing

@@ -265,3 +265,53 @@ end
     )
     @test _recorded_labels_colors[] == (mt.labels, mt.colors)
 end
+
+@testset "multi-target config.toml escapes the output folder" begin
+    mktempdir() do dir
+        mt = MultiTargetConfig(labels = [:A], outdir = joinpath(dir, "a\"b"))
+        mkpath(mt.outdir)
+        SMLMAnalysis._save_multitarget_config!(mt)
+        @test TOML.parsefile(joinpath(mt.outdir, "multi_target_config.toml"))["outdir"] == mt.outdir
+    end
+end
+
+@testset "composite render called directly uses its own colors" begin
+    rng = MersenneTwister(5)
+    channel() = SMLMAnalysis.BasicSMLD(
+        [
+            SMLMAnalysis.Emitter2DFit{Float64}(
+                3.2 * rand(rng), 3.2 * rand(rng), 1000.0, 10.0, 0.02, 0.02, 30.0, 1.0
+            ) for _ in 1:50
+        ], IdealCamera(32, 32, 0.1), 1, 1, Dict{String, Any}()
+    )
+    smlds = [channel(), channel()]
+    image(cfg; kw...) = mktempdir() do dir
+        analyze(smlds, cfg; outdir = dir, step_number = 1, verbose = Verbosity.SILENT, kw...)
+        read(joinpath(dir, "01_compositerender", "gaussianrender_5x.png"))
+    end
+    own = CompositeRenderConfig(zoom = 5.0, colors = [:red, :green])
+    @test image(own) == image(CompositeRenderConfig(zoom = 5.0); colors = [:red, :green])
+    @test image(CompositeRenderConfig(zoom = 5.0)) == image(CompositeRenderConfig(zoom = 5.0); colors = [:cyan, :magenta])
+    @test_throws ArgumentError image(CompositeRenderConfig(zoom = 5.0, colors = [:red]))
+end
+
+@testset "crosscorr edge weight against the exact circle fraction" begin
+    # Reference: 100,000 points on the circle, for centers inside the field and up to 0.1 um
+    # outside it, where drift correction or alignment can move a localization.
+    bounds = (0.0, 1.0, 0.0, 1.0)
+    function fraction(x, y, r)
+        n = 100_000
+        inside = count(1:n) do i
+            s, c = sincos(2pi * (i - 0.5) / n)
+            0 <= x + r * c <= 1 && 0 <= y + r * s <= 1
+        end
+        return max(inside / n, 0.01)
+    end
+    rng = MersenneTwister(4)
+    for xmin in (0.0, -0.1), _ in 1:200
+        x, y, r = xmin == 0 ? rand(rng) : xmin * rand(rng), rand(rng), 0.6 * rand(rng)
+        @test SMLMAnalysis._ripley_edge_weight(x, y, r, bounds) ≈ fraction(x, y, r) atol = 1.0e-4
+    end
+    # The case that was 0.22 off: outside the left edge, near the top corner.
+    @test SMLMAnalysis._ripley_edge_weight(-0.0892, 0.9044, 0.1257, bounds) ≈ fraction(-0.0892, 0.9044, 0.1257) atol = 1.0e-4
+end

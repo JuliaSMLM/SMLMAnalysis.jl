@@ -250,11 +250,13 @@ Returns `(k_bleach, N_0, offset, half_life, r_squared, valid_frames, smoothed)`
 or `nothing` if the fit fails.
 """
 function _estimate_bleaching_rate(frame_counts::Vector{Int})
-    valid_mask = frame_counts .> 0
-    valid_frames = findall(valid_mask)
-    valid_counts = frame_counts[valid_mask]
+    count(>(0), frame_counts) < 10 && return nothing
 
-    length(valid_counts) < 10 && return nothing
+    # Frames without a localization are counts of zero and stay in the fit. Leaving them out
+    # keeps only counts of one or more, so sparse data seemed to level off near one
+    # localization per frame, and the fit gave a false offset and a wrong decay rate.
+    valid_frames = collect(eachindex(frame_counts))
+    valid_counts = frame_counts
 
     window = min(50, length(valid_counts) ÷ 10)
     if window > 1

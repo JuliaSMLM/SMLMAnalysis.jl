@@ -33,7 +33,13 @@ function driftcorrect_step(
     dir = step_outdir(outdir, step_number, cfg)
 
     # Log info
-    if cfg.n_chunks > 0 || cfg.chunk_frames > 0
+    wants_chunks = cfg.n_chunks > 0 || cfg.chunk_frames > 0
+    if wants_chunks && cfg.dataset_mode != :continuous
+        @warn "DriftConfig: n_chunks/chunk_frames have no effect with dataset_mode=$(repr(cfg.dataset_mode)); " *
+            "SMLMDriftCorrection splits datasets into chunks only with dataset_mode=:continuous"
+        wants_chunks = false
+    end
+    if wants_chunks
         chunks_info = cfg.n_chunks > 0 ? "$(cfg.n_chunks) chunks" : "$(cfg.chunk_frames) frames/chunk"
         v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg))" degree = cfg.degree dataset_mode = cfg.dataset_mode chunks = chunks_info
     else
@@ -48,12 +54,13 @@ function driftcorrect_step(
     t = @elapsed (corrected_smld, drift_info) = SMLMDriftCorrection.driftcorrect(smld, drift_cfg)
 
     drift_model = drift_info.model
-    n_datasets_val = drift_model.ndatasets
+    # The model holds one entry per dataset, or per chunk when :continuous datasets are split.
+    n_model = drift_model.ndatasets
     n_frames = smld.n_frames
 
     # Calculate inter-shift magnitudes (in nm)
     inter_shifts = _calc_inter_shifts(drift_model)
-    max_intershift = n_datasets_val > 1 ? maximum(inter_shifts[2:end]) : 0.0
+    max_intershift = n_model > 1 ? maximum(inter_shifts[2:end]) : 0.0
 
     # Calculate max drift (mode-aware reference frame, see _drift_nm)
     max_drift = _calc_max_drift(drift_model, cfg.dataset_mode)
@@ -72,7 +79,7 @@ function driftcorrect_step(
     if dir !== nothing
         converged = hasproperty(drift_info, :converged) ? drift_info.converged : nothing
         iterations = hasproperty(drift_info, :iterations) ? drift_info.iterations : nothing
-        _save_driftcorrect_outputs!(dir, drift_model, cfg, v, t, max_drift, inter_shifts, n_frames, converged, iterations, drift_info, corrected_smld)
+        _save_driftcorrect_outputs!(dir, drift_model, cfg, v, t, max_drift, inter_shifts, n_frames, smld.n_datasets, converged, iterations, drift_info, corrected_smld)
 
         if checkpoint >= Checkpoint.EXPENSIVE
             _save_step_smld(
@@ -87,7 +94,7 @@ function driftcorrect_step(
         "from $(_drift_reference(cfg.dataset_mode)), max inter-dataset shift " *
         "$(round(max_intershift, digits = 1))nm ($(round(t, digits = 2))s)"
     summary = (
-        drift_model = drift_model, n_datasets = n_datasets_val, inter_shifts = inter_shifts,
+        drift_model = drift_model, n_datasets = smld.n_datasets, inter_shifts = inter_shifts,
         max_intershift = max_intershift, max_drift = max_drift,
     )
     return (corrected_smld, drift_info, summary)
@@ -183,7 +190,7 @@ end
 
 function _save_driftcorrect_outputs!(
         dir::String, drift_model, cfg::SMLMDriftCorrection.DriftConfig, v::Int, t::Float64,
-        max_drift::Float64, inter_shifts::Vector{Float64}, n_frames::Int,
+        max_drift::Float64, inter_shifts::Vector{Float64}, n_frames::Int, n_datasets::Int,
         converged::Union{Bool, Nothing}, iterations::Union{Int, Nothing}, drift_info,
         corrected_smld = nothing
     )
@@ -192,8 +199,11 @@ function _save_driftcorrect_outputs!(
     _save_info!(dir, drift_info)
 
     if v >= Verbosity.STANDARD
-        _write_drift_stats(dir, cfg, drift_model, t, max_drift, inter_shifts, n_frames, converged, iterations, drift_info)
-        _save_drift_figures(dir, drift_model, n_frames, cfg.dataset_mode; n_chunks = cfg.n_chunks)
+        _write_drift_stats(
+            dir, cfg, drift_model, t, max_drift, inter_shifts, n_frames, converged, iterations, drift_info;
+            n_datasets = n_datasets
+        )
+        _save_drift_figures(dir, drift_model, n_frames, cfg.dataset_mode; chunked = drift_model.ndatasets > n_datasets)
         corrected_smld === nothing ||
             _save_drift_residual_variance(dir, corrected_smld, v)
     end
@@ -201,7 +211,7 @@ function _save_driftcorrect_outputs!(
     return if v >= Verbosity.DETAILED
         _save_drift_detailed(
             dir, drift_model, n_frames, inter_shifts, cfg.dataset_mode;
-            n_chunks = cfg.n_chunks
+            chunked = drift_model.ndatasets > n_datasets
         )
     end
 end
@@ -209,10 +219,13 @@ end
 function _write_drift_stats(
         dir, cfg, drift_model, t, max_drift, inter_shifts, n_frames,
         converged::Union{Bool, Nothing}, iterations::Union{Int, Nothing},
-        drift_info = nothing
+        drift_info = nothing; n_datasets::Int = drift_model.ndatasets
     )
-    n_datasets = drift_model.ndatasets
-    max_intershift = n_datasets > 1 ? maximum(inter_shifts[2:end]) : 0.0
+    # The model holds one entry per dataset, or per chunk when datasets were split.
+    n_model = drift_model.ndatasets
+    chunked = n_model > n_datasets
+    part = chunked ? "Chunk" : "Dataset"
+    max_intershift = n_model > 1 ? maximum(inter_shifts[2:end]) : 0.0
 
     mode_str = cfg.dataset_mode == :continuous ? "Continuous" : "Registered"
 
@@ -230,10 +243,11 @@ function _write_drift_stats(
             io, "- **Max drift**: $(round(max_drift, digits = 1)) nm from " *
                 _drift_reference(cfg.dataset_mode)
         )
-        if n_datasets > 1
-            println(io, "- **Max inter-dataset shift**: $(round(max_intershift, digits = 1)) nm")
+        if n_model > 1
+            println(io, "- **Max inter-$(lowercase(part)) shift**: $(round(max_intershift, digits = 1)) nm")
         end
         println(io, "- **Datasets**: $n_datasets")
+        chunked && println(io, "- **Chunks per dataset**: $(n_model ÷ n_datasets)")
         println(io, "- **Frames per dataset**: $n_frames")
         println(io, "- **Time**: $(round(t, digits = 2))s")
 
@@ -264,10 +278,10 @@ function _write_drift_stats(
             println(io, "- auto_roi: true")
         end
 
-        if n_datasets > 1
+        if n_model > 1
             println(io, "")
-            println(io, "## Inter-Dataset Shifts")
-            println(io, "| Dataset | Shift (nm) |")
+            println(io, "## Inter-$part Shifts")
+            println(io, "| $part | Shift (nm) |")
             println(io, "|---------|------------|")
             for (ds, shift) in enumerate(inter_shifts)
                 println(io, "| $ds | $(round(shift, digits = 1)) |")
@@ -497,7 +511,7 @@ function _smld_with_emitters(smld::BasicSMLD, emitters)
     return BasicSMLD(emitters, smld.camera, smld.n_frames, smld.n_datasets, copy(smld.metadata))
 end
 
-function _save_drift_figures(dir, drift_model, n_frames, dataset_mode::Symbol; n_chunks::Int = 0)
+function _save_drift_figures(dir, drift_model, n_frames, dataset_mode::Symbol; chunked::Bool = false)
     DC = SMLMDriftCorrection
     n_datasets = drift_model.ndatasets
     continuous = dataset_mode == :continuous
@@ -526,14 +540,14 @@ function _save_drift_figures(dir, drift_model, n_frames, dataset_mode::Symbol; n
         save(joinpath(dir, "drift_trajectory.png"), fig)
     else
         # Multi-dataset: always show global frame continuous view
-        _save_continuous_drift_figure(dir, drift_model, n_frames; n_chunks = n_chunks, continuous = continuous)
+        _save_continuous_drift_figure(dir, drift_model, n_frames; chunked = chunked, continuous = continuous)
     end
 end
 
 """Plot drift trajectory with global frame view for multi-dataset acquisitions.
 Uses drift_trajectory default mode (inter + intra per chunk) so boundary
 discontinuities between chunks are visible as gaps."""
-function _save_continuous_drift_figure(dir, drift_model, n_frames; n_chunks::Int = 0, continuous::Bool = true)
+function _save_continuous_drift_figure(dir, drift_model, n_frames; chunked::Bool = false, continuous::Bool = true)
     DC = SMLMDriftCorrection
     n_datasets = drift_model.ndatasets
 
@@ -545,7 +559,7 @@ function _save_continuous_drift_figure(dir, drift_model, n_frames; n_chunks::Int
     drift_y = (traj.y .- traj.y[1]) .* 1000
 
     mode_str = continuous ? "Continuous" : "Registered"
-    label = n_chunks > 0 ? "Chunk" : "Dataset"
+    label = chunked ? "Chunk" : "Dataset"
     fig = Figure(size = (1200, 600))
 
     total_frames = maximum(traj.frames)
@@ -606,13 +620,13 @@ function _save_continuous_drift_figure(dir, drift_model, n_frames; n_chunks::Int
 end
 
 function _save_drift_detailed(
-        dir, drift_model, n_frames, inter_shifts, dataset_mode::Symbol; n_chunks::Int = 0
+        dir, drift_model, n_frames, inter_shifts, dataset_mode::Symbol; chunked::Bool = false
     )
     n_datasets = drift_model.ndatasets
 
     filepath = joinpath(dir, "per_dataset.md")
     return open(filepath, "w") do io
-        label = n_chunks > 0 ? "Chunk" : "Dataset"
+        label = chunked ? "Chunk" : "Dataset"
         println(io, "# Per-$label Drift Details\n")
         println(io, "Drift measured from $(_drift_reference(dataset_mode)).\n")
         println(io, "| $label | Max X (nm) | Max Y (nm) | Inter-Shift (nm) |")

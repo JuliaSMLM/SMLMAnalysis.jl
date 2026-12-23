@@ -253,6 +253,11 @@ function _ripley_edge_weight(x::Real, y::Real, r::Real, bounds::NTuple{4, <:Real
         return 1.0
     end
 
+    # A point outside the FOV (drift correction or alignment can move one there): its arcs
+    # can contain each other, which the corner terms below do not cover.
+    min(d_left, d_right, d_bottom, d_top) < 0 &&
+        return max(_arc_fraction_inside(d_left, d_right, d_bottom, d_top, r), 0.01)
+
     # Compute the angle subtended by the arc outside each boundary
     # For a boundary at distance d < r, the arc outside subtends 2*acos(d/r)
     theta_outside = 0.0
@@ -283,6 +288,29 @@ function _ripley_edge_weight(x::Real, y::Real, r::Real, bounds::NTuple{4, <:Real
     theta_inside = 2pi - clamp(theta_outside, 0.0, 2pi)
     weight = theta_inside / (2pi)
     return max(weight, 0.01)  # Floor to avoid division by near-zero
+end
+
+"""
+    _arc_fraction_inside(d_left, d_right, d_bottom, d_top, r) -> Float64
+
+Fraction of the circle of radius `r` inside the FOV, for a center at signed distances `d_*`
+from its four edges (negative beyond an edge). Cuts the circle where it crosses an edge line
+and adds up the pieces whose midpoint is inside; exact for a center inside or outside.
+"""
+function _arc_fraction_inside(d_left, d_right, d_bottom, d_top, r)
+    cuts = [0.0, 2pi]
+    for (d, center) in ((d_right, 0.0), (d_top, pi / 2), (d_left, pi), (d_bottom, 3pi / 2))
+        abs(d) < r || continue
+        half = acos(d / r)
+        push!(cuts, mod2pi(center - half), mod2pi(center + half))
+    end
+    sort!(cuts)
+    inside = 0.0
+    for i in 1:(length(cuts) - 1)
+        s, c = sincos((cuts[i] + cuts[i + 1]) / 2)
+        -d_left <= r * c <= d_right && -d_bottom <= r * s <= d_top && (inside += cuts[i + 1] - cuts[i])
+    end
+    return inside / (2pi)
 end
 
 # ============================================================

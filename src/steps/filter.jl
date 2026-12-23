@@ -629,38 +629,65 @@ function _write_filter_stats(dir, cfg, n_before, n_after, t, emitters)
                 println(io, "- psf_sigma: $(round(lo * 1000, digits = 1)) - $(round(hi * 1000, digits = 1)) nm")
             end
         end
+        for (name, range, field) in (("z", cfg.z, :z), ("sigma_z", cfg.sigma_z, :σ_z))
+            range === nothing && continue
+            # 3D-only criteria: the filter skips them on emitters without the field.
+            !isempty(emitters) && hasproperty(first(emitters), field) || continue
+            println(io, "- $name: $(round(range[1] * 1000, digits = 1)) - $(range[2] == Inf ? "∞" : round(range[2] * 1000, digits = 1)) nm")
+        end
     end
 end
 
 function _save_filter_detailed(dir, smld_raw, smld_filtered, cfg)
-    # Show which criteria rejected what
+    # Show which criteria rejected what: one row per criterion the filter applied, each by
+    # the filter's own test.
     emitters = smld_raw.emitters
     n = length(emitters)
+    pct(pass) = n == 0 ? 0.0 : round(100 * pass / n, digits = 1)
+    nm(x) = isfinite(x) ? string(round(x * 1000, digits = 1), "nm") : (x > 0 ? "∞" : string(x))
 
     filepath = joinpath(dir, "detailed_stats.md")
     return open(filepath, "w") do io
         println(io, "# Filter Breakdown\n")
         println(io, "| Criterion | Pass | Fail | % Pass |")
         println(io, "|-----------|------|------|--------|")
+        row(label, passes) = begin
+            pass = count(passes, emitters)
+            println(io, "| $label | $pass | $(n - pass) | $(pct(pass))% |")
+        end
 
         if cfg.photons !== nothing
             lo, hi = cfg.photons
-            pass = sum(lo <= e.photons <= hi for e in emitters)
-            hi_str = hi == Inf ? "∞" : string(hi)
-            println(io, "| Photons ∈ [$lo, $hi_str] | $pass | $(n - pass) | $(round(100 * pass / n, digits = 1))% |")
+            row("Photons ∈ [$lo, $(hi == Inf ? "∞" : string(hi))]", e -> _in_range(e.photons, cfg.photons))
         end
 
         if cfg.precision !== nothing
             lo, hi = cfg.precision
-            pass = sum(lo <= max(e.σ_x, e.σ_y) <= hi for e in emitters)
-            hi_str = hi == Inf ? "∞" : "$(round(hi * 1000, digits = 1))nm"
-            println(io, "| Precision ∈ [$(round(lo * 1000, digits = 1))nm, $hi_str] | $pass | $(n - pass) | $(round(100 * pass / n, digits = 1))% |")
+            row("Precision ∈ [$(nm(lo)), $(nm(hi))]", e -> _in_range(max(e.σ_x, e.σ_y), cfg.precision))
         end
 
         if cfg.pvalue !== nothing && _has_pvalue(emitters)
             lo, hi = cfg.pvalue
-            pass = sum(lo <= e.pvalue <= hi for e in emitters)
-            println(io, "| P-value ∈ [$lo, $hi] | $pass | $(n - pass) | $(round(100 * pass / n, digits = 1))% |")
+            row("P-value ∈ [$lo, $hi]", e -> _in_range(e.pvalue, cfg.pvalue))
+        end
+
+        if cfg.z !== nothing && n > 0 && hasproperty(first(emitters), :z)
+            row("z ∈ [$(nm(cfg.z[1])), $(nm(cfg.z[2]))]", e -> _in_range(e.z, cfg.z))
+        end
+
+        if cfg.sigma_z !== nothing && n > 0 && hasproperty(first(emitters), :σ_z)
+            row("σ_z ∈ [$(nm(cfg.sigma_z[1])), $(nm(cfg.sigma_z[2]))]", e -> _in_range(e.σ_z, cfg.sigma_z))
+        end
+
+        # The bounds the filter applies (nothing when :auto finds no mode and is skipped).
+        psf = _resolve_psf_bounds(emitters, cfg)
+        if psf !== nothing && psf.kind === :iso
+            row("PSF σ ∈ [$(nm(psf.lo)), $(nm(psf.hi))]", e -> _in_range(e.σ, (psf.lo, psf.hi)))
+        elseif psf !== nothing
+            row(
+                "PSF σx ∈ [$(nm(psf.lo_x)), $(nm(psf.hi_x))] and σy ∈ [$(nm(psf.lo_y)), $(nm(psf.hi_y))]",
+                e -> _in_range(e.σx, (psf.lo_x, psf.hi_x)) && _in_range(e.σy, (psf.lo_y, psf.hi_y))
+            )
         end
     end
 end

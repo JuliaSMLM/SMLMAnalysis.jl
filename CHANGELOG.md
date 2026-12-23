@@ -46,6 +46,16 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Fixed
 
+- The photobleaching fit in the DetectFit `stats.md` and on the localizations-per-frame plots counts frames without a localization as zero. It left them out, so sparse data seemed to level off near one localization per frame: the fit gave a false offset, and a decay rate that was too high.
+- Drift correction reports the acquisition's own dataset count when `chunk_frames` or `n_chunks` splits a `:continuous` dataset; `stats.md` and the step summary counted each chunk as a dataset. Reports and plots say "chunk" for `chunk_frames` as they did for `n_chunks`.
+- Drift correction warns when `chunk_frames` or `n_chunks` is set with `dataset_mode = :registered` (the default), where they have no effect.
+- `IntensityFilterConfig` throws `ArgumentError` for an unknown `field_mode` or `p2_method`. Any `field_mode` other than `:uniform` ran the Gaussian field.
+- A composite render called directly, `analyze(smlds, CompositeRenderConfig(colors = ...))`, uses the config's colors, or the default palette when none are set; it threw an `AssertionError`.
+- Filtering an empty set of localizations at `Verbosity.DETAILED` no longer throws. `detailed_stats.md` has a row for the `psf_sigma`, `z` and `sigma_z` criteria, and `stats.md` lists `z` and `sigma_z`.
+- The cross-correlation edge correction is exact for a localization outside the camera field, where drift correction or alignment can move one; near a corner its weight could be off by 0.2.
+- `multi_target_config.toml` parses when the output folder's path holds a quote or a backslash, as every Windows path does.
+- The sample frames of the detection and fit overlays are spread over all datasets when there are more than 12; they came from the first 12. With datasets of unequal length, their frame numbers follow the rule the filter step uses, so boxes match their own fits.
+- DetectFit warns when it is given images and a `path` or `paths`, which it does not read.
 - `save_smld` also stores each intra-dataset drift model's own frame count
   (`intra_n_frames`), which `load_smld` reads back into `metadata["drift_correction"]`; only
   the first model's count was stored. SMLMDriftCorrection releases so far give every model the

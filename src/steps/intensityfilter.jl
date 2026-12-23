@@ -62,6 +62,22 @@ localizations are filtered.
     p2_method::Symbol = :mixture
     p2_tail_threshold::Float64 = 1.0
     p2_n_bins::Int = 200
+
+    # Checked here, so a misspelled mode fails before a pipeline runs: any field_mode other
+    # than :uniform used to run the Gaussian field.
+    function IntensityFilterConfig(
+            cutoff, field_mode, n_bins, min_bin_count, rate_percentile,
+            estimate_p2, p2_method, p2_tail_threshold, p2_n_bins
+        )
+        field_mode in (:uniform, :gaussian) ||
+            throw(ArgumentError("IntensityFilterConfig: unknown field_mode $(repr(field_mode)); expected :uniform or :gaussian"))
+        p2_method in (:mixture, :tail) ||
+            throw(ArgumentError("IntensityFilterConfig: unknown p2_method $(repr(p2_method)); expected :mixture or :tail"))
+        return new(
+            cutoff, field_mode, n_bins, min_bin_count, rate_percentile,
+            estimate_p2, p2_method, p2_tail_threshold, p2_n_bins
+        )
+    end
 end
 
 """

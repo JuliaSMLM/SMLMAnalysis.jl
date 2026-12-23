@@ -184,3 +184,72 @@ end
         @test !occursin("%", split(txt, "## Entropy History")[2])
     end
 end
+
+@testset "Bleaching fit counts frames without a localization" begin
+    # Poisson counts from 2*exp(-t/2000) with no offset: most frames hold no localization.
+    # Leaving the empty frames out gave an offset near 1 and an amplitude near 1.2.
+    rng = MersenneTwister(1)
+    k = 1 / 2000
+    counts = [rand(rng, SMLMAnalysis.Poisson(2 * exp(-k * t))) for t in 1:10_000]
+    res = SMLMAnalysis._estimate_bleaching_rate(counts)
+    @test res !== nothing
+    @test res.offset < 0.1
+    @test isapprox(res.N_0, 2.0, rtol = 0.1)
+    @test isapprox(res.k_bleach, k, rtol = 0.1)
+    @test length(res.smoothed) == length(res.valid_frames) == length(counts)
+end
+
+@testset "Filter breakdown: every criterion, and an empty input" begin
+    fit3d(z, σ_z) = SMLMAnalysis.Emitter3DFit{Float64}(
+        1.0, 1.0, z, 1000.0, 10.0, 0.01, 0.01, σ_z, 30.0, 1.0
+    )
+    widths(σ) = GaussMLE.Emitter2DFitSigma{Float64}(
+        1.0, 1.0, 1000.0, 10.0, σ, 0.01, 0.01, 0.0, 30.0, 1.0, 0.001, 0.5, 1, 1, 0, 0
+    )
+    smld(emitters) = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(32, 32, 0.1), 10, 1, Dict{String, Any}())
+    function reports(emitters, cfg)
+        mktempdir() do dir
+            analyze(smld(emitters), cfg; outdir = dir, step_number = 1, verbose = Verbosity.DETAILED)
+            read(joinpath(dir, "01_filter", "stats.md"), String), read(joinpath(dir, "01_filter", "detailed_stats.md"), String)
+        end
+    end
+    stats, detail = reports([fit3d(0.0, 0.02), fit3d(0.9, 0.02), fit3d(0.0, 0.2)], FilterConfig(z = (-0.4, 0.4), sigma_z = (0.0, 0.03)))
+    @test occursin("- z: -400.0 - 400.0 nm", stats)
+    @test occursin("- sigma_z: 0.0 - 30.0 nm", stats)
+    @test occursin("| z ∈ [-400.0nm, 400.0nm] | 2 | 1 | 66.7% |", detail)
+    @test occursin("| σ_z ∈ [0.0nm, 30.0nm] | 2 | 1 | 66.7% |", detail)
+
+    _, detail = reports([widths(0.13), widths(0.13), widths(0.3)], FilterConfig(psf_sigma = (0.1, 0.2)))
+    @test occursin("| PSF σ ∈ [100.0nm, 200.0nm] | 2 | 1 | 66.7% |", detail)
+
+    _, detail = reports(typeof(widths(0.1))[], FilterConfig(photons = (500.0, Inf), precision = (0.0, 0.01)))
+    @test occursin("| 0 | 0 | 0.0% |", detail)
+end
+
+@testset "Driftcorrect reports datasets and chunks apart" begin
+    rng = MersenneTwister(3)
+    sites = [(1 + 4.4 * rand(rng), 1 + 4.4 * rand(rng)) for _ in 1:40]
+    emitters = [
+        SMLMAnalysis.Emitter2DFit{Float64}(
+            x + 2.0e-4 * f + 0.01 * randn(rng), y + 0.01 * randn(rng), 1000.0, 10.0,
+            0.01, 0.01, 30.0, 1.0; frame = f
+        ) for (x, y) in sites for f in rand(rng, 1:1000, 30)
+    ]
+    smld = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(64, 64, 0.1), 1000, 1, Dict{String, Any}())
+    for chunks in ((; n_chunks = 4), (; chunk_frames = 250))
+        mktempdir() do dir
+            cfg = DriftConfig(; degree = 1, dataset_mode = :continuous, chunks...)
+            _, si = analyze(smld, cfg; outdir = dir, step_number = 1, verbose = Verbosity.DETAILED)
+            @test si.summary[:n_datasets] == 1
+            stats = read(joinpath(dir, "01_driftcorrect", "stats.md"), String)
+            @test occursin("- **Datasets**: 1\n", stats)
+            @test occursin("- **Chunks per dataset**: 4\n", stats)
+            @test occursin("## Inter-Chunk Shifts", stats)
+            @test occursin("# Per-Chunk Drift Details", read(joinpath(dir, "01_driftcorrect", "per_dataset.md"), String))
+        end
+    end
+    # Chunks apply only to :continuous; with the default :registered they were dropped in silence.
+    @test_logs (:warn, r"n_chunks/chunk_frames have no effect") match_mode = :any analyze(
+        smld, DriftConfig(degree = 1, n_chunks = 4); verbose = Verbosity.SILENT
+    )
+end

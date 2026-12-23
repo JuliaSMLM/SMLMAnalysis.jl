@@ -178,3 +178,36 @@ end
         @test SMLMAnalysis.DetectFitInfo(args..., trailing...).n_out_of_field == 0
     end
 end
+
+@testset "DetectFit overlay samples: spread and labels" begin
+    cfg = DetectFitConfig(
+        camera = IdealCamera(40, 32, 0.1),
+        boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+    )
+    stack(n) = repeat(_field_stack(12)[:, :, 1:1], 1, 1, n)
+    samples(stacks) = mktempdir() do dir
+        smld, _ = analyze(stacks, cfg; outdir = dir, verbose = Verbosity.STANDARD)
+        frames = SMLMAnalysis.load_cache(dir, "detectfit_samples.jld2")["sample_original_frames"]
+        return smld, frames
+    end
+    # 20 datasets of 2 frames: the samples used to stop at dataset 12 (frame 23).
+    _, frames = samples([stack(2) for _ in 1:20])
+    @test length(frames) == 12
+    @test first(frames) <= 2 && last(frames) >= 39
+    # Unequal lengths: labels follow the rule later steps use to match fits to frames. Every
+    # frame here has a fit, so every label must be a fitted frame.
+    smld, frames = Logging.with_logger(() -> samples([stack(2), stack(6), stack(6)]), Logging.NullLogger())
+    @test issubset(frames, Set((e.dataset - 1) * smld.n_frames + e.frame for e in smld.emitters))
+end
+
+@testset "DetectFit warns when images replace a file source" begin
+    cfg = DetectFitConfig(
+        camera = IdealCamera(40, 32, 0.1), path = "not_read.h5",
+        boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+    )
+    @test_logs (:warn, r"path/paths/dataset_frames are not used") match_mode = :any analyze(
+        [_field_stack(12)], cfg; verbose = Verbosity.SILENT
+    )
+end
