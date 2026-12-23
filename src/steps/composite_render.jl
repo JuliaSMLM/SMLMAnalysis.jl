@@ -61,7 +61,7 @@ function composite_render_step(
     # The keyword wins (the pipeline passes the step's own colors, else MultiTargetConfig's);
     # a direct call without it gets the config's colors, else the default palette.
     channel_colors = !isempty(colors) ? colors :
-        something(cfg.colors, _default_colors(length(smlds)))
+        @something(cfg.colors, _default_colors(length(smlds)))
     length(channel_colors) == length(smlds) || throw(
         ArgumentError("CompositeRenderConfig: $(length(channel_colors)) colors for $(length(smlds)) channels")
     )

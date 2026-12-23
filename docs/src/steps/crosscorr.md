@@ -124,6 +124,8 @@ shrink `dr` only when both channels are dense.
 - **Register channels first.** ``g(r)`` measures separation, so an uncorrected
   inter-channel offset shifts and smears the peak. Run [Cross-Alignment](@ref)
   upstream.
+- **Only localizations inside the camera field count.** Drift correction or alignment can
+  move some outside it; they are left out of the pairs and of the densities.
 - **It does not relabel emitters.** This is an analysis-only step; downstream
   steps see the same SMLDs. Use it alongside [Composite Render](@ref) to *see*
   the overlap you are quantifying.

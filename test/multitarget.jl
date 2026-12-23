@@ -299,6 +299,10 @@ end
     @test image(own; colors = [:cyan, :magenta]) == image(CompositeRenderConfig(zoom = 5.0))  # the keyword wins
     @test image(CompositeRenderConfig(zoom = 5.0)) == image(CompositeRenderConfig(zoom = 5.0); colors = [:cyan, :magenta])
     @test_throws ArgumentError image(CompositeRenderConfig(zoom = 5.0, colors = [:red]))
+    # More channels than the default palette has colors, with colors given.
+    seven = [channel() for _ in 1:7]
+    cfg7 = CompositeRenderConfig(zoom = 5.0, colors = repeat([:red], 7))
+    @test analyze(seven, cfg7; verbose = Verbosity.SILENT)[2].summary[:n_channels] == 7
 end
 
 @testset "crosscorr of independent channels is 1 when some lie outside the field" begin
