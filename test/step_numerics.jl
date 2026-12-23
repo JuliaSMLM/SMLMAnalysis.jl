@@ -197,6 +197,25 @@ end
     @test isapprox(res.N_0, 2.0, rtol = 0.1)
     @test isapprox(res.k_bleach, k, rtol = 0.1)
     @test length(res.smoothed) == length(res.valid_frames) == length(counts)
+
+    # Two datasets, the second recorded for a tenth of the frames, no decay: the frames it
+    # never recorded are not zeros.
+    flat = vcat([rand(rng, SMLMAnalysis.Poisson(5)) for _ in 1:2200], zeros(Int, 1800))
+    @test SMLMAnalysis._estimate_bleaching_rate(flat; frames_per_dataset = 2000) === nothing
+
+    # Below one localization per frame the report keeps its digits; it printed 0.
+    emitters = [
+        GaussMLE.Emitter2DFitSigma{Float64}(
+            1.0, 1.0, 1000.0, 10.0, 0.13, 0.01, 0.01, 0.0, 30.0, 1.0, 0.001, 0.5, t, 1, 0, 0
+        ) for t in 1:10_000 for _ in 1:rand(rng, SMLMAnalysis.Poisson(0.4 * exp(-k * t)))
+    ]
+    smld = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(32, 32, 0.1), 10_000, 1, Dict{String, Any}())
+    mktempdir() do dir
+        n = length(emitters)
+        SMLMAnalysis._write_detectfit_stats(dir, smld, DetectFitConfig(), 1.0, n, n, 1, 10_000)
+        b = match(r"b \(amplitude\)\*\*: ([0-9.]+) loc/frame", read(joinpath(dir, "stats.md"), String))
+        @test b !== nothing && isapprox(parse(Float64, b[1]), 0.4, rtol = 0.15)
+    end
 end
 
 @testset "Filter breakdown: every criterion, and an empty input" begin

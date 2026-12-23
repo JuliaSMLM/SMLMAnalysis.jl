@@ -53,7 +53,9 @@ SMLMDriftCorrection documentation.
 
 - **`:continuous`** — one long, uninterrupted movie. For long acquisitions
   (≳4000 frames) split the fit into chunks (`chunk_frames`) or use a single
-  higher-degree polynomial for shorter ones.
+  higher-degree polynomial for shorter ones. With SMLMDriftCorrection 0.2.10, chunks need
+  [frame connection](@ref "Frame Connection") first: they throw on single fits, whose type
+  carries a PSF width or p-value.
 
   ```julia
   DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 4000)
@@ -102,7 +104,7 @@ The step's `StepInfo.summary` reports the headline numbers:
 | field | meaning |
 |---|---|
 | `max_drift_nm` | largest drift excursion (nm); see below |
-| `max_intershift_nm` | largest inter-dataset shift (nm), multi-dataset only |
+| `max_intershift_nm` | largest shift between datasets, or between chunks when a dataset is split (nm) |
 | `dataset_mode`, `quality` | the mode/quality actually used |
 | `converged`, `iterations` | for `:iterative` quality |
 | `entropy`, `backend` | final entropy and compute backend |
@@ -116,8 +118,8 @@ acquisitions, so it is excluded from `max_drift_nm` and reported as
 
 Sanity checks: a sensible `max_drift_nm` is tens to a few hundred nm over a long
 acquisition; the `drift_trajectory.png` should look like a smooth wander, not
-noise. The step **warns** (at `PROGRESS`) when inter-dataset shifts exceed
-~500 nm — usually a sign the wrong `dataset_mode` was chosen (e.g.
+noise. The step **warns** (at `PROGRESS`) when these shifts exceed
+~500 nm. Between chunks they are accumulated drift; between datasets it is usually a sign the wrong `dataset_mode` was chosen (e.g.
 `:registered` on data acquired as one continuous movie).
 
 ## Notes & caveats

@@ -130,8 +130,8 @@ verbosity) shows which single criterion is responsible for most of the loss.
   before frame connection uses single-blink CRLB values; the same
   filter after connection acts on the combined, higher-precision tracks. Decide
   which population you mean to threshold.
-- **`:auto` follows the data.** The mode ± 10 % band adapts to each dataset's
-  fitted-width distribution, so the *same* `FilterConfig(psf_sigma = :auto)`
+- **`:auto` follows the data.** The mode ± 10 % band adapts to the fitted-width
+  distribution of the whole `smld`, one band for all its datasets, so the *same* `FilterConfig(psf_sigma = :auto)`
   yields different bounds on different acquisitions — a feature for batch runs,
   but check the bounds drawn in `fit_quality.png` if a dataset is unusual.
 - **3D filters do nothing on 2D.** `z` / `sigma_z` are skipped, with a warning, when

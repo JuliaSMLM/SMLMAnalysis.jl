@@ -456,6 +456,14 @@ end
         @test err isa ArgumentError
         @test occursin("FilterConfig", err.msg) && occursin("DetectFitConfig comes first", err.msg)
     end
+    # The advice is for images only: this input is past detection.
+    smld = SMLMAnalysis.BasicSMLD(SMLMAnalysis.Emitter2DFit{Float64}[], cam, 1, 1, Dict{String, Any}())
+    err = try
+        analyze(smld, CompositeRenderConfig())
+    catch e
+        e
+    end
+    @test err isa ArgumentError && !occursin("comes first", err.msg)
 end
 
 @testset "every step records its settings and info below STANDARD verbosity" begin
@@ -471,11 +479,14 @@ end
     smld = localizations(emitters)
     for cfg in (
             FilterConfig(photons = (1, Inf)), DBSCANConfig(eps_nm = 100.0, min_points = 5), HopkinsConfig(),
+            IntensityFilterConfig(),
             OuterPolygonConfig(), BaGoLConfig(n_iterations = 50, burn_in = 20),
         )
         mktempdir() do dir
             Logging.with_logger(Logging.NullLogger()) do
-                input = cfg isa BaGoLConfig ? localizations(emitters[1:200]) : smld  # keeps the chain short
+                # A short chain for BaGoL; too few localizations for the intensity filter to act on.
+                n = cfg isa BaGoLConfig ? 200 : cfg isa IntensityFilterConfig ? 50 : length(emitters)
+                input = localizations(emitters[1:n])
                 analyze(input, cfg; outdir = dir, step_number = 1, verbose = Verbosity.PROGRESS)
             end
             step = SMLMAnalysis.step_outdir(dir, 1, cfg)

@@ -64,7 +64,7 @@ using SMLMRender   # Pkg.add("SMLMRender") — needed to call render() directly,
 (smld, _) = analyze(image_stacks, DetectFitConfig(camera = cam,
                         boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130)))
 (smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf)))
-(smld, _) = analyze(smld, RenderConfig(zoom = 20, colormap = :inferno))  # render step is a pass-through
+(smld, _) = analyze(smld, RenderConfig(zoom = 20, colormap = :inferno); outdir = "output/")  # pass-through; writes the image
 (img,  _) = SMLMRender.render(smld, RenderConfig(zoom = 20, colormap = :inferno))   # get the image array directly
 ```
 

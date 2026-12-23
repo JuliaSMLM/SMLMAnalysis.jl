@@ -56,7 +56,7 @@ takes the `smld`:
 
 (smld, info) = analyze(smld, FilterConfig(photons = (500.0, Inf)))
 (smld, info) = analyze(smld, DriftConfig(degree = 2))
-(smld, info) = analyze(smld, RenderConfig(zoom = 20))
+(smld, info) = analyze(smld, RenderConfig(zoom = 20); outdir = "output/")   # writes the image
 ```
 
 Because detection/fitting is the expensive step, a common pattern is to run it

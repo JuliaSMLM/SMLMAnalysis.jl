@@ -102,7 +102,8 @@ The step's `StepInfo.summary` reports the headline numbers:
 
 `StepInfo.info` (a [`CrossAlignInfo`](@ref)) carries the full detail:
 `shifts` (each channel's measured `(x, y)` displacement from the first, **in µm**; the
-step subtracts it, so subtract it from other data of that channel too), `max_shift_nm`,
+step subtracts it, so with `transform = :shift` subtract it from other data of that
+channel too; `:affine` also scales, rotates and shears), `max_shift_nm`,
 the upstream `align_info`, and `elapsed_s`.
 
 Sanity checks: shifts of a few tens to a couple hundred nm are typical for

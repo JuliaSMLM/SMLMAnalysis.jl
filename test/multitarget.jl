@@ -267,11 +267,15 @@ end
 end
 
 @testset "multi-target config.toml escapes the output folder" begin
+    # A quote cannot be in a Windows folder name; there every path holds backslashes.
+    folder = Sys.iswindows() ? "ab" : "a\"b"
     mktempdir() do dir
-        mt = MultiTargetConfig(labels = [:A], outdir = joinpath(dir, "a\"b"))
+        mt = MultiTargetConfig(labels = [Symbol("a\"b")], outdir = joinpath(dir, folder))
         mkpath(mt.outdir)
         SMLMAnalysis._save_multitarget_config!(mt)
-        @test TOML.parsefile(joinpath(mt.outdir, "multi_target_config.toml"))["outdir"] == mt.outdir
+        parsed = TOML.parsefile(joinpath(mt.outdir, "multi_target_config.toml"))
+        @test parsed["outdir"] == mt.outdir
+        @test parsed["labels"] == ["a\"b"]
     end
 end
 
@@ -291,27 +295,26 @@ end
     end
     own = CompositeRenderConfig(zoom = 5.0, colors = [:red, :green])
     @test image(own) == image(CompositeRenderConfig(zoom = 5.0); colors = [:red, :green])
+    @test image(own) != image(CompositeRenderConfig(zoom = 5.0))
+    @test image(own; colors = [:cyan, :magenta]) == image(CompositeRenderConfig(zoom = 5.0))  # the keyword wins
     @test image(CompositeRenderConfig(zoom = 5.0)) == image(CompositeRenderConfig(zoom = 5.0); colors = [:cyan, :magenta])
     @test_throws ArgumentError image(CompositeRenderConfig(zoom = 5.0, colors = [:red]))
 end
 
-@testset "crosscorr edge weight against the exact circle fraction" begin
-    # Reference: 100,000 points on the circle, for centers inside the field and up to 0.1 um
-    # outside it, where drift correction or alignment can move a localization.
-    bounds = (0.0, 1.0, 0.0, 1.0)
-    function fraction(x, y, r)
-        n = 100_000
-        inside = count(1:n) do i
-            s, c = sincos(2pi * (i - 0.5) / n)
-            0 <= x + r * c <= 1 && 0 <= y + r * s <= 1
-        end
-        return max(inside / n, 0.01)
-    end
+@testset "crosscorr of independent channels is 1 when some lie outside the field" begin
+    # Uniform random channels moved by 0.3 um, as drift correction or alignment can do: the
+    # part outside the field gave g(r) near 5 at short distances.
     rng = MersenneTwister(4)
-    for xmin in (0.0, -0.1), _ in 1:200
-        x, y, r = xmin == 0 ? rand(rng) : xmin * rand(rng), rand(rng), 0.6 * rand(rng)
-        @test SMLMAnalysis._ripley_edge_weight(x, y, r, bounds) ≈ fraction(x, y, r) atol = 1.0e-4
-    end
-    # The case that was 0.22 off: outside the left edge, near the top corner.
-    @test SMLMAnalysis._ripley_edge_weight(-0.0892, 0.9044, 0.1257, bounds) ≈ fraction(-0.0892, 0.9044, 0.1257) atol = 1.0e-4
+    channel() = SMLMAnalysis.BasicSMLD(
+        [
+            SMLMAnalysis.Emitter2DFit{Float64}(
+                6.4 * rand(rng) + 0.3, 6.4 * rand(rng) + 0.3, 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0
+            ) for _ in 1:4000
+        ], IdealCamera(64, 64, 0.1), 1, 1, Dict{String, Any}()
+    )
+    cfg = CrossCorrConfig(r_max = 0.5, dr = 0.05)
+    g = mean(SMLMAnalysis._compute_crosscorr(channel(), channel(), cfg)[2] for _ in 1:10)
+    # Moved by 0.3 um, a 0.3 um strip of the field is empty: g is 1 over the filled fraction.
+    filled = (6.1 / 6.4)^2
+    @test all(isapprox.(g, 1 / filled; rtol = 0.08))
 end

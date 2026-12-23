@@ -72,7 +72,7 @@ the config" idiom). The fields you set most often:
 
 | field | typical/default | meaning |
 |---|---|---|
-| `max_frame_gap` | `5` (dSTORM `10`–`20`) | max dark-frame gap bridged within a track; raise for long dark states |
+| `max_frame_gap` | `5` (dSTORM `10`–`20`) | largest frame difference linked within a track (`5` bridges 4 dark frames); raise for long dark states |
 | `max_sigma_dist` | `5.0` | distance threshold as a multiple of localization error; higher links over larger distances |
 | `track_length` | `nothing` | inclusive `(min, max)` locs-per-track filter; `(2.0, Inf)` drops single-frame blinks |
 | `max_neighbors` | `2` | nearest neighbors inspected during preclustering |

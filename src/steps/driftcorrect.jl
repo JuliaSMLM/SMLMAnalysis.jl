@@ -56,6 +56,7 @@ function driftcorrect_step(
     drift_model = drift_info.model
     # The model holds one entry per dataset, or per chunk when :continuous datasets are split.
     n_model = drift_model.ndatasets
+    part = n_model > smld.n_datasets ? "chunk" : "dataset"
     n_frames = smld.n_frames
 
     # Calculate inter-shift magnitudes (in nm)
@@ -72,8 +73,8 @@ function driftcorrect_step(
             "If data was acquired without registration, consider dataset_mode=:continuous"
     end
     if cfg.dataset_mode == :continuous && max_intershift > intershift_threshold_nm
-        v >= Verbosity.PROGRESS && @warn "  Large inter-dataset shifts ($(round(max_intershift, digits = 1))nm) " *
-            "unexpected for continuous acquisition - check data alignment"
+        v >= Verbosity.PROGRESS && @warn "  Large inter-$(part) shifts ($(round(max_intershift, digits = 1))nm) " *
+            "from the first; in continuous mode this is accumulated drift"
     end
 
     if dir !== nothing
@@ -91,7 +92,7 @@ function driftcorrect_step(
     end
 
     v >= Verbosity.PROGRESS && @info "  -> max drift $(round(max_drift, digits = 1))nm " *
-        "from $(_drift_reference(cfg.dataset_mode)), max inter-dataset shift " *
+        "from $(_drift_reference(cfg.dataset_mode)), max inter-$(part) shift " *
         "$(round(max_intershift, digits = 1))nm ($(round(t, digits = 2))s)"
     summary = (
         drift_model = drift_model, n_datasets = smld.n_datasets, inter_shifts = inter_shifts,

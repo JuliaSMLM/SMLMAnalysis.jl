@@ -225,9 +225,12 @@ function analyze(
         names = join((nameof(typeof(s)) for s in steps), ", ")
         throw(
             ArgumentError(
-                "no analyze method takes a $(typeof(data)) with $(isempty(names) ? "no step" : names). Steps other than " *
-                    "DetectFitConfig work on localizations (a BasicSMLD), so DetectFitConfig comes first. " *
-                    "To run steps on image stacks as a pipeline, pass camera = ..."
+                "no analyze method takes a $(typeof(data)) with $(isempty(names) ? "no step" : names)." *
+                    (
+                    data isa Union{AbstractArray{<:Real, 3}, Vector{<:AbstractArray{<:Real, 3}}} ?
+                        " Steps other than DetectFitConfig work on localizations (a BasicSMLD), so DetectFitConfig " *
+                        "comes first. To run steps on image stacks as a pipeline, pass camera = ..." : ""
+                )
             )
         )
     end

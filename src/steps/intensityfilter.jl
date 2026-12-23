@@ -109,6 +109,11 @@ function intensityfilter_step(
             n_before, n_before, cfg.field_mode, 0.0, nothing, 0.0, 0.0,
             nothing, cfg.p2_tail_threshold, nothing, nothing
         )
+        if dir !== nothing
+            mkpath(dir)
+            _save_config!(dir, cfg)
+            _save_info!(dir, info)
+        end
         return (smld, info)
     end
 

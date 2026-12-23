@@ -130,8 +130,11 @@ end
 Compute pair cross-correlation g(r) between two SMLDs using KDTree + Ripley's edge correction.
 """
 function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSMLD, cfg::CrossCorrConfig)
-    em_a = smld_a.emitters
-    em_b = smld_b.emitters
+    # Only localizations inside their camera's field count, in the pairs and in the densities:
+    # drift correction or alignment can move some outside, where the field's area and the edge
+    # correction do not hold.
+    em_a = _in_field(smld_a)
+    em_b = _in_field(smld_b)
     n_a = length(em_a)
     n_b = length(em_b)
 
@@ -225,11 +228,18 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
     return (collect(r_centers), g, area)
 end
 
+# The localizations inside the camera's field, edges included.
+function _in_field(smld::SMLMCore.BasicSMLD)
+    x_min, x_max = extrema(smld.camera.pixel_edges_x)
+    y_min, y_max = extrema(smld.camera.pixel_edges_y)
+    return filter(e -> x_min <= e.x <= x_max && y_min <= e.y <= y_max, smld.emitters)
+end
+
 """
     _ripley_edge_weight(x, y, r, bounds) -> Float64
 
 Ripley's isotropic edge correction: fraction of circle circumference at (x,y)
-with radius r that falls inside the rectangular FOV defined by bounds.
+with radius r that falls inside the rectangular FOV defined by bounds. (x,y) lies inside it.
 
 Returns a weight in (0, 1]. Points near boundaries get lower weights,
 which are inverted to up-weight their contributions.
@@ -252,11 +262,6 @@ function _ripley_edge_weight(x::Real, y::Real, r::Real, bounds::NTuple{4, <:Real
     if d_left >= r && d_right >= r && d_bottom >= r && d_top >= r
         return 1.0
     end
-
-    # A point outside the FOV (drift correction or alignment can move one there): its arcs
-    # can contain each other, which the corner terms below do not cover.
-    min(d_left, d_right, d_bottom, d_top) < 0 &&
-        return max(_arc_fraction_inside(d_left, d_right, d_bottom, d_top, r), 0.01)
 
     # Compute the angle subtended by the arc outside each boundary
     # For a boundary at distance d < r, the arc outside subtends 2*acos(d/r)
@@ -288,29 +293,6 @@ function _ripley_edge_weight(x::Real, y::Real, r::Real, bounds::NTuple{4, <:Real
     theta_inside = 2pi - clamp(theta_outside, 0.0, 2pi)
     weight = theta_inside / (2pi)
     return max(weight, 0.01)  # Floor to avoid division by near-zero
-end
-
-"""
-    _arc_fraction_inside(d_left, d_right, d_bottom, d_top, r) -> Float64
-
-Fraction of the circle of radius `r` inside the FOV, for a center at signed distances `d_*`
-from its four edges (negative beyond an edge). Cuts the circle where it crosses an edge line
-and adds up the pieces whose midpoint is inside; exact for a center inside or outside.
-"""
-function _arc_fraction_inside(d_left, d_right, d_bottom, d_top, r)
-    cuts = [0.0, 2pi]
-    for (d, center) in ((d_right, 0.0), (d_top, pi / 2), (d_left, pi), (d_bottom, 3pi / 2))
-        abs(d) < r || continue
-        half = acos(d / r)
-        push!(cuts, mod2pi(center - half), mod2pi(center + half))
-    end
-    sort!(cuts)
-    inside = 0.0
-    for i in 1:(length(cuts) - 1)
-        s, c = sincos((cuts[i] + cuts[i + 1]) / 2)
-        -d_left <= r * c <= d_right && -d_bottom <= r * s <= d_top && (inside += cuts[i + 1] - cuts[i])
-    end
-    return inside / (2pi)
 end
 
 # ============================================================

@@ -277,7 +277,8 @@ Info from intensity-based multi-emitter rejection step.
 - `n_before::Int`: Emitter count before filtering
 - `n_after::Int`: Emitter count after filtering
 - `field_mode::Symbol`: Actual field mode used (`:uniform` or `:gaussian`, may fallback)
-- `lambda_max_global::Float64`: Photon count at `rate_percentile` over all localizations (at least 1)
+- `lambda_max_global::Float64`: Photon count at `rate_percentile` over all localizations (at
+  least 1); `0.0` when there were fewer than 100 and the filter was skipped
 - `field_params::Union{NamedTuple, Nothing}`: Gaussian field params `(A, x0, y0, w, bg)` or nothing
 - `field_fit_r2::Float64`: R² of field fit (0.0 for uniform)
 - `elapsed_s::Float64`: Elapsed time (s)

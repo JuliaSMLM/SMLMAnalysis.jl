@@ -13,7 +13,8 @@ photon count, background, and per-localization uncertainty
 `DetectFitConfig`.
 
 ```julia
-analyze(images, DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+analyze(images, DetectFitConfig(camera = cam,
+                                boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
                                 fitter = GaussMLEConfig(psf_model = GaussianXYNBS())))
 # → (smld, StepInfo)
 ```

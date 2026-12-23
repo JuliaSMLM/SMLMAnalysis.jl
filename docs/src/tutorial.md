@@ -102,7 +102,7 @@ The acceptance rate (typically 60-90% for well-optimized detection) is reported 
 
 ```julia
 FrameConnectConfig(
-    max_frame_gap = 5,                                  # Allow gaps of up to 5 dark frames
+    max_frame_gap = 5,                                  # Link up to 5 frames apart (4 dark frames between)
     max_sigma_dist = 5.0,                               # Spatial matching threshold
     calibration = CalibrationConfig(clamp_k_to_one=true),  # k >= 1 (CRLB is theoretical lower bound)
 )
@@ -118,7 +118,7 @@ Calibration results are available on the returned info:
 
 cal = fc_info.info.calibration   # FrameConnectInfo.calibration::SMLMFrameConnection.CalibrationResult
 cal.k_scale                       # k
-cal.sigma_motion_nm               # sqrt(A/2) in nm (A as applied, after any clamp)
+cal.sigma_motion_nm               # 1000 * sqrt(cal.A_applied / 2): A_applied is in μm², after any clamp
 cal.mean_chi2                     # from the uncertainties BEFORE calibration; ~2.0 means they were already right
 ```
 

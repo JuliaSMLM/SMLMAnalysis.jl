@@ -90,7 +90,7 @@ info.info.p2_estimate    # estimated double-emitter fraction (or nothing)
 |---|---|
 | `n_before`, `n_after` | localizations in and surviving |
 | `field_mode` | the field model actually used |
-| `lambda_max_global` | photon count at `rate_percentile` over all localizations; not the peak of the fitted field, which is `A + bg` in `IntensityFilterInfo.field_params` |
+| `lambda_max_global` | photon count at `rate_percentile` over all localizations; not the peak of the fitted field, which is `A + bg` in `IntensityFilterInfo.field_params`. `0` when the filter was skipped (fewer than 100 localizations) |
 | `field_fit_r2` | goodness of the field fit |
 | `p2_estimate` | estimated fraction of double-emitter events (or `nothing`) |
 | `p2_tail_obs`, `p2_tail_f2` | observed vs. modeled bright-tail mass |

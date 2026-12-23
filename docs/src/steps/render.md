@@ -84,7 +84,7 @@ idiom). Its fields map 1:1 to `render()` keyword arguments. The ones you set mos
 | `scalebar` | `false` | overlay a scale bar |
 | `scalebar_length` | `nothing` | scale-bar length in µm (`nothing` = auto) |
 | `scalebar_position` | `:br` | corner: `:br`, `:bl`, `:tr`, `:tl` |
-| `backend` | `:cpu` | compute backend (`:cpu`, `:cuda`, `:metal`) |
+| `backend` | `:cpu` | recorded in the info; every render runs on the CPU for now |
 
 See the SMLMRender documentation for the full field list (`target`, `color`,
 `field_range`, `field_clip_percentiles`, `scalebar_color`, …) and defaults.
@@ -105,14 +105,13 @@ The step's `StepInfo.summary` reports:
 
 | field | meaning |
 |---|---|
-| `n_locs` | emitters actually rendered (`RenderInfo.n_emitters_rendered`) |
+| `n_locs` | localizations given to the render, also those outside a `roi` (`RenderInfo.n_emitters_rendered`) |
 | `strategy` | strategy used (`:gaussian`, `:histogram`, `:circle`, `:ellipse`) |
 | `output_size` | `(height, width)` of the output image in pixels |
 
 `stats.md` additionally records the output pixel size (nm), color mode, and
 render time. Sanity checks: `output_size` should equal `zoom ×` the camera
-dimensions (within the `roi`) in zoom mode; `n_locs` should match the input
-localization count unless some fell outside the rendered FOV. If a histogram
+dimensions (within the `roi`) in zoom mode. If a histogram
 render looks too dark, lower `clip_percentile`; for field coloring, confirm the chosen `color_by` field exists on
 the emitters.
 
@@ -125,8 +124,6 @@ the emitters.
   this step.
 - **Coordinates are in microns**; `zoom`/`roi` are expressed in camera pixels,
   `pixel_size`/`scalebar_length` in nm/µm respectively.
-- **GPU rendering** is available via `backend = :cuda` / `:metal` for large
-  outputs.
 
 ## References
 

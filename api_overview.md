@@ -382,7 +382,7 @@ upstream docstring for types and meaning.
 - `SMLMAnalysis.DensityFilterInfo`: `n_before`, `n_after`, `threshold`, `elapsed_s`
 - `SMLMAnalysis.BaGoLInfo`: `n_locs_in`, `n_emitters`, `compression`, `final_μ`, `final_shape`, `n_partitions`, `tau_um`, `diagnostics` (`SMLMBaGoL.BaGoLDiagnostics`)
 - `SMLMAnalysis.CompositeRenderInfo`: `render_info`, `strategy`, `zoom`, `n_channels`, `elapsed_s`
-- `SMLMAnalysis.CrossAlignInfo`: `align_info` (upstream `SMLMDriftCorrection.AlignInfo`), `shifts` (per-channel measured `(x, y)` displacement in µm; the step subtracts it), `max_shift_nm`, `elapsed_s`
+- `SMLMAnalysis.CrossAlignInfo`: `align_info` (upstream `SMLMDriftCorrection.AlignInfo`), `shifts` (per-channel measured `(x, y)` displacement in µm; with `transform=:shift` the step subtracts it), `max_shift_nm`, `elapsed_s`
 - `SMLMAnalysis.CrossCorrInfo`: `r`, `g`, `n_a`, `n_b`, `area`, `r_max`, `dr`, `channel_a`, `channel_b`, `elapsed_s`
 
 ### BoxesInfo (from SMLMBoxer)
@@ -423,7 +423,7 @@ end
 `SMLMFrameConnection.CalibrationResult` fields: `sigma_motion_nm`, `k_scale`, `A`, `B`, `A_sigma`, `B_sigma`,
 `r_squared`, `mean_chi2`, `n_pairs`, `n_tracks_used`, `n_tracks_filtered`, `bin_centers`,
 `bin_observed`, `bin_counts`, `frame_shifts`, `calibration_applied`, `warning`, `A_applied`, `B_applied`
-(`A` and `B` after any clamp; `sigma_motion_nm` is `sqrt(A_applied/2)` in nm).
+(`A` and `B` after any clamp; `A_applied` is in µm², and `sigma_motion_nm` is `1000 * sqrt(A_applied/2)`).
 
 ### DriftInfo (from SMLMDriftCorrection)
 
@@ -571,7 +571,7 @@ idempotent refresh).
 
 - `tool`: `:claude` → Claude Code skill (`.claude/skills/smlma-ecosystem/SKILL.md` + `reference/*.md`); `:codex` → `smlm-agent-guide/` bundle + a managed block in `AGENTS.md`.
 - `scope`: `:project` (into `dir`) or `:user` (into `~/.claude` / `~/.codex`).
-- `track`: project scope only — when `false` (default) the guide is added to `.gitignore`; `track=true` commits it.
+- `track`: project scope only — when `false` (default) the guide is added to `.gitignore`; with `track=true` it is not, so you can commit it.
 - `overwrite`: replace a target **not** installed by this installer (hand-made, or another package's). Re-running refreshes our own stamped install without it.
 
 ### uninstall_agent_guide / agent_guide_status

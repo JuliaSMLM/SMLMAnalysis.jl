@@ -246,17 +246,30 @@ bleaching only occurs from the On state, so `k_observed = k_bleach * P_on`,
 where `P_on = k_on/(k_on+k_off)` is the duty cycle. To get true k_bleach:
 `k_bleach = k_observed / P_on`.
 
+`frames_per_dataset` says where each dataset starts in `frame_counts` (default: one dataset).
+
 Returns `(k_bleach, N_0, offset, half_life, r_squared, valid_frames, smoothed)`
 or `nothing` if the fit fails.
 """
-function _estimate_bleaching_rate(frame_counts::Vector{Int})
+function _estimate_bleaching_rate(frame_counts::Vector{Int}; frames_per_dataset::Int = length(frame_counts))
     count(>(0), frame_counts) < 10 && return nothing
 
     # Frames without a localization are counts of zero and stay in the fit. Leaving them out
     # keeps only counts of one or more, so sparse data seemed to level off near one
     # localization per frame, and the fit gave a false offset and a wrong decay rate.
+    # With several datasets, a dataset's frames after its last localization are left out: an
+    # SMLD keeps one frame count for all datasets, so in a shorter one they may never have
+    # been recorded.
     valid_frames = collect(eachindex(frame_counts))
-    valid_counts = frame_counts
+    if frames_per_dataset < length(frame_counts)
+        valid_frames = reduce(
+            vcat, map(Iterators.partition(valid_frames, frames_per_dataset)) do block
+                last_seen = findlast(f -> frame_counts[f] > 0, block)
+                last_seen === nothing ? Int[] : collect(block[1:last_seen])
+            end
+        )
+    end
+    valid_counts = frame_counts[valid_frames]
 
     window = min(50, length(valid_counts) ÷ 10)
     if window > 1
@@ -357,7 +370,7 @@ function _save_loc_per_frame(
         end
     end
 
-    bleach_result = _estimate_bleaching_rate(frame_counts)
+    bleach_result = _estimate_bleaching_rate(frame_counts; frames_per_dataset = n_frames)
 
     fig = Figure(size = (900, 400))
     ax = Axis(fig[1, 1], xlabel = "Absolute Frame", ylabel = "Localizations", title = title)
@@ -371,7 +384,7 @@ function _save_loc_per_frame(
 
         k = round(bleach_result.k_bleach, sigdigits = 3)
         tau = round(bleach_result.half_life, digits = 0)
-        a = round(Int, bleach_result.offset)
+        a = round(bleach_result.offset, sigdigits = 3)
         R2 = round(bleach_result.r_squared, digits = 3)
         fit_frames = 1:n_total
         fit_counts = bleach_result.N_0 .* exp.(-bleach_result.k_bleach .* fit_frames) .+ bleach_result.offset

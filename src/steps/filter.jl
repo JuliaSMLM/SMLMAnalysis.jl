@@ -622,7 +622,8 @@ function _write_filter_stats(dir, cfg, n_before, n_after, t, emitters)
             lo, hi = cfg.pvalue
             println(io, "- pvalue: $(lo) - $(hi)")
         end
-        if cfg.psf_sigma !== nothing
+        # Not listed where the filter skipped it: emitters without a PSF width, or no :auto mode.
+        if _resolve_psf_bounds(emitters, cfg) !== nothing
             if cfg.psf_sigma === :auto
                 println(io, "- psf_sigma: :auto (mode ± 10%)")
             else

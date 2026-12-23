@@ -195,10 +195,22 @@ end
     _, frames = samples([stack(2) for _ in 1:20])
     @test length(frames) == 12
     @test first(frames) <= 2 && last(frames) >= 39
-    # Unequal lengths: labels follow the rule later steps use to match fits to frames. Every
-    # frame here has a fit, so every label must be a fitted frame.
+    # Unequal lengths: labels follow the rule later steps use to match fits to frames,
+    # (dataset - 1) * n_frames + frame, here with n_frames = 6.
     smld, frames = Logging.with_logger(() -> samples([stack(2), stack(6), stack(6)]), Logging.NullLogger())
-    @test issubset(frames, Set((e.dataset - 1) * smld.n_frames + e.frame for e in smld.emitters))
+    @test smld.n_frames == 6
+    @test frames == [1, 2, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18]
+end
+
+@testset "DetectFit warns when its camera differs from the pipeline's" begin
+    cfg(cam) = DetectFitConfig(
+        camera = cam, boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+    )
+    cam, other = IdealCamera(40, 32, 0.1), IdealCamera(40, 32, 0.2)
+    run(step_cam) = analyze([_field_stack(12)], AnalysisConfig(cfg(step_cam); camera = cam, verbose = Verbosity.SILENT))
+    @test_logs (:warn, r"pixels differ from AnalysisConfig") match_mode = :any run(other)
+    @test_logs min_level = Logging.Warn run(IdealCamera(40, 32, 0.1))
 end
 
 @testset "DetectFit warns when images replace a file source" begin
@@ -207,7 +219,7 @@ end
         boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
         fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
     )
-    @test_logs (:warn, r"path/paths/dataset_frames are not used") match_mode = :any analyze(
+    @test_logs (:warn, r"none are read from DetectFitConfig's path") match_mode = :any analyze(
         [_field_stack(12)], cfg; verbose = Verbosity.SILENT
     )
 end

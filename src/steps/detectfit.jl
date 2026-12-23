@@ -204,7 +204,7 @@ function detectfit(
     dir = step_outdir(outdir, step_number, cfg)
 
     (cfg.path === nothing && cfg.paths === nothing) ||
-        @warn "detectfit: images were passed, so DetectFitConfig's path/paths/dataset_frames are not used"
+        @warn "detectfit: fitting the images passed; none are read from DetectFitConfig's path/paths/dataset_frames"
 
     # Apply dataset selection (Option C: uniform across all source modes)
     selected_indices = cfg.datasets === nothing ? nothing : collect(cfg.datasets)
@@ -485,7 +485,14 @@ ignored. Build the camera with `build_camera_from_mic_h5(path; pixel_size, qe)` 
 it to `AnalysisConfig(...; camera=...)` instead.
 """
 function _inject_camera(cfg::DetectFitConfig, camera::SMLMCore.AbstractCamera)
-    cfg.camera !== nothing && return cfg
+    if cfg.camera !== nothing
+        same = cfg.camera === camera || (
+            cfg.camera.pixel_edges_x == camera.pixel_edges_x && cfg.camera.pixel_edges_y == camera.pixel_edges_y
+        )
+        same || @warn "DetectFitConfig has its own camera, whose pixels differ from AnalysisConfig's; the fit uses " *
+            "DetectFitConfig's, and the run's config.toml records AnalysisConfig's"
+        return cfg
+    end
     if cfg.pixel_size !== nothing || cfg.qe != 1.0
         throw(
             ArgumentError(
@@ -792,7 +799,7 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
             frame_counts[abs_frame] += 1
         end
     end
-    bleach_result = _estimate_bleaching_rate(frame_counts)
+    bleach_result = _estimate_bleaching_rate(frame_counts; frames_per_dataset = n_frames)
 
     filepath = joinpath(dir, "stats.md")
     return open(filepath, "w") do io
@@ -812,8 +819,8 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
             println(io, "- **Model**: N(t) = a + b*exp(-k*t)")
             println(io, "- **k_observed**: $(round(bleach_result.k_bleach, sigdigits = 3)) /frame")
             println(io, "- **Half-life**: $(round(bleach_result.half_life, digits = 0)) frames")
-            println(io, "- **a (offset)**: $(round(Int, bleach_result.offset)) loc/frame")
-            println(io, "- **b (amplitude)**: $(round(Int, bleach_result.N_0)) loc/frame")
+            println(io, "- **a (offset)**: $(round(bleach_result.offset, sigdigits = 3)) loc/frame")
+            println(io, "- **b (amplitude)**: $(round(bleach_result.N_0, sigdigits = 3)) loc/frame")
             println(io, "- **R^2**: $(round(bleach_result.r_squared, digits = 3))")
             println(io, "")
             println(io, "*Note: k_observed = k_bleach * P_on. For GenericFluor, divide by duty cycle.*")
