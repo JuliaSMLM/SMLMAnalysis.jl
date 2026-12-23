@@ -29,8 +29,8 @@ data flowing to later steps. The pipeline treats it as a non-SMLD-producing step
   **repeatable**: drop in several `RenderConfig` steps (different strategies,
   zoom levels, colormaps, or `color_by` fields) and each writes its own image.
 - To capture the image array in code (rather than only on disk), call
-  `SMLMRender.render(smld, cfg)` or the step helper `render_step(smld, cfg)`
-  directly — both return `(image, RenderInfo)`.
+  `SMLMRender.render(smld, cfg)` or the step helper
+  `SMLMAnalysis.render_step(smld, cfg)` directly — both return `(image, RenderInfo)`.
 
 ## Inputs, returns & artifacts
 
@@ -79,7 +79,7 @@ idiom). Its fields map 1:1 to `render()` keyword arguments. The ones you set mos
 | `roi` | `nothing` | render a camera-pixel subregion, `(x_range, y_range)` (zoom mode) |
 | `colormap` | `:inferno` (`nothing`) | intensity colormap |
 | `color_by` | `nothing` | emitter field for field-based coloring (`:z`, `:photons`, `:frame`) |
-| `clip_percentile` | `0.99` | intensity clip before normalizing; `nothing` = saturate mode |
+| `clip_percentile` | `0.99` | intensity clip before normalizing; with an intensity colormap `nothing` also means `0.99` |
 | `categorical` | `false` | categorical palette for integer fields |
 | `scalebar` | `false` | overlay a scale bar |
 | `scalebar_length` | `nothing` | scale-bar length in µm (`nothing` = auto) |
@@ -113,8 +113,7 @@ The step's `StepInfo.summary` reports:
 render time. Sanity checks: `output_size` should equal `zoom ×` the camera
 dimensions (within the `roi`) in zoom mode; `n_locs` should match the input
 localization count unless some fell outside the rendered FOV. If a histogram
-render looks washed out, lower `clip_percentile` (or set it to `nothing` for
-saturate mode); for field coloring, confirm the chosen `color_by` field exists on
+render looks too dark, lower `clip_percentile`; for field coloring, confirm the chosen `color_by` field exists on
 the emitters.
 
 ## Notes & caveats

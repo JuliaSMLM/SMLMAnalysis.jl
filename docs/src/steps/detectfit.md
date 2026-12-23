@@ -22,7 +22,7 @@ analyze(images, DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.1
 
 - **Always first.** Detection & fitting is the only step that produces a
   `BasicSMLD` from raw image data; every other step consumes and returns an
-  existing `smld`. Placing another step before it is a `MethodError` (see
+  existing `smld`. Placing another step before it is an `ArgumentError` (see
   [The Pipeline Model](@ref)).
 - Needs a **camera**. In a full pipeline the camera is injected automatically
   from `AnalysisConfig.camera`; for a standalone `analyze(images, cfg)` call set
@@ -38,8 +38,9 @@ analyze(images, DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.1
   3. **Multiple files, one per dataset**: `DetectFitConfig(paths = ["d1.h5", "d2.h5"])`.
 - **Returns** — `(smld, StepInfo)`; the `StepInfo.info` is a `DetectFitInfo`
   (`n_rois`, `n_fits`, `n_datasets`, `n_frames_per_dataset`, …).
-- **Artifacts** (when `outdir` is set) — a detection/fit overlay on sample frames
-  and fit-quality diagnostics; at `DEBUG` verbosity, per-frame detection movies.
+- **Artifacts** (when `outdir` is set) — a detection overlay on sample frames
+  and localizations per frame (`fit_quality.png` and `fit_overlay.png` come from the
+  [Quality Filter](@ref) step); at `DEBUG` verbosity, per-frame detection movies.
 
 ## Concept
 
@@ -78,7 +79,7 @@ camera options:
 | `dataset_frames` | `nothing` | frame ranges that split a single file into datasets |
 | `datasets` | `nothing` | subset of source slots to include |
 | `h5_format` | `:auto` | `:auto`, `:smart`, or `:mic` (see [I/O & Resume](@ref)) |
-| `pixel_size`, `qe` | `nothing`, `1.0` | build an SCMOS camera from MIC H5 calibration when `camera` is unset |
+| `pixel_size`, `qe` | `nothing`, `1.0` | build an SCMOS camera from MIC H5 calibration when `camera` is unset; only for a direct `analyze(cfg)`, since a pipeline's camera is `AnalysisConfig.camera` (setting these there is an `ArgumentError`) |
 
 Choose either `path` or `paths`. `dataset_frames` requires `path` to split one
 file. These conflicting combinations raise `ArgumentError` at construction.

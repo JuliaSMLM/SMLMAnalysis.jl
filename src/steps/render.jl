@@ -89,7 +89,7 @@ _step_summary(info::SMLMRender.RenderInfo) = Dict{Symbol, Any}(
 
 Render localizations to a super-resolution image. The image is saved to disk
 (via render_step); the smld passes through so subsequent pipeline steps can
-operate on it. Use `render_step` or `SMLMRender.render` directly to get the image.
+operate on it. Use `SMLMAnalysis.render_step` or `SMLMRender.render` directly to get the image.
 
 `checkpoint` is accepted (like every other step's `analyze`) but unused: a
 render step produces an image, not an SMLD, so there is nothing to checkpoint.

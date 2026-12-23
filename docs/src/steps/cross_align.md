@@ -101,7 +101,8 @@ The step's `StepInfo.summary` reports the headline numbers:
 | `method` | the alignment method used (`:entropy` / `:fft`) |
 
 `StepInfo.info` (a [`CrossAlignInfo`](@ref)) carries the full detail:
-`shifts` (the applied per-channel `(x, y)` offsets, **in µm**), `max_shift_nm`,
+`shifts` (each channel's measured `(x, y)` displacement from the first, **in µm**; the
+step subtracts it, so subtract it from other data of that channel too), `max_shift_nm`,
 the upstream `align_info`, and `elapsed_s`.
 
 Sanity checks: shifts of a few tens to a couple hundred nm are typical for

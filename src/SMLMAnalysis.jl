@@ -34,7 +34,7 @@ config = AnalysisConfig(
 (smld, info) = analyze(smld, DriftConfig(degree=2))
 # RenderConfig is a pass-through step: it returns (smld, StepInfo) and writes the
 # image to outdir. For the image in-memory, call SMLMRender.render(smld, cfg) directly.
-(smld, info) = analyze(smld, RenderConfig(zoom=20, colormap=:inferno))
+(smld, info) = analyze(smld, RenderConfig(zoom=20, colormap=:inferno); outdir="output/")
 ```
 
 # Re-exported Types

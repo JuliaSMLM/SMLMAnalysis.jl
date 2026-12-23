@@ -438,3 +438,49 @@ end
     # Match the message: all-zero frames also throw an (unrelated) ArgumentError downstream.
     @test_throws r"DetectFitConfig has its own camera" analyze(zeros(Float32, 16, 16, 2), cfg)
 end
+
+@testset "a step before DetectFitConfig gets an error that names it" begin
+    # The varargs analyze(data, steps...; camera) caught this call and reported a missing
+    # `camera` keyword, also when AnalysisConfig had one.
+    cam = IdealCamera(16, 16, 0.1)
+    imgs = [zeros(Float32, 16, 16, 2)]
+    for run in (
+            () -> analyze(imgs, FilterConfig()),
+            () -> analyze(imgs, AnalysisConfig(FilterConfig(); camera = cam, verbose = Verbosity.SILENT)),
+        )
+        err = try
+            run()
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("FilterConfig", err.msg) && occursin("DetectFitConfig comes first", err.msg)
+    end
+end
+
+@testset "every step records its settings and info below STANDARD verbosity" begin
+    rng = MersenneTwister(6)
+    # A filled disc of radius 2 um in a 12.8 um field, dense enough for the cell outline.
+    emitters = map(1:4000) do i
+        r, t = 2 * sqrt(rand(rng)), 2pi * rand(rng)
+        SMLMAnalysis.Emitter2DFit{Float64}(
+            6.4 + r * cos(t), 6.4 + r * sin(t), 1000.0, 10.0, 0.02, 0.02, 30.0, 1.0; frame = mod1(i, 60)
+        )
+    end
+    localizations(e) = SMLMAnalysis.BasicSMLD(e, IdealCamera(128, 128, 0.1), 60, 1, Dict{String, Any}())
+    smld = localizations(emitters)
+    for cfg in (
+            FilterConfig(photons = (1, Inf)), DBSCANConfig(eps_nm = 100.0, min_points = 5), HopkinsConfig(),
+            OuterPolygonConfig(), BaGoLConfig(n_iterations = 50, burn_in = 20),
+        )
+        mktempdir() do dir
+            Logging.with_logger(Logging.NullLogger()) do
+                input = cfg isa BaGoLConfig ? localizations(emitters[1:200]) : smld  # keeps the chain short
+                analyze(input, cfg; outdir = dir, step_number = 1, verbose = Verbosity.PROGRESS)
+            end
+            step = SMLMAnalysis.step_outdir(dir, 1, cfg)
+            @test TOML.parsefile(joinpath(step, "config.toml"))["type"] == string(nameof(typeof(cfg)))
+            @test haskey(TOML.parsefile(joinpath(step, "info.toml")), "type")
+        end
+    end
+end

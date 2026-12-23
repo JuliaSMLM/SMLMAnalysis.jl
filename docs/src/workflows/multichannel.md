@@ -72,8 +72,9 @@ in the same order as `labels` — together with the `MultiTargetConfig`:
 ], mt)
 ```
 
-Each `data` is whatever the single-channel `analyze` accepts (an image stack, a
-vector of stacks, or a file path). Each channel's `AnalysisConfig` carries its own
+Each `data` is whatever the single-channel `analyze` accepts (an image stack or a
+vector of stacks), or `nothing` for a channel whose `DetectFitConfig` names its file with
+`path`/`paths`. Each channel's `AnalysisConfig` carries its own
 camera, steps, ROI, and verbosity; the orchestrator reuses all of those but
 redirects the channel's output under `outdir/<label>/`, so you do not set a
 per-channel `outdir` yourself.

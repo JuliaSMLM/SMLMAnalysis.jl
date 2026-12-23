@@ -47,15 +47,16 @@ Only the cell-mask **geometry** travels downstream, mirrored into `metadata`:
 - `metadata["edge_cells"]` — the `MultiCellMask` (`Vector{CellPolygon}`, largest-first)
 - `metadata["edge_outer_polygon"]` — the dominant cell's outer ring (back-compat)
 
-A later spatial-statistics step reads that geometry as its observation region — e.g.
-`HopkinsConfig` uses `edge_cells` / `edge_outer_polygon` to restrict its clustering
-tendency estimate to inside the cell.
+A later spatial-statistics step can use that geometry as its observation region:
+`HopkinsConfig(region = :metadata)` restricts its clustering-tendency estimate to inside
+the cell. The default, `region = nothing`, uses the bounding box of the data and ignores
+the mask, which reads as falsely clustered when the cell does not fill the box.
 
 ## When to use
 
 - Run late in the pipeline, on a cleaned `BasicSMLD`, when downstream analysis must
   distinguish cell interior from membrane or background — e.g. restricting a Hopkins
-  clustering-tendency estimate to the cell, or reporting an interior fraction.
+  clustering-tendency estimate to the cell (with `region = :metadata`), or reporting an interior fraction.
 - Because it removes nothing, it is safe to run before clustering or rendering; the
   emitters and their ordering are unchanged.
 

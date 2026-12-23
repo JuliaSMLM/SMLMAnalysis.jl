@@ -108,7 +108,7 @@ FrameConnectConfig(
 )
 ```
 
-The calibration fits `observed_variance = A + B * CRLB_variance`, giving `sigma_motion = sqrt(A)` (extra motion/jitter variance) and `k = sqrt(B)` (CRLB scale factor). After calibration, each emitter's uncertainty is corrected to `sqrt(sigma_motion^2 + k^2 * sigma_CRLB^2)` and tracks are recombined with weighted averaging using corrected uncertainties.
+The calibration fits `observed_variance = A + B * CRLB_variance`, where the observed variance is that of the shift between two linked localizations, giving `sigma_motion = sqrt(A/2)` (extra motion or jitter of one localization) and `k = sqrt(B)` (CRLB scale factor). After calibration, each emitter's uncertainty is corrected to `sqrt(sigma_motion^2 + k^2 * sigma_CRLB^2)` and tracks are recombined with weighted averaging using corrected uncertainties.
 
 Calibration results are available on the returned info:
 
@@ -118,8 +118,8 @@ Calibration results are available on the returned info:
 
 cal = fc_info.info.calibration   # FrameConnectInfo.calibration::SMLMFrameConnection.CalibrationResult
 cal.k_scale                       # k
-cal.sigma_motion_nm               # sqrt(A) in nm
-cal.mean_chi2                     # ~2.0 means well-calibrated
+cal.sigma_motion_nm               # sqrt(A/2) in nm (A as applied, after any clamp)
+cal.mean_chi2                     # from the uncertainties BEFORE calibration; ~2.0 means they were already right
 ```
 
 ### Track size distribution
@@ -229,7 +229,7 @@ save_smld("output/after_detectfit.h5", smld)
     calibration=CalibrationConfig(clamp_k_to_one=true)))
 cal = fc_info.info.calibration   # SMLMFrameConnection.CalibrationResult
 (smld_dc, dc_info) = analyze(smld_fc, DriftConfig(degree=2))
-(smld_dc, _) = analyze(smld_dc, RenderConfig(zoom=20, colormap=:inferno))  # pass-through; writes image to outdir
+(smld_dc, _) = analyze(smld_dc, RenderConfig(zoom=20, colormap=:inferno); outdir="output/")  # pass-through; writes the image
 
 using SMLMRender   # Pkg.add("SMLMRender") — needed to call render() directly, not through analyze()
 (img, _) = SMLMRender.render(smld_dc, RenderConfig(zoom=20, colormap=:inferno))       # in-memory image array
@@ -252,6 +252,7 @@ output/
 │   └── detection_overlay.png
 ├── 02_filter/
 │   ├── config.toml
+│   ├── info.toml
 │   ├── stats.md
 │   ├── fit_quality.png
 │   └── fit_overlay.png
@@ -260,9 +261,9 @@ output/
 │   ├── info.toml
 │   ├── stats.md
 │   ├── track_histogram.png
-│   ├── drift_jitter.png
+│   ├── drift_jitter.png              # these three when calibration=CalibrationConfig()
 │   ├── shift_histogram.png
-│   └── uncertainty_calibration.png   # when calibration=CalibrationConfig()
+│   └── uncertainty_calibration.png
 ├── 04_driftcorrect/
 │   ├── config.toml
 │   ├── info.toml

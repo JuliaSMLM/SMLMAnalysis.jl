@@ -30,7 +30,7 @@ analyze(smld, HopkinsConfig())                              # → (smld, StepInf
   [drift correction](@ref "Drift Correction"), so clusters reflect real structure
   rather than blinking or drift.
 - Use a **labeling** backend when you want to segment and count structures, then
-  [render](@ref "Rendering") or export them colored by id. Use a **statistics**
+  [render](@ref "Rendering") them with `color_by = :id` or export them. Use a **statistics**
   backend (`HopkinsConfig`) to check clustering tendency *before* committing to a
   labeling pass, or to attach a per-emitter density feature for your own
   thresholding.
@@ -63,8 +63,8 @@ type — so a pipeline that clusters then renders the labels reads cleanly on di
 The two `analyze()` methods are thin wrappers over SMLMClustering's two verbs.
 Labeling dispatches to `SMLMClustering.cluster`, which discovers `K` clusters and
 writes an integer label onto each `emitter.id`; because the label lives on `id`, a
-subsequent [render](@ref "Rendering") (or any downstream step) sees the clustered
-SMLD with no extra plumbing. Statistics dispatches to
+subsequent [render](@ref "Rendering") (or any downstream step) sees the labels; a render
+colors by them only when asked (`color_by = :id, categorical = true`). Statistics dispatches to
 `SMLMClustering.cluster_statistics`, which is read-only — `HopkinsConfig` returns
 a clustering-tendency scalar `H`, Voronoi density returns per-emitter densities.
 
@@ -103,10 +103,11 @@ noise points are dropped from the returned SMLD rather than labeled `0`).
 # Density-based clustering, then render colored by cluster id
 (labeled, info) = analyze(smld, DBSCANConfig(eps_nm = 50.0, min_points = 5))
 info.info.n_clusters                       # number of clusters found
-(labeled, _) = analyze(labeled, RenderConfig(zoom = 20))  # pass-through; labels flow through emitter.id
+by_cluster = RenderConfig(zoom = 20, color_by = :id, categorical = true)
+(labeled, _) = analyze(labeled, by_cluster; outdir = "output/")  # pass-through; writes the image
 
 using SMLMRender   # Pkg.add("SMLMRender") — needed to call render() directly, not through analyze()
-(img, _) = SMLMRender.render(labeled, RenderConfig(zoom = 20))       # image array, colored by cluster id
+(img, _) = SMLMRender.render(labeled, by_cluster)   # image array, colored by cluster id
 
 # Read-only: is the data clustered at all?
 (_, h) = analyze(smld, HopkinsConfig())

@@ -56,6 +56,9 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - `multi_target_config.toml` parses when the output folder's path holds a quote or a backslash, as every Windows path does.
 - The sample frames of the detection and fit overlays are spread over all datasets when there are more than 12; they came from the first 12. With datasets of unequal length, their frame numbers follow the rule the filter step uses, so boxes match their own fits.
 - DetectFit warns when it is given images and a `path` or `paths`, which it does not read.
+- A step placed before `DetectFitConfig` throws an `ArgumentError` that names the step and its input; it reported a missing `camera` keyword, also when the pipeline had a camera.
+- Clustering, spatial statistics, edge classification and BaGoL write `config.toml` and `info.toml` at every verbosity, as the other steps do; below `Verbosity.STANDARD` their settings were not recorded. The filter step writes `info.toml`.
+- Documentation: `HopkinsConfig` uses the cell mask only with `region = :metadata`; a render colors by cluster only with `color_by = :id`; the calibration's `sigma_motion` is `sqrt(A/2)`; cross-alignment `shifts` are subtracted; and other pages that named a wrong default, file, export or error now match the code.
 - `save_smld` also stores each intra-dataset drift model's own frame count
   (`intra_n_frames`), which `load_smld` reads back into `metadata["drift_correction"]`; only
   the first model's count was stored. SMLMDriftCorrection releases so far give every model the

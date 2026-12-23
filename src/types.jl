@@ -14,14 +14,14 @@ more output/artifacts). Compare with `verbose >= Verbosity.STANDARD`.
 - `SILENT` (0): errors only
 - `PROGRESS` (1): step names + counts
 - `STANDARD` (2): + `stats.md` and basic figures
-- `DETAILED` (3): + diagnostic plots
+- `DETAILED` (3): + per-criterion filter and per-dataset drift tables
 - `DEBUG` (4): + MP4s, frame-by-frame, heavy visualizations
 """
 module Verbosity
     const SILENT = 0    # Errors only
     const PROGRESS = 1  # Step names + counts
     const STANDARD = 2  # + stats.md, basic figures
-    const DETAILED = 3  # + diagnostic plots
+    const DETAILED = 3  # + per-criterion filter and per-dataset drift tables
     const DEBUG = 4     # + MP4, frame-by-frame, heavy viz
 end
 
@@ -169,7 +169,7 @@ abstract type AbstractMultiTargetStep <: SMLMCore.AbstractSMLMConfig end
 """
     step_name(cfg::AbstractSMLMConfig) -> String
 
-Derive step name from config type (e.g., `FilterConfig` → `"filter"`, `DriftConfig` → `"drift"`).
+Derive step name from config type (e.g., `FilterConfig` → `"filter"`, `DriftConfig` → `"driftcorrect"`).
 """
 step_name(cfg::SMLMCore.AbstractSMLMConfig) = lowercase(replace(string(nameof(typeof(cfg))), r"Config|Options" => ""))
 
@@ -277,7 +277,7 @@ Info from intensity-based multi-emitter rejection step.
 - `n_before::Int`: Emitter count before filtering
 - `n_after::Int`: Emitter count after filtering
 - `field_mode::Symbol`: Actual field mode used (`:uniform` or `:gaussian`, may fallback)
-- `lambda_max_global::Float64`: Global mode photon count
+- `lambda_max_global::Float64`: Photon count at `rate_percentile` over all localizations (at least 1)
 - `field_params::Union{NamedTuple, Nothing}`: Gaussian field params `(A, x0, y0, w, bg)` or nothing
 - `field_fit_r2::Float64`: R² of field fit (0.0 for uniform)
 - `elapsed_s::Float64`: Elapsed time (s)
@@ -459,8 +459,8 @@ example below shows. The pipeline executes steps in order.
 - `roi::Union{NamedTuple, Nothing}`: Optional ROI as `(x=100:300, y=50:200)` to crop images/camera
 - `outdir::Union{String, Nothing}`: Output directory for results
 - `verbose::Int`: Verbosity level (default: STANDARD)
-- `checkpoint::Int`: Per-step output granularity (e.g. `Checkpoint.EXPENSIVE`); controls how
-  much intermediate state (figures, cached SMLDs) each step writes to `outdir`
+- `checkpoint::Int`: Which steps save their localizations (an SMLD file) to `outdir`
+  (default: `Checkpoint.EXPENSIVE`); figures and reports follow `verbose`
 
 # Example
 ```julia

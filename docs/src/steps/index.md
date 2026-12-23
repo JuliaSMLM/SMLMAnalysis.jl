@@ -53,7 +53,7 @@ Common variations:
 - Add a [Density Filter](@ref) after drift correction to clean isolated noise.
 - Replace/augment the final render with [Bayesian Grouping](@ref "Bayesian Grouping (BaGoL)")
   for counting and maximum precision, then render the grouped emitters.
-- Add a [Clustering](@ref clustering-step) step to label structures, then render colored by label.
+- Add a [Clustering](@ref clustering-step) step to label structures, then render with `color_by = :id, categorical = true`.
 
 Steps are composable (see [The Pipeline Model](@ref)): reorder, repeat, or omit
 them as the experiment requires.

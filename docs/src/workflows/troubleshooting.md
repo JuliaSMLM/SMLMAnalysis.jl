@@ -7,12 +7,12 @@ CurrentModule = SMLMAnalysis
 A practical guide to the failure modes you are most likely to hit. Each entry is
 **symptom → likely cause → fix**, with a link to the step page that covers it in
 depth. Most problems are either a step-ordering mistake (caught by Julia's
-dispatch as a `MethodError`) or a parameter mismatched to the data or optics.
+dispatch and reported as an `ArgumentError`) or a parameter mismatched to the data or optics.
 
-## `MethodError` from `analyze` (wrong step order)
+## "no analyze method takes a …" (wrong step order)
 
 **Symptom.** An error like
-`MethodError: no method matching analyze(::Vector{...}, ::FilterConfig)`.
+`ArgumentError: no analyze method takes a Vector{...} with FilterConfig`.
 
 **Cause.** A step that consumes a `BasicSMLD` was placed before any
 `DetectFitConfig`, or the steps are otherwise in an impossible order. Only
@@ -36,8 +36,8 @@ silent wrong answer. See [The Pipeline Model](@ref).
 
 **Symptom.** `Pipeline produced no SMLD. Did you include a DetectFitConfig step?`
 
-**Cause.** The `steps` vector contains no `DetectFitConfig`, so the orchestrator
-never produced any localizations to thread through the pipeline.
+**Cause.** The `steps` vector is empty, so the orchestrator never produced any
+localizations. (Steps without a `DetectFitConfig` before them give the error above.)
 
 **Fix.** Add a `DetectFitConfig` as the first step (see
 [Detection & Fitting](@ref "Detection & Fitting")). If you are resuming from a
@@ -57,7 +57,9 @@ fits. Every ROI is fitted (`DetectFitInfo.n_fits` equals `n_rois`), so the tell 
 what happens to the fits: large `n_nonfinite` or `n_out_of_field` against `n_fits`,
 or a filter step whose `FilterInfo.n_after` is far below `n_before`.
 
-**Fix.** Tune `boxsize` and `psf_sigma` to your pixel size and PSF, and choose a
+**Fix.** Tune `boxsize` and `psf_sigma` to your pixel size and PSF, then the detection
+threshold `min_photons`: raise it when boxes land on noise, lower it when dim molecules are
+missed. (`minval` has no effect once `psf_sigma` is set.) Choose a
 `fitter` PSF model that matches (`GaussianXYNBS` for free width, `AstigmaticXYZNB`
 for 3D); inspect the overlay figure after each adjustment. See
 [Detection & Fitting](@ref "Detection & Fitting").
@@ -121,8 +123,9 @@ See [Multi-Dataset](@ref "Multi-Dataset Acquisitions").
 **Symptom.** A CUDA-related error raised inside the [Detection & Fitting](@ref
 "Detection & Fitting") step.
 
-**Cause.** Fitting is GPU-accelerated through GaussMLE, which needs a working
-CUDA setup. The error surfaces when CUDA is unavailable or misconfigured.
+**Cause.** Fitting is GPU-accelerated through GaussMLE. With the default
+`backend = :auto` it runs on the CPU when no GPU is found, so an error means
+`backend = :gpu` was asked for without one, or a CUDA setup that is present but broken.
 
 **Fix.** Confirm your CUDA installation (driver, `CUDA.jl` functional); see
 [Installation & Setup](@ref) for requirements and the GaussMLE docs for its
@@ -136,13 +139,13 @@ appear in the step output folders.
 **Cause.** Figures are gated on two things: an `outdir` must be set, and
 `verbose` must be high enough. At `Verbosity.SILENT`/`PROGRESS` only counts and
 timing are emitted — basic figures (overlays, fit-quality, drift plots) start at
-`Verbosity.STANDARD`, diagnostics at `DETAILED`, movies at `DEBUG`.
+`Verbosity.STANDARD` (the default); `DETAILED` adds tables and `DEBUG` adds movies.
 
 **Fix.** Set an output directory and raise the verbosity:
 
 ```julia
 config = AnalysisConfig(camera = cam, steps = [...],
-                        outdir = "output/", verbose = Verbosity.DETAILED)
+                        outdir = "output/", verbose = Verbosity.STANDARD)
 ```
 
 See [Running a Pipeline](@ref) for the verbosity levels and what each one writes.

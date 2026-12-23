@@ -92,7 +92,7 @@ defaults.
                 chunk_frames = 4000, auto_roi = true))
 
 drift = info.info.model                       # the fitted drift model
-SMLMDriftCorrection.drift_trajectory(drift)   # sampled trajectory (µm)
+SMLMAnalysis.SMLMDriftCorrection.drift_trajectory(drift)   # sampled trajectory (µm)
 ```
 
 ## Output & interpretation

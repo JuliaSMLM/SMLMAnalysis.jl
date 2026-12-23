@@ -374,7 +374,7 @@ function _detectfit_core(
             "detectfit: no localizations found across all $n_datasets_val dataset(s) " *
                 "($total_rois ROIs detected, 0 fits). Common causes: detection threshold too " *
                 "high, boxsize too small, or a camera gain/offset mismatch. Check " *
-                "BoxerConfig (psf_sigma, minval) and the camera calibration."
+                "BoxerConfig (psf_sigma, min_photons) and the camera calibration."
         )
     end
 

@@ -53,7 +53,7 @@ function analyze(
 
     t = @elapsed ((smld_out, info) = SMLMClustering.cluster(smld, cfg))
 
-    if dir !== nothing && v >= Verbosity.STANDARD
+    if dir !== nothing
         mkpath(dir)
         _save_config!(dir, cfg)
         _save_info!(dir, info)
@@ -86,7 +86,7 @@ function analyze(
 
     t = @elapsed ((smld_out, info) = SMLMClustering.cluster_statistics(smld, cfg))
 
-    if dir !== nothing && v >= Verbosity.STANDARD
+    if dir !== nothing
         mkpath(dir)
         _save_config!(dir, cfg)
         _save_info!(dir, info)

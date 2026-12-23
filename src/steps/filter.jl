@@ -583,6 +583,7 @@ function _save_filter_outputs!(
     )
     mkpath(dir)
     _save_config!(dir, cfg)
+    _save_info!(dir, FilterInfo(n_before, n_after, t))
 
     if v >= Verbosity.STANDARD
         _write_filter_stats(dir, cfg, n_before, n_after, t, smld_input.emitters)

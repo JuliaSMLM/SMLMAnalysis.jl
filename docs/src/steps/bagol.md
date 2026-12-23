@@ -121,8 +121,9 @@ underestimated upstream.
   assumption; filter them out before grouping or they corrupt the count.
 - **Calibrated σ matters.** Underestimated precision over-splits emitters. Prefer
   calibrated, frame-connected input and keep `se_adjust = :auto` so the finder
-  repairs residual error (it self-guards against double-correcting an already
-  σ-corrected SMLD).
+  repairs residual error. The finder also runs on input that frame connection has
+  calibrated; it skips only an SMLD whose `metadata["sigma_corrected"]` is `true`, which
+  no step here sets. Pass `se_adjust = 0.0` to use the calibrated uncertainties as they are.
 - **It is expensive.** BaGoL runs a full MCMC chain; this is the costliest step
   and is checkpointed by default. Large datasets are partitioned automatically and
   run in parallel — start Julia with `-t auto`.

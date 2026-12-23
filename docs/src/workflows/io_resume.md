@@ -138,11 +138,12 @@ cam   = build_camera_from_mic_h5("experiment.h5"; pixel_size = 0.1, qe = 0.9)  #
 For large acquisitions you usually do not load images into memory yourself.
 [`DetectFitConfig`](@ref) reads files directly via `path` (one file) or `paths`
 (one file per dataset), with `h5_format = :auto` (default), `:smart`, or `:mic`;
-MIC blocks are auto-detected as datasets. With `h5_format = :mic`, `camera =
-nothing`, and `pixel_size`/`qe` set, the camera is built from the MIC calibration
-automatically.
+MIC blocks are auto-detected as datasets. A pipeline takes its camera from
+`AnalysisConfig`; build one from the file's calibration with
+`build_camera_from_mic_h5(path; pixel_size, qe)`.
 
 ```julia
+cam = build_camera_from_mic_h5("experiment.h5"; pixel_size = 0.1, qe = 0.9)
 config = AnalysisConfig(
     camera = cam,
     steps  = [DetectFitConfig(path = "experiment.h5", h5_format = :mic,
@@ -156,7 +157,8 @@ config = AnalysisConfig(
 With `outdir` set, every step writes a numbered subdirectory —
 `outdir/01_detectfit/`, `outdir/02_filter/`, `outdir/05_driftcorrect/`, … — each
 containing `config.toml` (the exact config used), `info.toml` (scalar fields of
-the upstream info struct), `stats.md` (a human-readable summary), any
+the step's info struct), a human-readable summary (`stats.md`; BaGoL and edge
+classification write their own reports, clustering none), any
 verbosity-gated figures, and the checkpoint SMLD described above. A top-level
 `outdir/config.toml` records the camera, ROI, verbosity, checkpoint level, and the
 full ordered step list. See [Data Model & Provenance](@ref) for what each holds.
