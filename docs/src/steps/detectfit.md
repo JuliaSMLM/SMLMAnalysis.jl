@@ -82,6 +82,11 @@ camera options:
 | `h5_format` | `:auto` | `:auto`, `:smart`, or `:mic` (see [I/O & Resume](@ref)) |
 | `pixel_size`, `qe` | `nothing`, `1.0` | build an SCMOS camera from MIC H5 calibration when `camera` is unset; only for a direct `analyze(cfg)`, since a pipeline's camera is `AnalysisConfig.camera` (setting these there is an `ArgumentError`) |
 
+With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold:
+the photon count at which a noise-free spot centered on a pixel is just detected. A spot
+centered on a pixel corner needs more, about 1.1 times as many photons when the PSF σ is 1.35
+pixels and 1.5 times at 0.7 pixels.
+
 Choose either `path` or `paths`. `dataset_frames` requires `path` to split one
 file. These conflicting combinations raise `ArgumentError` at construction.
 

@@ -30,6 +30,14 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
     their minimum throw `ArgumentError`, where they threw `ErrorException` or `BoundsError` or,
     for `max_frames = -1`, returned an empty stack. The format check (MIC or SMART) is public as
     `detect_h5_format`.
+- Requires SMLMBoxer 0.4 (was 0.3). **The same `min_photons` detects more spots**, also at its
+  default of 500: with `psf_sigma` set it is now the photon count at which a noise-free spot
+  centered on a pixel is just detected, where 0.3 needed about 1.19 times as many. In a
+  simulated movie with `min_photons = 300`, 4 % more spots were found, and all the earlier ones
+  among them. To detect as before, multiply `min_photons` by 1.19 (`IdealCamera`) or 1.12
+  (`SCMOSCamera`), the factors for a PSF σ of 1.35 pixels. With an `SCMOSCamera` some spots
+  near the threshold still differ, because 0.4 corrects the units of the read noise. Images
+  whose size is not their camera's throw `DimensionMismatch`; their positions were wrong.
 - The drift-correction `stats.md` reports the entropy's decrease from the first iteration to
   the last (`Decrease`), in place of a percent improvement, which has no meaning for an
   entropy near zero or below it.

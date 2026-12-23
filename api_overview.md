@@ -195,7 +195,7 @@ DetectFitConfig(;
 )
 ```
 
-**BoxerConfig** key fields: `boxsize` (Int, default 7), `psf_sigma` (Float64, microns), `min_photons` (Float64), `overlap` (Float64), `backend` (Symbol), `sigma_small`/`sigma_large` (advanced).
+**BoxerConfig** key fields: `boxsize` (Int, default 7), `psf_sigma` (Float64, microns), `min_photons` (Float64, default 500: photons of a noise-free spot centered on a pixel that is just detected), `overlap` (Float64), `backend` (Symbol), `sigma_small`/`sigma_large` (advanced).
 
 **GaussMLEConfig** key fields: `psf_model` (PSFModel), `iterations` (Int), `backend` (Symbol), `constraints` (ParameterConstraints), `batch_size` (Int).
 
