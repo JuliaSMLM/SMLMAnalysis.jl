@@ -118,6 +118,7 @@ stepinfo(info, :detectfit).info    # the DetectFitInfo
 | `n_nonfinite` | fits removed because a fitted value was NaN or Inf |
 | `n_out_of_field` | fits removed because x or y lies outside the camera |
 | `n_datasets`, `n_frames_per_dataset` | dataset/frame structure of the result |
+| `fused_fits` | how crowded the movie is, and how many fits hold two molecules (below) |
 
 The step returns `n_fits - n_nonfinite - n_out_of_field` localizations.
 
@@ -129,6 +130,29 @@ a large share removed as `n_out_of_field` points to many detections on the camer
 edge or a camera whose pixel edges do not match the images. When cleanup removes
 every fit the step warns with both counts. The overlay figure should show boxes
 centered on real spots, not noise.
+
+### Crowding and fused fits
+
+Two molecules that emit in the same frame less than about three PSF widths apart are often fitted
+as one. `stats.md` ends with what the fits say about it, also in `DetectFitInfo.fused_fits`:
+
+| line | field | meaning |
+|---|---|---|
+| Fits per µm² per frame | `density`, `local_density` | over the image, and around the average fit. The second is higher when molecules lie on part of the image or in clusters, and decides how many fits are fused |
+| Expected share of fits holding two or more molecules | `expected_fused` | from the local density and the PSF width; right within a factor of 1.5 in simulated movies. 2D fits only |
+| Usual width of a single molecule | `usual_width`, `width_spread` | measured on isolated fits, in microns |
+| Fits wider than a single molecule | `wide` | the share that `FilterConfig(psf_sigma = :single)` removes |
+| p-value below 0.001 among isolated fits of usual width | `isolated_low_pvalue`, `n_isolated` | about 0.1 % when the PSF model and the camera calibration describe the data |
+
+When the last share is more than 2 % above the expected share of fused fits, the report says not to
+filter on the p-value: single molecules fail it too. The usual cause is a real PSF that is not a
+Gaussian, which shows first in the brightest molecules; a wrong gain or offset, and molecules that
+move during a frame, do the same.
+
+The step warns when more than 6 % of the fits are expected to be fused (about 0.1 fits per µm² per
+frame for a PSF width of 0.13 µm): BaGoL then reports many of them as extra molecules unless they are
+removed with [`psf_sigma = :single`](filter.md). Above 15 % it also warns that counts in clusters are
+low: of two molecules on at the same time in a cluster at most one is counted, whatever the filter.
 
 ## Notes & caveats
 

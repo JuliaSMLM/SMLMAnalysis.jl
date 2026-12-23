@@ -12,7 +12,11 @@ Quality-based filtering of localizations. All criteria use `(min, max)` tuples.
 - `precision`: Lateral localization precision range in microns, `max(σ_x, σ_y)`, e.g. `(0.0, 0.007)`
 - `pvalue`: Goodness-of-fit p-value range, e.g. `(1e-3, 1.0)`. Warns and has no
   effect on emitters without p-values (frame-connected, BaGoL, or other output).
-- `psf_sigma`: PSF width filter. `:auto` uses mode ± 10%, or explicit `(min, max)` in microns
+- `psf_sigma`: PSF width filter. `:single` drops fits wider than a single molecule, which are
+  mostly two molecules fitted as one: it keeps widths up to the usual width plus three
+  uncertainties, both measured on the data. `:auto` uses mode ± 10%, or explicit `(min, max)`
+  in microns. Warns and has no effect on emitters without a fitted width (a fixed-width PSF
+  model, frame-connected or BaGoL output).
 - `z`: Axial position range in microns (3D fits only), e.g. `(-0.4, 0.4)`. Useful to
   drop localizations railed to the z-grid edge. No-op on 2D SMLDs.
 - `sigma_z`: Axial precision range in microns (3D fits only), e.g. `(0.0, 0.030)`. The
@@ -25,7 +29,7 @@ All filters default to `nothing` (disabled).
     photons::Union{Tuple{Float64, Float64}, Nothing} = nothing      # (min, max)
     precision::Union{Tuple{Float64, Float64}, Nothing} = nothing    # (min, max) in microns
     pvalue::Union{Tuple{Float64, Float64}, Nothing} = nothing       # (min, max)
-    # PSF sigma: :auto (mode ± 10%), or (min, max) tuple in microns
+    # PSF sigma: :single (width rule), :auto (mode ± 10%), or (min, max) tuple in microns
     psf_sigma::Union{Symbol, Tuple{Float64, Float64}, Nothing} = nothing
     # 3D-only (Emitter3DFit/…PV); no-op when emitters lack z / σ_z.
     z::Union{Tuple{Float64, Float64}, Nothing} = nothing            # (min, max) axial position, microns
@@ -34,6 +38,8 @@ All filters default to `nothing` (disabled).
     function FilterConfig(photons, precision, pvalue, psf_sigma, z, sigma_z)
         # A Union with two non-Nothing alternatives does not convert tuple elements.
         bounds = psf_sigma isa Tuple{Real, Real} ? convert(Tuple{Float64, Float64}, psf_sigma) : psf_sigma
+        bounds isa Symbol && !(bounds in (:single, :auto)) &&
+            throw(ArgumentError("FilterConfig.psf_sigma must be :single, :auto or (min, max) in microns, got :$bounds"))
         return new(photons, precision, pvalue, bounds, z, sigma_z)
     end
 end
@@ -368,7 +374,16 @@ function _quality_panels(emitters, cfg::FilterConfig)
     end
 
     psf = _resolve_psf_bounds(emitters, cfg)
-    if hasproperty(e1, :σx) && hasproperty(e1, :σy)
+    if psf !== nothing && psf.kind === :single
+        # The rule's limit differs from fit to fit in microns, so the panel shows what the rule
+        # tests: how far each width lies above the usual one, in uncertainties.
+        excess = [Float64[_width_excess(r.rule, getproperty(e, r.width), getproperty(e, r.error)) for e in emitters] for r in psf.rules]
+        pooled = reduce(vcat, excess)
+        panels[:psf] = _histogram_panel(
+            (_window_quantile(pooled, 0.02, -3.0), _window_quantile(pooled, 0.98, 6.0)),
+            [(; name = string(r.width), raw = x, bounds = (-Inf, _WIDTH_RULE_LIMIT), sides = (:hi,), same...) for (r, x) in zip(psf.rules, excess)]
+        )
+    elseif hasproperty(e1, :σx) && hasproperty(e1, :σy)
         psf_σx = Float64[e.σx for e in emitters]
         psf_σy = Float64[e.σy for e in emitters]
         pooled = vcat(psf_σx, psf_σy) .* 1000
@@ -531,25 +546,17 @@ function _filter_smld(smld::BasicSMLD, cfg::FilterConfig)
     end
 
     if cfg.psf_sigma !== nothing && length(emitters) > 0
-        # Determine bounds: :auto calculates mode ± 10%, or use explicit (min, max).
-        # :auto returns the (0.0, 0.0) sentinel when mode estimation is degenerate
-        # (e.g. all-zero σ) — skip rather than filter everything out. An explicit
-        # (lo, hi), including a 0.0 lower bound, is a deliberate choice and is
-        # always applied as given.
-        is_auto = cfg.psf_sigma === :auto
-        if hasproperty(emitters[1], :σ)
-            lo, hi = _get_psf_sigma_bounds(cfg.psf_sigma, [e.σ for e in emitters])
-            if !is_auto || (lo > 0 && hi > 0)
-                mask .&= [lo <= e.σ <= hi for e in emitters]
-            end
-        elseif hasproperty(emitters[1], :σx) && hasproperty(emitters[1], :σy)
-            lo_x, hi_x = _get_psf_sigma_bounds(cfg.psf_sigma, [e.σx for e in emitters])
-            lo_y, hi_y = _get_psf_sigma_bounds(cfg.psf_sigma, [e.σy for e in emitters])
-            if !is_auto || (lo_x > 0 && hi_x > 0 && lo_y > 0 && hi_y > 0)
-                mask .&= [lo_x <= e.σx <= hi_x && lo_y <= e.σy <= hi_y for e in emitters]
-            end
-        else
-            @warn "FilterConfig.psf_sigma has no effect: emitter type $(typeof(emitters[1])) has no PSF-width field"
+        # nothing when the emitters have no width, or when a rule measured on the data finds
+        # none (e.g. all-zero σ): skip rather than filter everything out. An explicit (lo, hi),
+        # including a 0.0 lower bound, is a deliberate choice and is always applied as given.
+        psf = _resolve_psf_bounds(emitters, cfg)
+        if psf !== nothing
+            mask .&= [_passes_psf(e, psf) for e in emitters]
+        elseif !_has_width(first(emitters))
+            @warn "FilterConfig.psf_sigma has no effect: emitter type $(typeof(emitters[1])) has no PSF-width field. " *
+                "Filter on the width before frame connection, and fit with a free width (GaussianXYNBS)."
+        elseif cfg.psf_sigma === :single
+            @warn "FilterConfig(psf_sigma = :single) has no effect: no fit has a positive width with a reported error"
         end
     end
 
@@ -623,8 +630,11 @@ function _write_filter_stats(dir, cfg, n_before, n_after, t, emitters)
             println(io, "- pvalue: $(lo) - $(hi)")
         end
         # Not listed where the filter skipped it: emitters without a PSF width, or no :auto mode.
-        if _resolve_psf_bounds(emitters, cfg) !== nothing
-            if cfg.psf_sigma === :auto
+        psf = _resolve_psf_bounds(emitters, cfg)
+        if psf !== nothing
+            if psf.kind === :single
+                println(io, "- psf_sigma: :single (up to the usual width + $(_num_label(_WIDTH_RULE_LIMIT)) uncertainties; $(_width_rule_text(psf.rules)))")
+            elseif cfg.psf_sigma === :auto
                 println(io, "- psf_sigma: :auto (mode ± 10%)")
             else
                 lo, hi = cfg.psf_sigma
@@ -683,7 +693,9 @@ function _save_filter_detailed(dir, smld_raw, smld_filtered, cfg)
 
         # The bounds the filter applies (nothing when :auto finds no mode and is skipped).
         psf = _resolve_psf_bounds(emitters, cfg)
-        if psf !== nothing && psf.kind === :iso
+        if psf !== nothing && psf.kind === :single
+            row("PSF width of a single molecule ($(_width_rule_text(psf.rules)))", e -> _passes_psf(e, psf))
+        elseif psf !== nothing && psf.kind === :iso
             row("PSF σ ∈ [$(nm(psf.lo)), $(nm(psf.hi))]", e -> _in_range(e.σ, (psf.lo, psf.hi)))
         elseif psf !== nothing
             row(
@@ -801,8 +813,15 @@ function _filter_quality_figure(emitters, cfg::FilterConfig)
     # Row 3: PSF Sigma
     if haskey(panels, :psf)
         p = panels[:psf]
-        ax5 = Axis(fig[3, 1], xlabel = "Fitted PSF σ (nm)", ylabel = "Count")
-        if length(p.series) == 2
+        psf = _resolve_psf_bounds(emitters, cfg)
+        single = psf !== nothing && psf.kind === :single
+        ax5 = Axis(fig[3, 1], xlabel = single ? "PSF σ above the usual width (uncertainties)" : "Fitted PSF σ (nm)", ylabel = "Count")
+        if single
+            d = length(p.series) == 2 ? draw!(ax5, p, [:blue, :red], 0.5) : draw!(ax5, p, [:steelblue], 0.8)
+            length(p.series) == 2 && d.plotted && axislegend(ax5, position = :rt, framevisible = false, labelsize = 9)
+            txt = join(["usual $(r.width): $(round(1000 * r.rule.usual, digits = 1)) nm" for r in psf.rules], "\n")
+            text!(ax5, 0.97, 0.7, text = txt, align = (:right, :top), space = :relative, fontsize = 10)
+        elseif length(p.series) == 2
             d = draw!(ax5, p, [:blue, :red], 0.5)
             d.plotted && axislegend(ax5, position = :rt, framevisible = false, labelsize = 9)
             mode_x = _calculate_mode([e.σx for e in emitters]) * 1000
@@ -969,15 +988,21 @@ end
 """
     _resolve_psf_bounds(emitters, cfg) -> Union{NamedTuple, Nothing}
 
-Pre-resolve PSF sigma filter bounds from the emitter population.
-Returns named tuple with :iso or :aniso bounds, or nothing if psf_sigma filter is off.
+Pre-resolve the PSF width filter from the emitter population: `kind = :iso` or `:aniso` with the
+bounds, or `kind = :single` with the measured width rules (see `_width_rules`). `nothing` if the
+filter is off or skipped. `_passes_psf` applies the result to one emitter.
 """
 function _resolve_psf_bounds(emitters, cfg::FilterConfig)
     cfg.psf_sigma === nothing && return nothing
     isempty(emitters) && return nothing
 
-    # Same rule as _filter_smld: the positive-bound sentinel (no mode found) disables only
-    # :auto; explicit bounds, including a zero lower bound, always apply.
+    if cfg.psf_sigma === :single
+        rules = _width_rules(emitters)
+        return isempty(rules) ? nothing : (kind = :single, rules = rules)
+    end
+
+    # The positive-bound sentinel (no mode found) disables only :auto; explicit bounds,
+    # including a zero lower bound, always apply.
     is_auto = cfg.psf_sigma === :auto
     if hasproperty(emitters[1], :σ)
         lo, hi = _get_psf_sigma_bounds(cfg.psf_sigma, [e.σ for e in emitters])
@@ -991,6 +1016,23 @@ function _resolve_psf_bounds(emitters, cfg::FilterConfig)
     end
     return nothing
 end
+
+_has_width(e) = hasproperty(e, :σ) || (hasproperty(e, :σx) && hasproperty(e, :σy))
+
+# The width test the filter applies to one emitter; the figures and reports use the same one.
+function _passes_psf(e, psf)
+    psf.kind === :single && return _passes_width_rules(e, psf.rules)
+    psf.kind === :iso && return _in_range(e.σ, (psf.lo, psf.hi))
+    return _in_range(e.σx, (psf.lo_x, psf.hi_x)) && _in_range(e.σy, (psf.lo_y, psf.hi_y))
+end
+
+# "σ: usual 129.7 nm, spread 2.6 nm" for each measured rule, joined by "; ".
+_width_rule_text(rules) = join(
+    [
+        "$(r.width): usual $(round(1000 * r.rule.usual, digits = 1)) nm, spread $(round(1000 * r.rule.spread, digits = 1)) nm" *
+            (r.rule.n_isolated > 0 ? " (from $(r.rule.n_isolated) isolated fits)" : " (from all fits)") for r in rules
+    ], "; "
+)
 
 """Determine box color based on FilterConfig thresholds. All-nothing filters = all green."""
 function _fit_box_color(e, cfg::FilterConfig, psf_bounds)
@@ -1010,11 +1052,7 @@ function _fit_box_color(e, cfg::FilterConfig, psf_bounds)
         _in_range(e.σ_z, cfg.sigma_z) || return :magenta
     end
     if psf_bounds !== nothing
-        if psf_bounds.kind === :iso
-            (psf_bounds.lo <= e.σ <= psf_bounds.hi) || return :cyan
-        elseif psf_bounds.kind === :aniso
-            (psf_bounds.lo_x <= e.σx <= psf_bounds.hi_x && psf_bounds.lo_y <= e.σy <= psf_bounds.hi_y) || return :cyan
-        end
+        _passes_psf(e, psf_bounds) || return :cyan
     end
     return :green
 end
@@ -1047,7 +1085,9 @@ function _fit_overlay_title(cfg::FilterConfig, emitters)
     end
     # The PSF bounds the filter applies (none when :auto finds no mode and the filter skips it).
     psf = _resolve_psf_bounds(emitters, cfg)
-    if psf !== nothing && psf.kind === :iso
+    if psf !== nothing && psf.kind === :single
+        push!(parts, "cyan=wider than a single molecule")
+    elseif psf !== nothing && psf.kind === :iso
         push!(parts, "cyan=psf_σ not in $(rng(psf.lo, psf.hi))μm")
     elseif psf !== nothing
         push!(parts, "cyan=psf_σx not in $(rng(psf.lo_x, psf.hi_x))μm or σy not in $(rng(psf.lo_y, psf.hi_y))μm")

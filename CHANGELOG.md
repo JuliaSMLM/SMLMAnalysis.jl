@@ -7,7 +7,23 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ## [Unreleased]
 
+### Added
+
+- `FilterConfig(psf_sigma = :single)` drops fits that hold two molecules: those wider than a
+  single molecule by more than three uncertainties. The usual width and its spread are measured
+  on the data. In simulated movies it removes about three quarters of such fits and at most about
+  1 % of the others, where a cut on the p-value takes up to 17 % of the good fits at 0.3 molecules
+  per µm² per frame. Off by default; the filter guide says where it cannot help.
+- The detection report (`stats.md`, `DetectFitInfo.fused_fits`) says how crowded the movie is: the
+  density of fits, the share of fits expected to hold two molecules, the usual width, the share
+  `psf_sigma = :single` would remove, and whether the p-value of single molecules can be used as a
+  filter. The step warns when more than 6 % of the fits are expected to hold two molecules, and
+  again above 15 %. The localizations do not change.
+
 ### Changed
+
+- `FilterConfig` throws `ArgumentError` at once for a `psf_sigma` symbol it does not know; the
+  error came when the filter ran.
 
 - SMLMAnalysis takes its data types (emitters, cameras, SMLD containers and the extension
   hooks `AbstractCamera`, `AbstractSMLMConfig`, `AbstractSMLMInfo`) from SMLMCore, and reads

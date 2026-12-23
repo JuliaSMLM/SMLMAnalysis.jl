@@ -209,6 +209,33 @@ end
 # ============================================================
 
 """
+    FusedFitStats
+
+What the fits of a movie say about crowding, for the detection report. Shares are between 0 and
+1; a value that cannot be measured is NaN.
+
+- `density`: fits per square micron per frame, over the whole image and all frames.
+- `local_density`: the same around the average fit. In a movie whose molecules lie on part of
+  the image, or in clusters, it is higher, and it is the one that decides how many are fused.
+- `expected_fused`: share of fits expected to hold two or more molecules, from `local_density`.
+- `usual_width`, `width_spread`: the width rule measured on the fits, microns (the mean of the
+  two axes for a model with two widths).
+- `wide`: share of fits that `FilterConfig(psf_sigma = :single)` would remove.
+- `n_isolated`: fits with no other fit within 8 widths in their frame.
+- `isolated_low_pvalue`: share of the isolated fits of usual width with a p-value below 0.001.
+"""
+@kwdef struct FusedFitStats
+    density::Float64 = NaN
+    local_density::Float64 = NaN
+    expected_fused::Float64 = NaN
+    usual_width::Float64 = NaN
+    width_spread::Float64 = NaN
+    wide::Float64 = NaN
+    n_isolated::Int = 0
+    isolated_low_pvalue::Float64 = NaN
+end
+
+"""
     DetectFitInfo <: AbstractSMLMInfo
 
 Info from combined detection and fitting step.
@@ -223,6 +250,11 @@ value (NaN/Inf) in one of its `AbstractFloat` fields (x, y, photons, bg, σ, ...
 
 `n_out_of_field` counts fitted emitters dropped because x or y lies beyond the
 camera's first or last pixel edge. `n_fits` counts fits before these removals.
+
+`fused_fits` holds what the fits say about crowding (a `SMLMAnalysis.FusedFitStats`): the density
+of fits, the share expected to hold two or more molecules, the usual width, the share of fits
+wider than a single molecule, and the p-value of isolated fits. `nothing` in results built
+without it.
 """
 @kwdef struct DetectFitInfo <: SMLMCore.AbstractSMLMInfo
     boxes_info::Vector{SMLMBoxer.BoxesInfo}
@@ -235,9 +267,12 @@ camera's first or last pixel edge. `n_fits` counts fits before these removals.
     selected_source_indices::Union{Vector{Int}, Nothing} = nothing
     n_nonfinite::Int = 0
     n_out_of_field::Int = 0
+    fused_fits::Union{FusedFitStats, Nothing} = nothing
 end
 
 # Back-compat constructors (older positional forms default newer fields)
+DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field) =
+    DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field, nothing)
 DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s) =
     DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, nothing, 0, 0)
 DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices) =

@@ -392,12 +392,15 @@ function _detectfit_core(
 
     smld = BasicSMLD(emitters, camera, n_frames_per_dataset, n_datasets_val, Dict{String, Any}("frames_per_dataset" => frames_per_dataset))
 
+    fused_fits = _fused_fit_stats(smld, sum(frames_per_dataset; init = 0), cfg.boxer.psf_sigma)
+    foreach(w -> @warn("detectfit: $w"), _crowding_warnings(fused_fits))
+
     detect_info = DetectFitInfo(
         boxes_info = all_boxes_info, fit_info = all_fit_info,
         n_datasets = n_datasets_val, n_rois = total_rois, n_fits = total_fits,
         n_frames_per_dataset = n_frames_per_dataset, elapsed_s = t,
         selected_source_indices = selected_indices, n_nonfinite = n_nonfinite,
-        n_out_of_field = total_out_of_field
+        n_out_of_field = total_out_of_field, fused_fits = fused_fits
     )
 
     if dir !== nothing
@@ -763,7 +766,7 @@ function _save_detectfit_outputs!(
     end
 
     return if v >= Verbosity.STANDARD
-        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field)
+        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field, fused_fits = detect_info.fused_fits)
 
         # Generate detection overlay and save sample cache for filter step
         if sample_images !== nothing && sample_roi_batch !== nothing
@@ -780,7 +783,7 @@ function _save_detectfit_outputs!(
     end
 end
 
-function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0)
+function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, fused_fits = nothing)
     emitters = smld.emitters
     n = length(emitters)
 
@@ -844,6 +847,7 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         pval_pass = sum(pvalue .> 0.001) / n
         println(io, "- pvalue > 0.001: $(round(100 * pval_pass, digits = 1))%")
         println(io, "- pvalue > 0.01: $(round(100 * sum(pvalue .> 0.01) / n, digits = 1))%")
+        fused_fits === nothing || _write_fused_fit_stats(io, fused_fits)
     end
 end
 

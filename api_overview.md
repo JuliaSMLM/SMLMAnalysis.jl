@@ -216,7 +216,8 @@ FilterConfig(;
     photons=nothing,          # (min, max) photon range, e.g. (500.0, Inf)
     precision=nothing,        # (min, max) lateral precision max(σ_x, σ_y), µm, e.g. (0.0, 0.007)
     pvalue=nothing,           # (min, max) goodness-of-fit p-value range, e.g. (1e-3, 1.0)
-    psf_sigma=nothing,        # (min, max) PSF sigma range (µm), or :auto for mode ± 10 %
+    psf_sigma=nothing,        # (min, max) PSF sigma range (µm), :auto for mode ± 10 %, or :single
+                              #   (up to a single molecule's width: drops two molecules fitted as one)
     z=nothing,                # (min, max) axial position, µm (3D only; no-op on 2D)
     sigma_z=nothing,          # (min, max) axial precision, µm (3D only; no-op on 2D)
 )
@@ -376,7 +377,7 @@ upstream docstring for types and meaning.
 
 ### Native to SMLMAnalysis
 
-- `SMLMAnalysis.DetectFitInfo`: `boxes_info`, `fit_info` (per-dataset upstream infos), `n_datasets`, `n_rois`, `n_fits`, `n_frames_per_dataset`, `elapsed_s`, `selected_source_indices`, `n_nonfinite`, `n_out_of_field`
+- `SMLMAnalysis.DetectFitInfo`: `boxes_info`, `fit_info` (per-dataset upstream infos), `n_datasets`, `n_rois`, `n_fits`, `n_frames_per_dataset`, `elapsed_s`, `selected_source_indices`, `n_nonfinite`, `n_out_of_field`, `fused_fits` (crowding: `density`, `local_density`, `expected_fused`, `usual_width`, `width_spread`, `wide`, `n_isolated`, `isolated_low_pvalue`)
 - `SMLMAnalysis.FilterInfo`: `n_before`, `n_after`, `elapsed_s`
 - `SMLMAnalysis.IntensityFilterInfo`: `n_before`, `n_after`, `field_mode`, `lambda_max_global`, `field_params`, `field_fit_r2`, `elapsed_s`, `p2_estimate` (or `nothing`), `p2_tail_threshold`, `p2_tail_obs`, `p2_tail_f2`
 - `SMLMAnalysis.DensityFilterInfo`: `n_before`, `n_after`, `threshold`, `elapsed_s`

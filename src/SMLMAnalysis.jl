@@ -186,6 +186,7 @@ function analyze end
 include("steps/common.jl")  # Shared helpers for steps (step_outdir is an
 # extension hook, not exported — see workflows/extending.md)
 
+include("steps/fused_fits.jl")  # the width rule, used by detectfit and filter
 include("steps/detectfit.jl")
 export DetectFitConfig
 

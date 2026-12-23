@@ -62,8 +62,9 @@ pay only for the criteria you set.
   the PSF model (often multi-emitter or contaminated ROIs).
 - `psf_sigma` — fitted PSF width. Real single molecules cluster tightly around
   one width; out-of-band widths flag defocus or blends. Pass an explicit
-  `(min, max)` in microns, or `:auto` to bound the population **mode ± 10 %**
-  (computed per axis for anisotropic `σx`/`σy` models).
+  `(min, max)` in microns, `:auto` to bound the population **mode ± 10 %**
+  (computed per axis for anisotropic `σx`/`σy` models), or `:single` to drop the fits
+  that hold two molecules (see [Two molecules fitted as one](@ref)).
 - `z`, `sigma_z` — axial position and axial precision (microns) for 3D fits;
   the axial analogs of `photons`-window and `precision`. The `z` window is
   handy to drop localizations railed to the z-grid edge.
@@ -75,14 +76,14 @@ criteria still apply, and diagnostics omit the p-value panel and overlay label.
 ## Configuration
 
 All fields are `(min, max)` tuples (microns where a length), `nothing` to
-disable; `psf_sigma` also accepts the `:auto` symbol.
+disable; `psf_sigma` also accepts the symbols `:auto` and `:single`.
 
 | field | typical | meaning |
 |---|---|---|
 | `photons` | `(500.0, Inf)` | photon-count window; floor removes dim fits |
 | `precision` | `(0.0, 0.007)` | lateral precision `max(σ_x, σ_y)` window, µm (≤7 nm here) |
 | `pvalue` | `(1e-3, 1.0)` | goodness-of-fit p-value window; floor rejects bad fits |
-| `psf_sigma` | `:auto` | PSF-width window, µm — or `:auto` for mode ± 10 % |
+| `psf_sigma` | `:auto` | PSF-width window, µm; `:auto` for mode ± 10 %; `:single` for widths up to that of a single molecule |
 | `z` | `(-0.4, 0.4)` | axial-position window, µm (3D only; no-op on 2D) |
 | `sigma_z` | `(0.0, 0.030)` | axial-precision window, µm (3D only; no-op on 2D) |
 
@@ -123,6 +124,45 @@ than the fits can achieve, or a photon floor above the median). For 3D data a
 spike at the edge of the `z` panel signals grid-railed degenerate fits that the
 `z` window should remove. The per-criterion `detailed_stats.md` (DETAILED
 verbosity) shows which single criterion is responsible for most of the loss.
+
+## Two molecules fitted as one
+
+Two molecules that emit in the same frame less than about three PSF widths apart are often
+fitted as one spot between them. The fit is bright and reports a small uncertainty, so neither
+`photons` nor `precision` removes it, and later steps take it for a molecule of its own. The
+detection report states how many to expect (see [Detection and fitting](detectfit.md)).
+
+The fitted width shows them. `psf_sigma = :single` keeps a fit when
+
+```math
+\sigma \le \sigma_0 + 3 \sqrt{\epsilon^2 + s^2}
+```
+
+where ``\epsilon`` is the width error the fit reports, ``\sigma_0`` the usual width and ``s`` the
+spread of the widths beyond their errors. Both are measured on the data, on the fits with no other
+fit within 8 widths in their frame. ``s`` is at least 2 % of ``\sigma_0``, which keeps molecules up
+to about 200 nm out of focus. `stats.md` lists the values.
+
+```julia
+(smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf), psf_sigma = :single))
+```
+
+In simulated movies with 1,000 photons per molecule on average and a background of 10 photons per pixel, it
+removes about three quarters of the fused fits and at most about 1 % of the others, at 0.03 to 1
+molecule per µm² per frame. A cut at `pvalue = (1e-3, 1.0)` removes about as many or more, but takes
+5 % of the good fits at 0.1 molecules per µm² per frame and 17 % at 0.3, because light from a neighbor
+at the edge of the box lowers the p-value of a good fit. It also removes bright single molecules
+whenever the real PSF is not the model's.
+
+It cannot help in these cases:
+
+- **Dim molecules.** At about 200 photons the width is too uncertain to show a pair, unless the
+  background is very low.
+- **Pairs closer than about 1.2 widths** (150 nm) at 1,000 photons look like one molecule.
+- **Molecules spread over more than about ±200 nm in depth.** Those far out of focus are wider, and
+  are removed with the pairs.
+- **Fits without a free width**: a fixed-width model, astigmatic 3D fits, and any output of frame
+  connection. The filter then warns and keeps every fit, so filter before connecting.
 
 ## Notes & caveats
 
