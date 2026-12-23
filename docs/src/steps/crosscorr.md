@@ -106,7 +106,7 @@ The step's `StepInfo.summary` reports the headline numbers:
 
 | field | meaning |
 |---|---|
-| `n_a`, `n_b` | localization counts in the two channels |
+| `n_a`, `n_b` | localizations used from the two channels |
 | `n_bins` | number of radial bins (`≈ r_max / dr`) |
 | `peak_g` | the maximum of ``g(r)`` — the strongest correlation observed |
 | `channel_a`, `channel_b` | the channel labels used (from the pipeline's `labels`, else `Ch1`, `Ch2`) |
@@ -124,6 +124,9 @@ shrink `dr` only when both channels are dense.
 - **Register channels first.** ``g(r)`` measures separation, so an uncorrected
   inter-channel offset shifts and smears the peak. Run [Cross-Alignment](@ref)
   upstream.
+- **The edge correction uses only localizations inside the camera field.** Drift correction
+  or alignment can move some outside it. They are left out, and the log and `stats.md` say how
+  many. With `edge_correction = false` every localization counts.
 - **It does not relabel emitters.** This is an analysis-only step; downstream
   steps see the same SMLDs. Use it alongside [Composite Render](@ref) to *see*
   the overlap you are quantifying.

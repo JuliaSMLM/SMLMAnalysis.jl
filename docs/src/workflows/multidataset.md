@@ -5,16 +5,18 @@ CurrentModule = SMLMAnalysis
 # Multi-Dataset Acquisitions
 
 Most real acquisitions are not one continuous movie. A long experiment is split
-into several blocks — multiple cells, several ROIs on one coverslip, or a single
-long movie broken into segments. SMLMAnalysis treats these as **datasets** that
+into several blocks of the same field of view: repeated acquisitions with the stage
+registered in between, or a single long movie broken into segments. SMLMAnalysis treats these as **datasets** that
 live inside one `BasicSMLD`, processed together but tracked separately. This page
 covers what a dataset is, why the split matters, and the three ways to feed
 multi-dataset data into [Detection & Fitting](@ref "Detection & Fitting").
 
 ## What a "dataset" is
 
-A **dataset** is an independent acquisition block within a single localization
-set — a cell, an ROI, or a registered segment of one long movie. Every emitter
+A **dataset** is an acquisition block of one field of view within a single localization
+set: a registered repeat, or a segment of one long movie. Different cells or ROIs are
+separate runs, not datasets: drift correction would align them to each other and a render
+would draw them on top of each other. Every emitter
 records which block it came from in its `dataset` field (see
 [Data Model & Provenance](@ref)), and the `BasicSMLD` knows how many blocks it
 holds. Datasets are not user-numbered: their boundaries come from the *shape of

@@ -178,3 +178,54 @@ end
         @test SMLMAnalysis.DetectFitInfo(args..., trailing...).n_out_of_field == 0
     end
 end
+
+@testset "DetectFit overlay samples: spread and labels" begin
+    cfg = DetectFitConfig(
+        camera = IdealCamera(40, 32, 0.1),
+        boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+    )
+    stack(n) = repeat(_field_stack(12)[:, :, 1:1], 1, 1, n)
+    samples(stacks) = mktempdir() do dir
+        smld, _ = analyze(stacks, cfg; outdir = dir, verbose = Verbosity.STANDARD)
+        frames = SMLMAnalysis.load_cache(dir, "detectfit_samples.jld2")["sample_original_frames"]
+        return smld, frames
+    end
+    # 20 datasets of 2 frames: the samples used to stop at dataset 12 (frame 23).
+    _, frames = samples([stack(2) for _ in 1:20])
+    @test length(frames) == 12
+    @test first(frames) <= 2 && last(frames) >= 39
+    # Unequal lengths: labels follow the rule later steps use to match fits to frames,
+    # (dataset - 1) * n_frames + frame, here with n_frames = 6.
+    smld, frames = Logging.with_logger(() -> samples([stack(2), stack(6), stack(6)]), Logging.NullLogger())
+    @test smld.n_frames == 6
+    @test smld.metadata["frames_per_dataset"] == [2, 6, 6]
+    @test frames == [1, 2, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18]
+end
+
+@testset "DetectFit warns when its camera differs from the pipeline's" begin
+    cfg(cam) = DetectFitConfig(
+        camera = cam, boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+    )
+    cam, other = IdealCamera(40, 32, 0.1), IdealCamera(40, 32, 0.2)
+    run(step_cam) = analyze([_field_stack(12)], AnalysisConfig(cfg(step_cam); camera = cam, verbose = Verbosity.SILENT))
+    @test_logs (:warn, r"pixels differ from AnalysisConfig") match_mode = :any run(other)
+    @test_logs min_level = Logging.Warn run(IdealCamera(40, 32, 0.1))
+end
+
+@testset "DetectFit warns when images replace a file source" begin
+    cfg = DetectFitConfig(
+        camera = IdealCamera(40, 32, 0.1), path = "not_read.h5",
+        boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+    )
+    @test_logs (:warn, r"none are read from DetectFitConfig's path") match_mode = :any analyze(
+        [_field_stack(12)], cfg; verbose = Verbosity.SILENT
+    )
+    # With pixel_size the path is used: it builds the camera.
+    from_file = DetectFitConfig(path = "camera.h5", pixel_size = 0.1, boxer = cfg.boxer, fitter = cfg.fitter)
+    @test_logs min_level = Logging.Warn SMLMAnalysis.detectfit(
+        [_field_stack(12)], cfg.camera, from_file; verbose = Verbosity.SILENT
+    )
+end

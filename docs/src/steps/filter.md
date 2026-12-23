@@ -23,10 +23,10 @@ analyze(smld, FilterConfig(photons = (500.0, Inf)))   # → (filtered_smld, Step
 - The step is **repeatable** (see [The Pipeline Model](@ref)): a common pattern
   is a *coarse* filter early (e.g. a loose photon floor) and a *tighter* filter
   after [frame connection](@ref "Frame Connection"), once linked blinks have
-  sharper precision and goodness-of-fit estimates.
+  sharper precision.
 - Filtering on `precision`, `psf_sigma`, `z`, or `sigma_z` requires emitters that
-  actually carry those fields; the `z` / `sigma_z` filters are **no-ops on 2D
-  SMLDs** (emitters without `z` / `σ_z`).
+  actually carry those fields; a filter on a missing field warns and does
+  nothing (`z` / `sigma_z` on 2D SMLDs, `pvalue` / `psf_sigma` after frame connection).
 
 ## Inputs, returns & artifacts
 
@@ -89,15 +89,18 @@ disable; `psf_sigma` also accepts the `:auto` symbol.
 See the [API Reference](@ref) for the complete field list.
 
 ```julia
-# Coarse cut after detection…
-(smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf)))
+# Cut after detection; p-value and PSF width exist only on single fits
+(smld, _) = analyze(smld, FilterConfig(
+    photons   = (500.0, Inf),
+    pvalue    = (1e-3, 1.0),
+    psf_sigma = :auto,            # keep widths within mode ± 10 %
+))
 
 # …then a tighter pass after frame connection
+(smld, _) = analyze(smld, FrameConnectConfig(max_frame_gap = 5))
 (smld, info) = analyze(smld, FilterConfig(
     photons   = (1000.0, Inf),
     precision = (0.0, 0.007),     # ≤ 7 nm lateral
-    pvalue    = (1e-3, 1.0),
-    psf_sigma = :auto,            # keep widths within mode ± 10 %
 ))
 
 info.info.n_after / info.info.n_before    # acceptance fraction
@@ -123,16 +126,16 @@ verbosity) shows which single criterion is responsible for most of the loss.
 
 ## Notes & caveats
 
-- **Order matters for downstream precision.** Filtering on `precision` /
-  `psf_sigma` before frame connection uses single-blink CRLB values; the same
+- **Order matters for downstream precision.** Filtering on `precision`
+  before frame connection uses single-blink CRLB values; the same
   filter after connection acts on the combined, higher-precision tracks. Decide
   which population you mean to threshold.
-- **`:auto` follows the data.** The mode ± 10 % band adapts to each dataset's
-  fitted-width distribution, so the *same* `FilterConfig(psf_sigma = :auto)`
+- **`:auto` follows the data.** The mode ± 10 % band adapts to the fitted-width
+  distribution of the whole `smld`, one band for all its datasets, so the *same* `FilterConfig(psf_sigma = :auto)`
   yields different bounds on different acquisitions — a feature for batch runs,
   but check the bounds drawn in `fit_quality.png` if a dataset is unusual.
-- **3D filters silently no-op on 2D.** `z` / `sigma_z` are skipped when emitters
-  lack those fields, so leaving them set in a shared config is harmless.
+- **3D filters do nothing on 2D.** `z` / `sigma_z` are skipped, with a warning, when
+  emitters lack those fields, so leaving them set in a shared config is harmless.
 - **Disabled by default.** An empty `FilterConfig()` passes everything through
   unchanged.
 

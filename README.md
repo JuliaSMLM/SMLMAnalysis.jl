@@ -277,7 +277,7 @@ of every sub-package — assembled from the versions resolved in your environmen
 ```julia
 using SMLMAnalysis
 install_agent_guide()                      # Claude Code skill in ./.claude (gitignored by default)
-install_agent_guide(track=true)            # …and committed, to share with the repo
+install_agent_guide(track=true)            # instead: not gitignored, so you can commit and share it
 install_agent_guide(tool=:codex)           # Codex AGENTS.md + reference bundle in this repo
 install_agent_guide(scope=:user)           # install once for all your projects (~/.claude)
 ```

@@ -60,9 +60,9 @@ Three consequences follow directly:
 - **Extensibility.** Adding a step needs no change to the orchestrator. Define a
   config type and an `analyze()` method and the step works — even from *another
   package or your own script*. See [Extending the Pipeline](@ref).
-- **Error clarity.** A wrong order is a `MethodError`, not a silent wrong answer.
+- **Error clarity.** A wrong order is an `ArgumentError`, not a silent wrong answer.
   `FilterConfig` before any `DetectFitConfig` gives
-  `no method matching analyze(::Vector{…}, ::FilterConfig)` — because filtering
+  `no analyze method takes a Vector{…} with FilterConfig` — because filtering
   expects a `BasicSMLD`, and only detection produces one from raw images.
 
 ## The tuple pattern: `(result, info)`
@@ -140,8 +140,8 @@ source or [adding your own](@ref "Extending the Pipeline"):
    `filter_step`) or delegated to an upstream package (e.g.
    `SMLMDriftCorrection.driftcorrect`).
 2. A thin **`analyze()` method** that times the call, wraps the result in a
-   [`StepInfo`](@ref), and returns the tuple. Its signature ends in `kwargs...`
-   so the orchestrator can pass context keywords a step may ignore.
+   [`StepInfo`](@ref), and returns the tuple. It accepts the four context keywords
+   the orchestrator passes: `outdir`, `step_number`, `verbose` and `checkpoint`.
 
 ## Where configs come from
 

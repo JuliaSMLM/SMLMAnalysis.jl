@@ -90,7 +90,7 @@ info.info.p2_estimate    # estimated double-emitter fraction (or nothing)
 |---|---|
 | `n_before`, `n_after` | localizations in and surviving |
 | `field_mode` | the field model actually used |
-| `lambda_max_global` | peak expected single-emitter rate (photons) |
+| `lambda_max_global` | photon count at `rate_percentile` over all localizations; not the peak of the fitted field, which is `A + bg` in `IntensityFilterInfo.field_params`. `0` when the filter was skipped (fewer than 100 localizations) |
 | `field_fit_r2` | goodness of the field fit |
 | `p2_estimate` | estimated fraction of double-emitter events (or `nothing`) |
 | `p2_tail_obs`, `p2_tail_f2` | observed vs. modeled bright-tail mass |
@@ -98,7 +98,8 @@ info.info.p2_estimate    # estimated double-emitter fraction (or nothing)
 Sanity checks: `field_fit_r2` should be high for a clean `:gaussian` fit — if it
 is poor, the beam assumption may not hold and `:uniform` is the safer choice. A
 large `p2_estimate` signals crowded data where multi-emitter rejection matters
-most; if it is near zero, the filter is mostly a no-op and can be dropped.
+most. If it is near zero, drop the filter: it still rejects part of the brightest
+localizations, since the rate it tests against is a percentile of the photon counts.
 
 ## Notes & caveats
 

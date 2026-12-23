@@ -58,6 +58,11 @@ function composite_render_step(
     v = verbose
     dir = step_outdir(outdir, step_number, cfg)
 
+    # The keyword wins (the pipeline passes the step's own colors, else MultiTargetConfig's);
+    # a direct call without it gets the config's colors, else the default palette.
+    channel_colors = !isempty(colors) ? colors :
+        @something(cfg.colors, _default_colors(length(smlds)))
+
     strategy_name = lowercase(string(nameof(typeof(cfg.strategy))))
     zoom_str = "$(round(Int, cfg.zoom))x"
     v >= Verbosity.PROGRESS && @info "[$step_number] compositerender: $strategy_name $zoom_str"
@@ -82,7 +87,7 @@ function composite_render_step(
     t = @elapsed begin
         (_, render_info) = SMLMRender.render(
             smlds;
-            colors = colors,
+            colors = channel_colors,
             strategy = cfg.strategy,
             zoom = cfg.zoom,
             clip_percentile = cp,

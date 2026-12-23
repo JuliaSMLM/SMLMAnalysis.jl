@@ -265,3 +265,73 @@ end
     )
     @test _recorded_labels_colors[] == (mt.labels, mt.colors)
 end
+
+@testset "multi-target config.toml escapes the output folder" begin
+    # A quote cannot be in a Windows folder name; there every path holds backslashes.
+    folder = Sys.iswindows() ? "ab" : "a\"b"
+    mktempdir() do dir
+        mt = MultiTargetConfig(labels = [Symbol("a\"b")], outdir = joinpath(dir, folder))
+        mkpath(mt.outdir)
+        SMLMAnalysis._save_multitarget_config!(mt)
+        parsed = TOML.parsefile(joinpath(mt.outdir, "multi_target_config.toml"))
+        @test parsed["outdir"] == mt.outdir
+        @test parsed["labels"] == ["a\"b"]
+    end
+end
+
+@testset "composite render called directly uses its own colors" begin
+    rng = MersenneTwister(5)
+    channel() = SMLMAnalysis.BasicSMLD(
+        [
+            SMLMAnalysis.Emitter2DFit{Float64}(
+                3.2 * rand(rng), 3.2 * rand(rng), 1000.0, 10.0, 0.02, 0.02, 30.0, 1.0
+            ) for _ in 1:50
+        ], IdealCamera(32, 32, 0.1), 1, 1, Dict{String, Any}()
+    )
+    smlds = [channel(), channel()]
+    image(cfg; kw...) = mktempdir() do dir
+        analyze(smlds, cfg; outdir = dir, step_number = 1, verbose = Verbosity.SILENT, kw...)
+        read(joinpath(dir, "01_compositerender", "gaussianrender_5x.png"))
+    end
+    own = CompositeRenderConfig(zoom = 5.0, colors = [:red, :green])
+    @test image(own) == image(CompositeRenderConfig(zoom = 5.0); colors = [:red, :green])
+    @test image(own) != image(CompositeRenderConfig(zoom = 5.0))
+    @test image(own; colors = [:cyan, :magenta]) == image(CompositeRenderConfig(zoom = 5.0))  # the keyword wins
+    @test image(CompositeRenderConfig(zoom = 5.0)) == image(CompositeRenderConfig(zoom = 5.0); colors = [:cyan, :magenta])
+    # More channels than the default palette has colors, with colors given.
+    seven = [channel() for _ in 1:7]
+    cfg7 = CompositeRenderConfig(zoom = 5.0, colors = repeat([:red], 7))
+    @test analyze(seven, cfg7; verbose = Verbosity.SILENT)[2].summary[:n_channels] == 7
+end
+
+@testset "crosscorr of independent channels is 1 when some lie outside the field" begin
+    # Uniform random channels moved by 0.3 um, as drift correction or alignment can do: the
+    # part outside the field gave g(r) near 5 at short distances.
+    rng = MersenneTwister(4)
+    channel() = SMLMAnalysis.BasicSMLD(
+        [
+            SMLMAnalysis.Emitter2DFit{Float64}(
+                6.4 * rand(rng) + 0.3, 6.4 * rand(rng) + 0.3, 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0
+            ) for _ in 1:4000
+        ], IdealCamera(64, 64, 0.1), 1, 1, Dict{String, Any}()
+    )
+    cfg = CrossCorrConfig(r_max = 0.5, dr = 0.05)
+    g = mean(SMLMAnalysis._compute_crosscorr(channel(), channel(), cfg)[2] for _ in 1:10)
+    # Moved by 0.3 um, a 0.3 um strip of the field is empty: g is 1 over the filled fraction.
+    filled = (6.1 / 6.4)^2
+    @test all(isapprox.(g, 1 / filled; rtol = 0.08))
+
+    # The report counts what the curve used; without the edge correction that is everything.
+    a, b = channel(), channel()
+    inside(s) = count(e -> e.x <= 6.4 && e.y <= 6.4, s.emitters)
+    mktempdir() do dir
+        _, si = analyze([a, b], cfg; outdir = dir, step_number = 1)
+        @test (si.info.n_a, si.info.n_b) == (inside(a), inside(b))
+        @test occursin("$(4000 - inside(a)) outside the camera field left out", read(joinpath(dir, "01_crosscorr", "stats.md"), String))
+    end
+    plain = CrossCorrConfig(r_max = 0.5, dr = 0.05, edge_correction = false)
+    @test analyze([a, b], plain; verbose = Verbosity.SILENT)[2].info.n_a == 4000
+
+    foreach(e -> e.x += 10, b.emitters)
+    @test_logs (:warn, r"no localizations to correlate in channel Ch2") analyze([a, b], cfg; verbose = Verbosity.SILENT)
+end

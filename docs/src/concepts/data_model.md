@@ -25,8 +25,8 @@ A single fitted blinking event is an **emitter**. The common 2D type is
 | `track_id` | track id assigned by [Frame Connection](@ref) (`0` if unconnected) |
 | `id` | cluster id assigned by [Clustering](@ref clustering-step) (`0` = noise) |
 
-3D data uses `Emitter3DFit` (adds `z`, `σ_z`); astigmatic and σ-fitting PSF
-models add PSF-width fields. **All positions and uncertainties are in microns**
+3D data, astigmatic fits included, adds `z` and `σ_z`; the σ-fitting PSF models
+(`GaussianXYNBS`, `GaussianXYNBSXSY`) add PSF-width fields. **All positions and uncertainties are in microns**
 throughout the pipeline.
 
 The fitted `σ_x`/`σ_y` are not incidental — they are the currency several steps
@@ -159,8 +159,9 @@ When `AnalysisConfig.outdir` is set, each step writes a numbered subdirectory �
 `outdir/02_filter/`, `outdir/05_driftcorrect/`, … — containing:
 
 - `config.toml` — the step's configuration (reproducibility);
-- `info.toml` — the scalar fields of the upstream info struct;
-- `stats.md` — a human-readable summary;
+- `info.toml` — the scalar fields of the step's info struct;
+- `stats.md` — a human-readable summary (most steps; BaGoL and edge classification write
+  their own reports, clustering none);
 - diagnostic figures (gated by [verbosity](@ref "Running a Pipeline"));
 - optionally a checkpointed SMLD (`smld_*.h5`, read back with `load_smld`), gated by the checkpoint level.
 

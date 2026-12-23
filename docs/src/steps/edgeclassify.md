@@ -47,9 +47,11 @@ Only the cell-mask **geometry** travels downstream, mirrored into `metadata`:
 - `metadata["edge_cells"]` — the `MultiCellMask` (`Vector{CellPolygon}`, largest-first)
 - `metadata["edge_outer_polygon"]` — the dominant cell's outer ring (back-compat)
 
-A later spatial-statistics step reads that geometry as its observation region — e.g.
-`HopkinsConfig` uses `edge_cells` / `edge_outer_polygon` to restrict its clustering
-tendency estimate to inside the cell.
+A later spatial-statistics step can use that geometry as its observation region:
+`HopkinsConfig(region = :metadata)` draws its random reference points inside the cell. The
+localizations it compares them with are all those in the `smld`, so for an estimate of the
+cell alone keep only those inside first (`SMLMAnalysis.in_cell(info.info)`). The default, `region = nothing`, uses the bounding box of the data and ignores
+the mask, which reads as falsely clustered when the cell does not fill the box.
 
 ## When to use
 

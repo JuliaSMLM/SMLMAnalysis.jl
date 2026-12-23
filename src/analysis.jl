@@ -215,10 +215,18 @@ Convenience varargs form. Builds AnalysisConfig from positional step configs and
 """
 function analyze(
         data, steps::SMLMCore.AbstractSMLMConfig...;
-        camera::SMLMCore.AbstractCamera,
+        camera::Union{SMLMCore.AbstractCamera, Nothing} = nothing,
         roi = nothing,
         kwargs...
     )
+    if camera === nothing
+        length(steps) == 1 || throw(UndefKeywordError(:camera))
+        # One step without a camera is a step with no analyze method for its input; the
+        # pipeline loop also calls analyze(state, step) this way.
+        images = data isa Union{AbstractArray{<:Real, 3}, Vector{<:AbstractArray{<:Real, 3}}}
+        hint = images ? "; it works on localizations, so DetectFitConfig comes first" : ""
+        throw(ArgumentError("no analyze method takes a $(typeof(data)) with $(nameof(typeof(only(steps))))$hint"))
+    end
     config = AnalysisConfig(steps...; camera = camera, roi = roi, kwargs...)
     return analyze(data, config)
 end
@@ -350,8 +358,8 @@ Internal pipeline executor. Folds `analyze()` dispatch over the steps vector,
 threading state through each step. Step routing is determined entirely by
 Julia's method dispatch on `(state_type, config_type)`.
 
-Wrong step ordering produces a MethodError — e.g., FilterConfig before
-DetectFitConfig gives `no method matching analyze(::Vector{...}, ::FilterConfig)`.
+Wrong step ordering throws an `ArgumentError` that names the input and the step, e.g.
+FilterConfig before DetectFitConfig: "no analyze method takes a Vector{...} with FilterConfig".
 """
 function _run_pipeline(
         initial_state, steps::Vector{SMLMCore.AbstractSMLMConfig},

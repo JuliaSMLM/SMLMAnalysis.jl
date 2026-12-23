@@ -15,7 +15,7 @@ The per-emitter class is **not** mirrored into `metadata` — a per-emitter side
 desyncs the moment a downstream step subsets emitters. It lives only in the step's
 `EdgeClassifyInfo` (`info.class`, with the `in_cell` / `interior_mask` accessors);
 consume it at the classify point. Only the geometry travels downstream — e.g.
-`HopkinsConfig` reads `edge_cells` / `edge_outer_polygon` as its observation region.
+`HopkinsConfig(region = :metadata)` reads `edge_cells` / `edge_outer_polygon` as its observation region.
 
 Upstream owns the config types (`OuterPolygonConfig`, `KdeValleyConfig`, both
 `<: AbstractEdgeClassifyConfig`), re-exported by SMLMAnalysis as `const` aliases.
@@ -63,10 +63,12 @@ function analyze(
 
     t = @elapsed ((smld_out, info) = SMLMClustering.classify_emitters(smld, cfg))
 
-    if dir !== nothing && v >= Verbosity.STANDARD
+    if dir !== nothing
         mkpath(dir)
         _save_config!(dir, cfg)
         _save_info!(dir, info)
+    end
+    if dir !== nothing && v >= Verbosity.STANDARD
         # Edge report: diagnostics (core) + named figure series (SMLMClusteringFiguresExt,
         # active since SMLMAnalysis hard-deps CairoMakie + SMLMRender). Owner-owned figures,
         # called here — same pattern as bagol_step → compute/write/plot_report.

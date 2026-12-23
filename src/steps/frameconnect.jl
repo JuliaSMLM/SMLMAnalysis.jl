@@ -67,7 +67,7 @@ function _step_summary(info::SMLMFrameConnection.FrameConnectInfo)
         :n_before => info.n_input,
         :n_after => info.n_combined,
         :n_filtered => info.n_filtered,
-        :compression => round(info.n_input / max(1, info.n_combined), digits = 1),
+        :compression => info.n_combined == 0 ? 0.0 : round(info.n_input / info.n_combined, digits = 1),
     )
     cal = info.calibration
     if cal !== nothing && cal.calibration_applied
@@ -118,7 +118,7 @@ function _save_frameconnect_outputs!(
 end
 
 function _write_frameconnect_stats(dir, cfg, n_before, n_after, n_filtered, t, koff_stats = nothing, cal = nothing)
-    compression = n_before / n_after
+    compression = n_after == 0 ? 0.0 : n_before / n_after
 
     filepath = joinpath(dir, "stats.md")
     return open(filepath, "w") do io
@@ -146,7 +146,7 @@ function _write_frameconnect_stats(dir, cfg, n_before, n_after, n_filtered, t, k
             println(io, "## Uncertainty Calibration")
             println(io, "- **k (CRLB scale)**: $(round(cal.k_scale, digits = 2))")
             println(io, "- **sigma_motion**: $(round(cal.sigma_motion_nm, digits = 1)) nm")
-            println(io, "- **Mean chi2**: $(round(cal.mean_chi2, digits = 2)) (expected: 2.0)")
+            println(io, "- **Mean chi2**: $(round(cal.mean_chi2, digits = 2)) (before calibration; 2.0 if the uncertainties were already right)")
             println(io, "- **R2**: $(round(cal.r_squared, digits = 3))")
             println(io, "- **Frame pairs**: $(cal.n_pairs)")
             if cal.n_tracks_filtered > 0

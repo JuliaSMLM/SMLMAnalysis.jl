@@ -60,7 +60,7 @@ Calibration is **not** a separate pipeline step — it is configured *inside*
 `FrameConnectConfig` via its `calibration=` field (a `CalibrationConfig`). When
 set, frame-to-frame jitter within tracks is analyzed to fit
 `observed_var = A + B·CRLB_var`, recovering an additive motion variance
-(`σ_motion² = A`) and a CRLB scale factor (`k² = B`). Corrected uncertainties
+(`σ_motion² = A/2`, since the observed shift is between two localizations) and a CRLB scale factor (`k² = B`). Corrected uncertainties
 `Σ = σ_motion²·I + k²·Σ_CRLB` are applied *before* combination, so tracks are
 weighted with calibrated errors in a single pass. The diagnostics land on
 `FrameConnectInfo.calibration` (a `CalibrationResult`).
@@ -72,7 +72,7 @@ the config" idiom). The fields you set most often:
 
 | field | typical/default | meaning |
 |---|---|---|
-| `max_frame_gap` | `5` (dSTORM `10`–`20`) | max dark-frame gap bridged within a track; raise for long dark states |
+| `max_frame_gap` | `5` (dSTORM `10`–`20`) | largest frame difference linked within a track (`5` bridges 4 dark frames); raise for long dark states |
 | `max_sigma_dist` | `5.0` | distance threshold as a multiple of localization error; higher links over larger distances |
 | `track_length` | `nothing` | inclusive `(min, max)` locs-per-track filter; `(2.0, Inf)` drops single-frame blinks |
 | `max_neighbors` | `2` | nearest neighbors inspected during preclustering |
@@ -80,8 +80,8 @@ the config" idiom). The fields you set most often:
 | `calibration` | `nothing` | a `CalibrationConfig` to enable uncertainty calibration (see above) |
 
 `CalibrationConfig` fields: `clamp_k_to_one` (default `true`, since CRLB is a
-lower bound), `filter_high_chi2` (default `false`), and `chi2_filter_threshold`
-(default `6.0`). See the SMLMFrameConnection documentation for the complete list.
+lower bound). `filter_high_chi2` and `chi2_filter_threshold` are deprecated and have no
+effect: SMLMFrameConnection logs a message and ignores them. See the SMLMFrameConnection documentation for the complete list.
 
 ```julia
 # Basic frame connection, dropping single-frame blinks
@@ -91,7 +91,7 @@ lower bound), `filter_high_chi2` (default `false`), and `chi2_filter_threshold`
 # With uncertainty calibration
 (combined, info) = analyze(smld,
     FrameConnectConfig(max_frame_gap = 5,
-                       calibration = CalibrationConfig(filter_high_chi2 = true)))
+                       calibration = CalibrationConfig()))
 
 connected = info.info.connected   # uncombined locs with track_id
 ```
@@ -105,13 +105,14 @@ The step's `StepInfo.summary` reports the headline numbers:
 | `n_before` | input localizations (`FrameConnectInfo.n_input`) |
 | `n_after` | output tracks / combined localizations (`n_combined`) |
 | `n_filtered` | tracks dropped by the `track_length` filter |
-| `compression` | `n_before / n_after` — mean localizations per track |
+| `compression` | `n_before / n_after` — mean localizations per track; with `track_length` set it is higher than that, since `n_before` still counts the dropped tracks |
 | `k_scale`, `sigma_motion_nm`, `mean_chi2` | added only when calibration was applied |
 
 Sanity checks: `compression` should be ≳ 1 (a few-to-many for blinky dyes); a
 value of ~1 means almost nothing connected — `max_frame_gap`/`max_sigma_dist`
 may be too tight, or the data is genuinely sparse. When calibration runs,
-`mean_chi2` should be near `2.0` (two axes) if uncertainties are well-calibrated,
+`mean_chi2` is computed from the uncertainties before calibration: near `2.0` (two axes)
+means they were already right, a larger value is what the calibration corrects,
 and `k_scale ≥ 1` reflects CRLB being a lower bound.
 
 ## Notes & caveats

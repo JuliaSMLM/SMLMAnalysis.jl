@@ -103,7 +103,7 @@
     <text x="888" y="442" text-anchor="middle" class="sub" font-size="12.5">N channels → composite</text>
   </g>
 
-  <text x="40" y="506" class="sub" font-size="14.5" fill="#445">Order is up to you: <tspan class="mono" fill="#1b2330">DetectFitConfig</tspan> must come first; the rest are freely orderable, repeatable, or omitted. A wrong order is a <tspan class="mono" fill="#1b2330">MethodError</tspan>, not a silent bug.</text>
+  <text x="40" y="506" class="sub" font-size="14.5" fill="#445">Order is up to you: <tspan class="mono" fill="#1b2330">DetectFitConfig</tspan> must come first; the rest are freely orderable, repeatable, or omitted. A wrong order is an <tspan class="mono" fill="#1b2330">ArgumentError</tspan>, not a silent bug.</text>
 
   <!-- ecosystem credit -->
   <text x="40" y="556" class="sub" font-size="13.5" fill="#7a8699">Each step is backed by a dedicated JuliaSMLM package — SMLMAnalysis composes them into one reproducible pipeline.</text>

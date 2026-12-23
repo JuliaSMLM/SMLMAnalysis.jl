@@ -10,8 +10,8 @@ CurrentModule = SMLMAnalysis
 - A **CUDA-capable GPU** is recommended. The [fitting](@ref "Detection & Fitting")
   step uses GaussMLE, which is GPU-accelerated via CUDA; see the GaussMLE
   documentation for GPU/CPU options.
-- Start Julia with **multiple threads** — several steps (drift correction, frame
-  connection) are threaded:
+- Start Julia with **multiple threads** — several steps (drift correction, BaGoL)
+  are threaded:
 
   ```bash
   julia -t auto --project=.
@@ -28,9 +28,10 @@ Pkg.add("SMLMAnalysis")
 using SMLMAnalysis
 ```
 
-`using SMLMAnalysis` re-exports the key ecosystem types and verbs (cameras,
-emitter types, the step configs, `cluster`, `render`, `run_bagol`,
-`frameconnect`, …), so for most work no further imports are needed.
+`using SMLMAnalysis` exports `analyze`, the cameras, the step configs, the PSF models and
+the file readers, which is enough to build and run a pipeline. Upstream verbs and types
+(`render`, `cluster`, `run_bagol`, `frameconnect`, `BasicSMLD`, `Emitter2DFit`, …) are
+reached as `SMLMAnalysis.render`, or by loading their own package.
 
 ### Development install (from source)
 

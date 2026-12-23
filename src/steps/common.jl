@@ -236,7 +236,7 @@ function _save_box_overlay(dir, filename, images, roi_batch, box_colors; kwargs.
 end
 
 """
-    _estimate_bleaching_rate(frame_counts) -> NamedTuple or nothing
+    _estimate_bleaching_rate(frame_counts, frames = eachindex(frame_counts)) -> NamedTuple or nothing
 
 Fit `N(t) = a + b*exp(-k*t)` to a per-frame localization count vector via
 linearized initial guess + Nelder-Mead refinement.
@@ -246,15 +246,15 @@ bleaching only occurs from the On state, so `k_observed = k_bleach * P_on`,
 where `P_on = k_on/(k_on+k_off)` is the duty cycle. To get true k_bleach:
 `k_bleach = k_observed / P_on`.
 
+`frames` are the frames that were recorded; one without a localization is a count of zero.
+
 Returns `(k_bleach, N_0, offset, half_life, r_squared, valid_frames, smoothed)`
 or `nothing` if the fit fails.
 """
-function _estimate_bleaching_rate(frame_counts::Vector{Int})
-    valid_mask = frame_counts .> 0
-    valid_frames = findall(valid_mask)
-    valid_counts = frame_counts[valid_mask]
-
-    length(valid_counts) < 10 && return nothing
+function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(frame_counts))
+    count(>(0), frame_counts) < 10 && return nothing
+    valid_frames = collect(frames)
+    valid_counts = frame_counts[valid_frames]
 
     window = min(50, length(valid_counts) ÷ 10)
     if window > 1
@@ -329,6 +329,25 @@ function _estimate_bleaching_rate(frame_counts::Vector{Int})
 end
 
 """
+    _loc_per_frame(smld) -> (counts, frames)
+
+Localizations in each absolute frame, `(dataset - 1) * n_frames + frame`, and the absolute
+frames that were recorded: all of them, except past the end of a dataset that DetectFit
+found shorter (`metadata["frames_per_dataset"]`).
+"""
+function _loc_per_frame(smld::BasicSMLD)
+    n = smld.n_frames
+    counts = zeros(Int, n * smld.n_datasets)
+    for e in smld.emitters
+        abs_frame = (e.dataset - 1) * n + e.frame
+        checkbounds(Bool, counts, abs_frame) && (counts[abs_frame] += 1)
+    end
+    lengths = get(smld.metadata, "frames_per_dataset", Int[])
+    frames = [(d - 1) * n + f for d in 1:smld.n_datasets for f in 1:n if d > length(lengths) || f <= lengths[d]]
+    return counts, frames
+end
+
+"""
     _save_loc_per_frame(dir, smld; filename, title) -> bleach_result or nothing
 
 Plot localizations per absolute frame across all datasets, with photobleaching
@@ -342,20 +361,12 @@ function _save_loc_per_frame(
         filename::String = "localizations_per_frame.png",
         title::String = "Localizations per Frame"
     )
-    emitters = smld.emitters
-    isempty(emitters) && return nothing
+    isempty(smld.emitters) && return nothing
 
     n_frames = smld.n_frames
-    n_total = n_frames * smld.n_datasets
-    frame_counts = zeros(Int, n_total)
-    for e in emitters
-        abs_frame = (e.dataset - 1) * n_frames + e.frame
-        if abs_frame >= 1 && abs_frame <= n_total
-            frame_counts[abs_frame] += 1
-        end
-    end
-
-    bleach_result = _estimate_bleaching_rate(frame_counts)
+    frame_counts, frames = _loc_per_frame(smld)
+    n_total = length(frame_counts)
+    bleach_result = _estimate_bleaching_rate(frame_counts, frames)
 
     fig = Figure(size = (900, 400))
     ax = Axis(fig[1, 1], xlabel = "Absolute Frame", ylabel = "Localizations", title = title)
@@ -369,7 +380,7 @@ function _save_loc_per_frame(
 
         k = round(bleach_result.k_bleach, sigdigits = 3)
         tau = round(bleach_result.half_life, digits = 0)
-        a = round(Int, bleach_result.offset)
+        a = round(bleach_result.offset, sigdigits = 3)
         R2 = round(bleach_result.r_squared, digits = 3)
         fit_frames = 1:n_total
         fit_counts = bleach_result.N_0 .* exp.(-bleach_result.k_bleach .* fit_frames) .+ bleach_result.offset

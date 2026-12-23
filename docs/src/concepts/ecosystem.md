@@ -83,6 +83,6 @@ package, when:
   trying several clustering parameters) and don't need it recorded as a pipeline
   step.
 
-Since `using SMLMAnalysis` re-exports the key upstream types and verbs (`cluster`,
-`render`, `run_bagol`, `frameconnect`, the config types, the emitter types), you
-can usually do both styles from the same session without extra imports.
+`using SMLMAnalysis` exports the config types; the upstream verbs and types are reached
+with the package name (`SMLMAnalysis.cluster`, `SMLMAnalysis.render`,
+`SMLMAnalysis.BasicSMLD`), so both styles work from the same session.
