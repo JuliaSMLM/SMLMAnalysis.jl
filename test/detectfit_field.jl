@@ -199,6 +199,7 @@ end
     # (dataset - 1) * n_frames + frame, here with n_frames = 6.
     smld, frames = Logging.with_logger(() -> samples([stack(2), stack(6), stack(6)]), Logging.NullLogger())
     @test smld.n_frames == 6
+    @test smld.metadata["frames_per_dataset"] == [2, 6, 6]
     @test frames == [1, 2, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18]
 end
 
@@ -221,5 +222,10 @@ end
     )
     @test_logs (:warn, r"none are read from DetectFitConfig's path") match_mode = :any analyze(
         [_field_stack(12)], cfg; verbose = Verbosity.SILENT
+    )
+    # With pixel_size the path is used: it builds the camera.
+    from_file = DetectFitConfig(path = "camera.h5", pixel_size = 0.1, boxer = cfg.boxer, fitter = cfg.fitter)
+    @test_logs min_level = Logging.Warn SMLMAnalysis.detectfit(
+        [_field_stack(12)], cfg.camera, from_file; verbose = Verbosity.SILENT
     )
 end

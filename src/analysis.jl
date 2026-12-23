@@ -219,20 +219,13 @@ function analyze(
         roi = nothing,
         kwargs...
     )
-    # A step with no analyze method for its input also lands here (the pipeline loop calls
-    # analyze(state, step) without a camera), most often because it comes before DetectFitConfig.
     if camera === nothing
-        names = join((nameof(typeof(s)) for s in steps), ", ")
-        throw(
-            ArgumentError(
-                "no analyze method takes a $(typeof(data)) with $(isempty(names) ? "no step" : names)." *
-                    (
-                    data isa Union{AbstractArray{<:Real, 3}, Vector{<:AbstractArray{<:Real, 3}}} ?
-                        " Steps other than DetectFitConfig work on localizations (a BasicSMLD), so DetectFitConfig " *
-                        "comes first. To run steps on image stacks as a pipeline, pass camera = ..." : ""
-                )
-            )
-        )
+        length(steps) == 1 || throw(UndefKeywordError(:camera))
+        # One step without a camera is a step with no analyze method for its input; the
+        # pipeline loop also calls analyze(state, step) this way.
+        images = data isa Union{AbstractArray{<:Real, 3}, Vector{<:AbstractArray{<:Real, 3}}}
+        hint = images ? "; it works on localizations, so DetectFitConfig comes first" : ""
+        throw(ArgumentError("no analyze method takes a $(typeof(data)) with $(nameof(typeof(only(steps))))$hint"))
     end
     config = AnalysisConfig(steps...; camera = camera, roi = roi, kwargs...)
     return analyze(data, config)

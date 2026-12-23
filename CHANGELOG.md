@@ -43,6 +43,15 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - `DetectFitConfig` now throws `ArgumentError` when `camera` is given together with
   `pixel_size` or `qe != 1.0`. Those values were ignored before; build the camera with
   `build_camera_from_mic_h5(path; pixel_size, qe)` instead.
+- Requires SMLMFrameConnection 0.3.5 (was 0.3.4) and SMLMDriftCorrection 0.2.10 (was 0.2.9),
+  whose reports the documentation describes. Results change with them:
+  - Frame connection with `calibration` on gives larger uncertainties where the fits'
+    own are too small. The older version left most of that error uncorrected: for simulated
+    localizations scattered 1.3 times wider than their reported uncertainty, plus 5 nm of
+    motion, the mean combined uncertainty goes from 5.1 to 6.5 nm. Uncertainties that were
+    already right stay as they were.
+  - Drift correction aligns registered datasets by a different overlap score, so
+    inter-dataset shifts can differ (see its release notes).
 
 ### Fixed
 
@@ -52,12 +61,11 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - `IntensityFilterConfig` throws `ArgumentError` for an unknown `field_mode` or `p2_method`. Any `field_mode` other than `:uniform` ran the Gaussian field.
 - A composite render called directly, `analyze(smlds, CompositeRenderConfig(colors = ...))`, uses the config's colors when no `colors` keyword is given, or the default palette when neither is set; it threw an `AssertionError`.
 - Filtering an empty set of localizations at `Verbosity.DETAILED` no longer throws. `detailed_stats.md` has a row for the `psf_sigma`, `z` and `sigma_z` criteria, and `stats.md` lists `z` and `sigma_z`.
-- Cross-correlation counts only localizations inside the camera field, in the pairs and in the densities. Drift correction or alignment can move some outside it, where a pair could count 100 times: independent random channels gave g(r) well above 1 at short distances.
+- Cross-correlation with `edge_correction` on (the default) uses only localizations inside the camera field. Drift correction or alignment can move some outside it, where a pair could count 100 times: independent random channels gave g(r) well above 1 at short distances. `n_a` and `n_b` are the localizations used; the log and `stats.md` say how many were left out, and a channel with none to correlate warns.
 - `multi_target_config.toml` parses when the output folder's path holds a quote or a backslash, as every Windows path does.
 - The sample frames of the detection and fit overlays are spread over all datasets when there are more than 12; they came from the first 12. With datasets of unequal length, their frame numbers follow the rule the filter step uses, so boxes match their own fits.
-- DetectFit warns when it is given images and a `path` or `paths`, whose images it does not read, and when its own camera has other pixels than the pipeline's.
+- DetectFit warns when it is given images and a `path` or `paths` that it does not use, and when its own camera has other pixels than the pipeline's.
 - Frame connection reports a compression of 0 in every output when `track_length` drops every track.
-- Requires SMLMFrameConnection 0.3.5 and SMLMDriftCorrection 0.2.10, whose calibration and drift reports the documentation describes.
 - A step placed before `DetectFitConfig` throws an `ArgumentError` that names the step and its input; it reported a missing `camera` keyword, also when the pipeline had a camera.
 - Clustering, spatial statistics, edge classification and BaGoL write `config.toml` and `info.toml` at every verbosity, as the other steps do; below `Verbosity.STANDARD` their settings were not recorded. The filter step writes `info.toml`.
 - Documentation: `HopkinsConfig` uses the cell mask only with `region = :metadata`; a render colors by cluster only with `color_by = :id`; the calibration's `sigma_motion` is `sqrt(A/2)`; cross-alignment `shifts` are subtracted; and other pages that named a wrong default, file, export or error now match the code.

@@ -464,6 +464,8 @@ end
         e
     end
     @test err isa ArgumentError && !occursin("comes first", err.msg)
+    # Steps in order, no camera: the camera is all that is missing.
+    @test_throws UndefKeywordError(:camera) analyze(imgs, DetectFitConfig(), FilterConfig())
 end
 
 @testset "every step records its settings and info below STANDARD verbosity" begin

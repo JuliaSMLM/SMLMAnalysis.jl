@@ -63,13 +63,11 @@ function crosscorr_step(
     smld_a = smlds[ch_a]
     smld_b = smlds[ch_b]
 
-    local r, g, area
-    t = @elapsed begin
-        (r, g, area) = _compute_crosscorr(smld_a, smld_b, cfg)
+    t = @elapsed (r, g, area, n_a, n_b) = _compute_crosscorr(smld_a, smld_b, cfg)
+    left_out = (length(smld_a.emitters) - n_a, length(smld_b.emitters) - n_b)
+    for (label, n) in ((label_a, n_a), (label_b, n_b))
+        n == 0 && @warn "crosscorr: no localizations to correlate in channel $label; g(r) = 1 is a placeholder, not a result"
     end
-
-    n_a = length(smld_a.emitters)
-    n_b = length(smld_b.emitters)
 
     if dir !== nothing
         mkpath(dir)
@@ -81,11 +79,13 @@ function crosscorr_step(
         _write_crosscorr_csv(dir, r, g)
 
         if v >= Verbosity.STANDARD
-            _write_crosscorr_stats(dir, cfg, cc_info)
+            _write_crosscorr_stats(dir, cfg, cc_info, left_out)
             _save_crosscorr_plot(dir, r, g, label_a, label_b)
         end
     end
 
+    v >= Verbosity.PROGRESS && any(>(0), left_out) &&
+        @info "  localizations outside the camera field left out: $(left_out[1]) in $label_a, $(left_out[2]) in $label_b"
     v >= Verbosity.PROGRESS && @info "  -> g(r) computed: $(length(r)) bins, peak=$(round(maximum(g; init = 0.0), digits = 2)) ($(round(t, digits = 2))s)"
 
     info = CrossCorrInfo(r, g, n_a, n_b, area, cfg.r_max, cfg.dr, label_a, label_b, t)
@@ -125,16 +125,15 @@ end
 # ============================================================
 
 """
-    _compute_crosscorr(smld_a, smld_b, cfg) -> (r, g, area)
+    _compute_crosscorr(smld_a, smld_b, cfg) -> (r, g, area, n_a, n_b)
 
 Compute pair cross-correlation g(r) between two SMLDs using KDTree + Ripley's edge correction.
+`n_a` and `n_b` are the localizations used.
 """
 function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSMLD, cfg::CrossCorrConfig)
-    # Only localizations inside their camera's field count, in the pairs and in the densities:
-    # drift correction or alignment can move some outside, where the field's area and the edge
-    # correction do not hold.
-    em_a = _in_field(smld_a)
-    em_b = _in_field(smld_b)
+    # The edge correction holds only inside the camera's field, and drift correction or
+    # alignment can move some localizations outside it.
+    em_a, em_b = cfg.edge_correction ? (_in_field(smld_a), _in_field(smld_b)) : (smld_a.emitters, smld_b.emitters)
     n_a = length(em_a)
     n_b = length(em_b)
 
@@ -157,7 +156,7 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
 
     # Handle empty channels
     if n_a == 0 || n_b == 0
-        return (collect(r_centers), ones(n_bins), area)
+        return (collect(r_centers), ones(n_bins), area, n_a, n_b)
     end
 
     # Channel B density uses channel B's OWN FOV (its camera may differ from A's).
@@ -225,7 +224,7 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
         g[k] = expected > 0 ? counts[k] / expected : 1.0
     end
 
-    return (collect(r_centers), g, area)
+    return (collect(r_centers), g, area, n_a, n_b)
 end
 
 # The localizations inside the camera's field, edges included.
@@ -309,7 +308,7 @@ function _write_crosscorr_csv(dir::String, r::Vector{Float64}, g::Vector{Float64
     end
 end
 
-function _write_crosscorr_stats(dir::String, cfg::CrossCorrConfig, info::CrossCorrInfo)
+function _write_crosscorr_stats(dir::String, cfg::CrossCorrConfig, info::CrossCorrInfo, left_out::NTuple{2, Int})
     filepath = joinpath(dir, "stats.md")
     peak_g = maximum(info.g; init = 0.0)
     peak_r = length(info.g) > 0 ? info.r[argmax(info.g)] : 0.0
@@ -317,8 +316,8 @@ function _write_crosscorr_stats(dir::String, cfg::CrossCorrConfig, info::CrossCo
     return open(filepath, "w") do io
         println(io, "# Cross-Correlation g(r) Statistics\n")
         println(io, "## Summary")
-        println(io, "- **Channel A**: $(info.channel_a) ($(info.n_a) localizations)")
-        println(io, "- **Channel B**: $(info.channel_b) ($(info.n_b) localizations)")
+        println(io, "- **Channel A**: $(info.channel_a) ($(info.n_a) localizations used, $(left_out[1]) outside the camera field left out)")
+        println(io, "- **Channel B**: $(info.channel_b) ($(info.n_b) localizations used, $(left_out[2]) outside the camera field left out)")
         println(io, "- **FOV area**: $(round(info.area, digits = 2)) μm²")
         println(io, "- **r_max**: $(cfg.r_max) μm")
         println(io, "- **dr**: $(cfg.dr) μm")

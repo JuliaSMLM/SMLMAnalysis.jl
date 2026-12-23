@@ -236,7 +236,7 @@ function _save_box_overlay(dir, filename, images, roi_batch, box_colors; kwargs.
 end
 
 """
-    _estimate_bleaching_rate(frame_counts) -> NamedTuple or nothing
+    _estimate_bleaching_rate(frame_counts, frames = eachindex(frame_counts)) -> NamedTuple or nothing
 
 Fit `N(t) = a + b*exp(-k*t)` to a per-frame localization count vector via
 linearized initial guess + Nelder-Mead refinement.
@@ -246,29 +246,14 @@ bleaching only occurs from the On state, so `k_observed = k_bleach * P_on`,
 where `P_on = k_on/(k_on+k_off)` is the duty cycle. To get true k_bleach:
 `k_bleach = k_observed / P_on`.
 
-`frames_per_dataset` says where each dataset starts in `frame_counts` (default: one dataset).
+`frames` are the frames that were recorded; one without a localization is a count of zero.
 
 Returns `(k_bleach, N_0, offset, half_life, r_squared, valid_frames, smoothed)`
 or `nothing` if the fit fails.
 """
-function _estimate_bleaching_rate(frame_counts::Vector{Int}; frames_per_dataset::Int = length(frame_counts))
+function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(frame_counts))
     count(>(0), frame_counts) < 10 && return nothing
-
-    # Frames without a localization are counts of zero and stay in the fit. Leaving them out
-    # keeps only counts of one or more, so sparse data seemed to level off near one
-    # localization per frame, and the fit gave a false offset and a wrong decay rate.
-    # With several datasets, a dataset's frames after its last localization are left out: an
-    # SMLD keeps one frame count for all datasets, so in a shorter one they may never have
-    # been recorded.
-    valid_frames = collect(eachindex(frame_counts))
-    if frames_per_dataset < length(frame_counts)
-        valid_frames = reduce(
-            vcat, map(Iterators.partition(valid_frames, frames_per_dataset)) do block
-                last_seen = findlast(f -> frame_counts[f] > 0, block)
-                last_seen === nothing ? Int[] : collect(block[1:last_seen])
-            end
-        )
-    end
+    valid_frames = collect(frames)
     valid_counts = frame_counts[valid_frames]
 
     window = min(50, length(valid_counts) ÷ 10)
@@ -344,6 +329,25 @@ function _estimate_bleaching_rate(frame_counts::Vector{Int}; frames_per_dataset:
 end
 
 """
+    _loc_per_frame(smld) -> (counts, frames)
+
+Localizations in each absolute frame, `(dataset - 1) * n_frames + frame`, and the absolute
+frames that were recorded: all of them, except past the end of a dataset that DetectFit
+found shorter (`metadata["frames_per_dataset"]`).
+"""
+function _loc_per_frame(smld::BasicSMLD)
+    n = smld.n_frames
+    counts = zeros(Int, n * smld.n_datasets)
+    for e in smld.emitters
+        abs_frame = (e.dataset - 1) * n + e.frame
+        checkbounds(Bool, counts, abs_frame) && (counts[abs_frame] += 1)
+    end
+    lengths = get(smld.metadata, "frames_per_dataset", Int[])
+    frames = [(d - 1) * n + f for d in 1:smld.n_datasets for f in 1:n if d > length(lengths) || f <= lengths[d]]
+    return counts, frames
+end
+
+"""
     _save_loc_per_frame(dir, smld; filename, title) -> bleach_result or nothing
 
 Plot localizations per absolute frame across all datasets, with photobleaching
@@ -357,20 +361,12 @@ function _save_loc_per_frame(
         filename::String = "localizations_per_frame.png",
         title::String = "Localizations per Frame"
     )
-    emitters = smld.emitters
-    isempty(emitters) && return nothing
+    isempty(smld.emitters) && return nothing
 
     n_frames = smld.n_frames
-    n_total = n_frames * smld.n_datasets
-    frame_counts = zeros(Int, n_total)
-    for e in emitters
-        abs_frame = (e.dataset - 1) * n_frames + e.frame
-        if abs_frame >= 1 && abs_frame <= n_total
-            frame_counts[abs_frame] += 1
-        end
-    end
-
-    bleach_result = _estimate_bleaching_rate(frame_counts; frames_per_dataset = n_frames)
+    frame_counts, frames = _loc_per_frame(smld)
+    n_total = length(frame_counts)
+    bleach_result = _estimate_bleaching_rate(frame_counts, frames)
 
     fig = Figure(size = (900, 400))
     ax = Axis(fig[1, 1], xlabel = "Absolute Frame", ylabel = "Localizations", title = title)

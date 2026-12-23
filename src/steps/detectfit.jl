@@ -203,7 +203,8 @@ function detectfit(
     v = verbose
     dir = step_outdir(outdir, step_number, cfg)
 
-    (cfg.path === nothing && cfg.paths === nothing) ||
+    # With pixel_size set, the path is there to build the camera.
+    (cfg.path === nothing && cfg.paths === nothing) || cfg.pixel_size !== nothing ||
         @warn "detectfit: fitting the images passed; none are read from DetectFitConfig's path/paths/dataset_frames"
 
     # Apply dataset selection (Option C: uniform across all source modes)
@@ -389,7 +390,7 @@ function _detectfit_core(
             "$total_out_of_field outside the camera); returning an empty result."
     end
 
-    smld = BasicSMLD(emitters, camera, n_frames_per_dataset, n_datasets_val, Dict{String, Any}())
+    smld = BasicSMLD(emitters, camera, n_frames_per_dataset, n_datasets_val, Dict{String, Any}("frames_per_dataset" => frames_per_dataset))
 
     detect_info = DetectFitInfo(
         boxes_info = all_boxes_info, fit_info = all_fit_info,
@@ -790,16 +791,7 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
     pvalue = [e.pvalue for e in emitters]
 
     # Calculate photobleaching rate from localizations per frame (absolute frames)
-    n_frames = smld.n_frames
-    n_total = n_frames * smld.n_datasets
-    frame_counts = zeros(Int, n_total)
-    for e in emitters
-        abs_frame = (e.dataset - 1) * n_frames + e.frame
-        if abs_frame >= 1 && abs_frame <= n_total
-            frame_counts[abs_frame] += 1
-        end
-    end
-    bleach_result = _estimate_bleaching_rate(frame_counts; frames_per_dataset = n_frames)
+    bleach_result = _estimate_bleaching_rate(_loc_per_frame(smld)...)
 
     filepath = joinpath(dir, "stats.md")
     return open(filepath, "w") do io

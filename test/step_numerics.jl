@@ -201,7 +201,17 @@ end
     # Two datasets, the second recorded for a tenth of the frames, no decay: the frames it
     # never recorded are not zeros.
     flat = vcat([rand(rng, SMLMAnalysis.Poisson(5)) for _ in 1:2200], zeros(Int, 1800))
-    @test SMLMAnalysis._estimate_bleaching_rate(flat; frames_per_dataset = 2000) === nothing
+    located = [
+        SMLMAnalysis.Emitter2DFit{Float64}(
+            1.0, 1.0, 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0; frame = mod1(t, 2000), dataset = cld(t, 2000)
+        ) for t in eachindex(flat) for _ in 1:flat[t]
+    ]
+    two = SMLMAnalysis.BasicSMLD(
+        located, IdealCamera(32, 32, 0.1), 2000, 2, Dict{String, Any}("frames_per_dataset" => [2000, 200])
+    )
+    counted, recorded = SMLMAnalysis._loc_per_frame(two)
+    @test counted == flat && recorded == 1:2200
+    @test SMLMAnalysis._estimate_bleaching_rate(counted, recorded) === nothing
 
     # Below one localization per frame the report keeps its digits; it printed 0.
     emitters = [

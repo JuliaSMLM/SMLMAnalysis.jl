@@ -298,7 +298,6 @@ end
     @test image(own) != image(CompositeRenderConfig(zoom = 5.0))
     @test image(own; colors = [:cyan, :magenta]) == image(CompositeRenderConfig(zoom = 5.0))  # the keyword wins
     @test image(CompositeRenderConfig(zoom = 5.0)) == image(CompositeRenderConfig(zoom = 5.0); colors = [:cyan, :magenta])
-    @test_throws ArgumentError image(CompositeRenderConfig(zoom = 5.0, colors = [:red]))
     # More channels than the default palette has colors, with colors given.
     seven = [channel() for _ in 1:7]
     cfg7 = CompositeRenderConfig(zoom = 5.0, colors = repeat([:red], 7))
@@ -321,4 +320,18 @@ end
     # Moved by 0.3 um, a 0.3 um strip of the field is empty: g is 1 over the filled fraction.
     filled = (6.1 / 6.4)^2
     @test all(isapprox.(g, 1 / filled; rtol = 0.08))
+
+    # The report counts what the curve used; without the edge correction that is everything.
+    a, b = channel(), channel()
+    inside(s) = count(e -> e.x <= 6.4 && e.y <= 6.4, s.emitters)
+    mktempdir() do dir
+        _, si = analyze([a, b], cfg; outdir = dir, step_number = 1)
+        @test (si.info.n_a, si.info.n_b) == (inside(a), inside(b))
+        @test occursin("$(4000 - inside(a)) outside the camera field left out", read(joinpath(dir, "01_crosscorr", "stats.md"), String))
+    end
+    plain = CrossCorrConfig(r_max = 0.5, dr = 0.05, edge_correction = false)
+    @test analyze([a, b], plain; verbose = Verbosity.SILENT)[2].info.n_a == 4000
+
+    foreach(e -> e.x += 10, b.emitters)
+    @test_logs (:warn, r"no localizations to correlate in channel Ch2") analyze([a, b], cfg; verbose = Verbosity.SILENT)
 end

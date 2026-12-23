@@ -334,8 +334,8 @@ Info from pair cross-correlation g(r) step.
 # Fields
 - `r::Vector{Float64}`: Bin centers (μm)
 - `g::Vector{Float64}`: g(r) values
-- `n_a::Int`: Emitter count in channel A
-- `n_b::Int`: Emitter count in channel B
+- `n_a::Int`: Localizations used from channel A (with `edge_correction`, those inside the camera field)
+- `n_b::Int`: Localizations used from channel B
 - `area::Float64`: FOV area (μm²)
 - `r_max::Float64`: Maximum correlation distance (μm)
 - `dr::Float64`: Bin width (μm)
