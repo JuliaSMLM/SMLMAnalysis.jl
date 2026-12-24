@@ -64,7 +64,8 @@ pay only for the criteria you set.
   one width; out-of-band widths flag defocus or blends. Pass an explicit
   `(min, max)` in microns, `:auto` to bound the population **mode ± 10 %**
   (computed per axis for anisotropic `σx`/`σy` models), or `:single` to drop the fits
-  that hold two molecules (see [Two molecules fitted as one](@ref)).
+  that hold two molecules (see [Two molecules fitted as one](@ref)). One number is the width of a
+  single molecule, for the same rule.
 - `z`, `sigma_z` — axial position and axial precision (microns) for 3D fits;
   the axial analogs of `photons`-window and `precision`. The `z` window is
   handy to drop localizations railed to the z-grid edge.
@@ -76,7 +77,7 @@ criteria still apply, and diagnostics omit the p-value panel and overlay label.
 ## Configuration
 
 All fields are `(min, max)` tuples (microns where a length), `nothing` to
-disable; `psf_sigma` also accepts the symbols `:auto` and `:single`.
+disable; `psf_sigma` also accepts the symbols `:auto` and `:single`, or one width.
 
 | field | typical | meaning |
 |---|---|---|
@@ -143,43 +144,55 @@ reports, and ``s`` the spread of the widths beyond their errors. The error of a 
 its square, so the factor turns the reported error into the one a molecule of the usual width would
 have. Without it, a wide spot would excuse itself by its own large error.
 
-``\sigma_0`` and ``s`` are measured on each dataset, since the focus can differ between datasets, on
-fits whose width is known to 10 %. They are taken evenly over the image and, where there are enough,
-with no other fit within 8 widths. The width of false fits, such as those on the edge of the illuminated
-area, is not taken for the usual one: when a clearly narrower group of fits exists, that group is
-measured. ``s`` is at least 2 % of ``\sigma_0``, which keeps molecules up to about 200 nm out of
-focus. `stats.md` lists the values.
+``\sigma_0`` is the most common width among the fits whose width is known to 10 % and lies within 1.5
+times the `psf_sigma` that detection was set to (`BoxerConfig`). It is measured on each dataset, since
+the focus can differ. The range leaves out bright single pixels and most fits on the edge of the
+illuminated area. ``s`` is measured on the narrow side of ``\sigma_0`` and is at least 2 % of it, which keeps
+molecules up to about 200 nm out of focus. `stats.md` lists both.
 
 ```julia
 (smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf), psf_sigma = :single))
+
+# with the width of a single molecule given, in microns
+(smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf), psf_sigma = 0.13))
 ```
 
-In simulated movies with 1,000 photons per molecule on average and a background of 10 photons per pixel, it
-removes about three quarters of the fused fits and at most 1.4 % of the others, at 0.03 to 1 active
-molecule per µm² per frame. A cut at `pvalue = (1e-3, 1.0)` removes about as many or more, but takes
-5 % of the good fits at 0.1 molecules per µm² per frame and 17 % at 0.3, because light from a neighbor
-at the edge of the box lowers the p-value of a good fit. It also removes bright single molecules
-whenever the real PSF is not the model's.
+A given width is used as it is. It is needed for localizations that do not carry the detection setting,
+such as those from a file of an earlier version; `:single` then stops with an error that says so.
 
-It also removes most of the wide spots that are fitted along a visible edge of the illuminated area.
+**What it does.** In simulated movies with 1,000 photons per molecule on average and a background of 10
+photons per pixel, it removes about three quarters of the fused fits and at most 1.1 % of the others, at
+0.03 to 0.3 active molecules per µm² per frame. At 1 molecule it removes about 60 %. A cut at
+`pvalue = (1e-3, 1.0)` removes about as many or more, but takes 5 % of the good fits at 0.1 molecules per
+µm² per frame and 17 % at 0.3, because light from a neighbor at the edge of the box lowers the p-value of
+a good fit. It also removes bright single molecules whenever the real PSF is not the model's.
 
-Its limits:
+**What it misses.** Two molecules closer than about 150 nm at 1,000 photons look like one. A wide PSF or
+a high background hides more pairs: with a PSF of 1.7 pixels and a background of 25 to 80 photons per pixel
+it removes 44 to 68 % of the fused fits when all molecules have 1,000 photons and 22 to 48 % when their
+brightness varies, with at most 0.4 % of the good fits. Above 1 bright molecule per µm² per frame, neighbors
+change nearly every width, and it removes about half.
 
-- **Wide PSF, high background.** With a PSF width of 1.7 pixels and 80 background photons per pixel it
-  finds 39 to 55 % of the fused fits when all molecules have 1,000 photons, and about 25 % when their
-  brightness varies. With 25 background photons it finds 62 to 65 % and 38 to 49 %. At most 0.4 % of the
-  good fits are lost there.
-- **Dim molecules.** At 200 photons the width error is above a tenth of the width and its scatter is
-  skewed: 2 to 4 % of the good fits are lost over a background of 10 photons per pixel, 5 to 11 % over 50.
-  Remove such fits with `photons` or `precision` instead.
-- **Pairs closer than about 1.2 widths** (150 nm) at 1,000 photons look like one molecule.
-- **Molecules spread over more than about ±200 nm in depth.** Those far out of focus are wider and are
-  removed with the pairs: 4 to 6 % of the good fits over ±300 nm, 7 to 25 % over ±400 nm, and more when
-  all molecules are bright.
-- **More than about 2 bright molecules per µm² per frame.** Neighbors change nearly every width, and
-  the filter removes fewer fused fits.
-- **Fits without a free width**: a fixed-width model, astigmatic 3D fits, and any output of frame
-  connection. The filter then warns and keeps every fit, so filter before connecting.
+**What it costs.** Of molecules with only 200 photons it takes 2 to 7 % of the good fits, because the scatter
+of a width with a large error is skewed to wide spots; over a background of 50 photons per pixel no such fit
+has a precise width, and the usual one is not found. Remove dim fits with `photons` or `precision` instead.
+When molecules lie at different depths it takes those far out of focus, whose spots really are wider: up to
+3 % of the good fits over ±200 nm, 8 to 14 % over ±300 nm, and about a quarter over ±400 nm, a third when
+all are bright.
+
+**Warnings.** The filter warns when
+
+- the width of a single molecule was not found in a dataset: fewer than 20 fits have a precise width in the
+  range, or the most common one lies at its end. Either `BoxerConfig(psf_sigma)` is wrong, or most fits are not
+  single molecules in focus. Every fit of that dataset is kept;
+- it drops more than a quarter of a dataset. The movie is then very crowded or shows a bright edge, or the
+  width is wrong. The message gives the width that was used. Look at `fit_quality.png` before going on.
+
+Two kinds of molecule with different widths are not told apart: the more common one sets the width, and the
+wider one is dropped if it is the rarer.
+
+It needs a model with a free width, such as `GaussianXYNBS`, and it belongs before frame connection, which
+does not keep the widths. Otherwise it warns and keeps every fit.
 
 ## Notes & caveats
 

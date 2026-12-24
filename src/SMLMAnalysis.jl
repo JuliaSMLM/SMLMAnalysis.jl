@@ -88,7 +88,7 @@ using CairoMakie: CairoMakie, Axis, Colorbar, DataAspect, Figure, GridLayout, La
     Point2d, Point2f, axislegend, band!, barplot!, heatmap!, hidedecorations!, hidespines!,
     hideydecorations!, hist!, hlines!, lines!, poly!, save, scatter!, text, text!, vlines!,
     vspan!, xlims!, ylims!
-using NearestNeighbors: NearestNeighbors, KDTree, inrange, inrangecount
+using NearestNeighbors: NearestNeighbors, KDTree, inrange
 using Optim: Optim, NelderMead, optimize
 using Distributions: Poisson, ccdf, Gamma, pdf
 
@@ -186,7 +186,7 @@ function analyze end
 include("steps/common.jl")  # Shared helpers for steps (step_outdir is an
 # extension hook, not exported — see workflows/extending.md)
 
-include("steps/fused_fits.jl")  # the width rule, used by detectfit and filter
+include("steps/width_rule.jl")  # used by detectfit and filter
 include("steps/detectfit.jl")
 export DetectFitConfig
 

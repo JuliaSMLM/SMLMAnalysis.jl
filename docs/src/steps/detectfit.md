@@ -118,7 +118,7 @@ stepinfo(info, :detectfit).info    # the DetectFitInfo
 | `n_nonfinite` | fits removed because a fitted value was NaN or Inf |
 | `n_out_of_field` | fits removed because x or y lies outside the camera |
 | `n_datasets`, `n_frames_per_dataset` | dataset/frame structure of the result |
-| `fused_fits` | how crowded the movie is, and how many fits hold two molecules (below) |
+| `width_stats` | the usual width, how many fits are wider, and how crowded the movie is (below) |
 
 The step returns `n_fits - n_nonfinite - n_out_of_field` localizations.
 
@@ -131,29 +131,28 @@ edge or a camera whose pixel edges do not match the images. When cleanup removes
 every fit the step warns with both counts. The overlay figure should show boxes
 centered on real spots, not noise.
 
-### Crowding and fused fits
+### Width and crowding
 
 Two molecules that emit in the same frame less than about three PSF widths apart are often fitted
-as one. `stats.md` ends with what the fits say about it, also in `DetectFitInfo.fused_fits`. It
+as one. `stats.md` ends with what the fits say about it, also in `DetectFitInfo.width_stats`. It
 needs a model with a free width, such as `GaussianXYNBS`.
 
 | line | field | meaning |
 |---|---|---|
-| Usual width of a single molecule | `usual_width`, `narrowest_width`, `widest_width`, `width_spread` | measured on the fits of each dataset, in microns; [the filter guide](filter.md) says how |
+| Usual width of a single molecule | `usual_width`, `set_width` | measured on each dataset, in microns, near the `psf_sigma` that detection was set to; [the filter guide](filter.md) says how |
 | Fits wider than a single molecule | `wide` | the share that `FilterConfig(psf_sigma = :single)` removes |
-| Active molecules per µm² per frame | `density`, `local_density`, `counted` | over the image, and around the average molecule. Only the share `counted` of the fits is used: those with the width of one molecule, measured to within 20 % |
-| Expected share of fits holding two or more molecules | `expected_fused` | from how often other molecules are seen, in any frame, within 3.6 widths of each molecule |
+| Active molecules per µm² per frame | `density` | in the first, middle and last tenth of the frames, over the whole image. Counts the fits with the width of one molecule, measured to within 20 % |
 | p-value below 0.001 among isolated fits of usual width | `isolated_low_pvalue`, `n_isolated` | about 0.1 % for single molecules that the PSF model and the camera calibration describe |
 
-**Expected share.** In simulated movies with a PSF width of 1.3 pixels it is right within a factor of
-1.7, for molecules spread evenly and in clusters, up to 1 active molecule per µm² per frame. Above
-that, more and more molecules are fused or missed, so the density and the share are lower bounds. With
-a width of 1.7 pixels the share is up to 2 times too high.
+**How crowded is too crowded.** In simulated movies with a PSF width of 0.13 µm and molecules spread
+evenly, 1 % of the fits hold two or more molecules at 0.03 active molecules per µm² per frame, 3 to 4 % at
+0.1, 10 % at 0.3 and 30 % at 1. The report counts fits, so it is low when molecules are fused or too dim
+to be measured: it gives about 0.15 at 0.3 and 0.4 at 1 when their brightness varies. In clusters the
+density is higher than over the image. A movie that starts dense has most of its fused fits at the start.
 
-**Edge of the illuminated area.** A visible edge is fitted as a row of wide spots in every frame. The
-filter removes them, and they do not count as molecules. Some fits on the edge do have the width of a
-molecule. They recur at the same places in every frame and raise the expected share, so look at
-`detection_overlay.png` when a sparse movie is called crowded.
+**Edge of the illuminated area.** A visible edge is fitted as a row of wide spots in every frame. They count
+in the share of wide fits, and hardly in the density. When few molecules are left, such as at the end of a
+movie that bleaches, they can shift the usual width.
 
 **p-value.** When more than 2 % of the isolated fits of usual width have a p-value below 0.001, the
 report says that a p-value filter would remove single molecules too. Neighbors too dim to be detected
@@ -161,14 +160,8 @@ do this in crowded movies, and so does an uneven background. The other causes ar
 not a Gaussian, which shows first in the brightest molecules, a wrong gain or offset, and motion
 during a frame.
 
-**Warnings.** The step warns when
-
-- the usual width differs from `BoxerConfig(psf_sigma)` by more than 1.5 times. Either the setting is
-  wrong, or most fits are not molecules. The lines on crowding are then left out;
-- more than 4 % of the fits are expected to be fused (about 0.1 evenly spread active molecules per µm²
-  per frame for a PSF width of 0.13 µm). BaGoL then reports many of them as extra molecules;
-- more than 10 % are (about 0.3 molecules). Counts in clusters are then low: of the molecules on at the
-  same time in a cluster at most one is counted, whatever the filter.
+**Warning.** When the usual width is not found, the report says why, most often because
+`BoxerConfig(psf_sigma)` is not the width of the spots.
 
 ## Notes & caveats
 
