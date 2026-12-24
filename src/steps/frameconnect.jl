@@ -152,6 +152,7 @@ function _write_frameconnect_stats(dir, cfg, n_before, n_after, n_filtered, t, k
             if cal.n_tracks_filtered > 0
                 println(io, "- **Tracks filtered (chi2)**: $(cal.n_tracks_filtered)")
             end
+            isempty(cal.warning) || println(io, "- **Warning**: $(cal.warning)")
         elseif cal !== nothing && !cal.calibration_applied
             println(io, "")
             println(io, "## Uncertainty Calibration")

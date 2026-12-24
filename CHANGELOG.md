@@ -23,6 +23,13 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   end of the movie, and whether a p-value filter would remove single molecules. The localizations do
   not change; their metadata gains `"detection_psf_sigma"`.
 
+- DetectFit warns when a camera's counts are given with a camera that takes them for photons: an `IdealCamera`, or an `SCMOSCamera` without its
+  offset and gain. It recognizes counts by their type, unsigned integers, and by their source, a MIC or SMART file. It also warns when images are less
+  noisy than the camera model allows. Such runs gave photon numbers wrong by the camera's gain without a sign of it. Counts converted to
+  `Float32` are recognized only by their noise, and only over a low background.
+- The messages for a TIFF opened with TiffImages say how to get its counts, both for its gray pixels
+  and for the fractions from 0 to 1 they turn into.
+
 ### Changed
 
 - Requires GaussMLE 0.5 (was 0.4). Every fit runs until it has converged, where 0.4 took 20 steps and stopped short for some,
@@ -34,6 +41,11 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   analysis with a `BaGoLConfig` step now stops there with an error. The number of molecules is closer to the truth when each blinks
   many times: of 96 simulated molecules with about 100 blinks each it finds 95, where 0.4 found 99 to 105. A run takes longer,
   26 s where 0.4 took 10 s on a small simulated movie, most of it for the posterior image, which `posterior_pixel_size = 0.0` turns off.
+- `IntensityFilterConfig`: `p2_estimate` is `nothing` unless the model behind it describes the photon counts and
+  there are at least 5000 localizations of molecules that do not differ too much in brightness. The model takes the counts of single molecules for a Gamma distribution; for
+  blinking molecules, which do not follow one, the estimate was near zero whatever the true share of doubles. The new field `p2_misfit`
+  of the step's info says how well the model fits. The filter warns when the share it finds exceeds `1 - rate_percentile`, since
+  most doubles then pass. Which localizations are kept has not changed.
 - `FilterConfig` throws `ArgumentError` at once for a `psf_sigma` symbol it does not know; the
   error came when the filter ran.
 
@@ -91,6 +103,14 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Fixed
 
+- The README, the tutorial and the data-loading example use an `SCMOSCamera` for the counts of a camera; they used an
+  `IdealCamera`, which takes them for photons. They show how to load a TIFF.
+- The drift report no longer gives the residual correlation, nor the figure its bars. It sees only a trend linear in
+  frame number, which every fit removes, so it could prefer a wrong correction.
+- The frame connection report prints the calibration's warning whenever there is one; it did so only when the
+  calibration was skipped.
+- The intensity filter's page no longer calls its estimate of the share of doubles unbiased, nor says to drop the
+  filter when it is near zero. It gives the shares of doubles and of single molecules that the filter removes.
 - The photobleaching fit in the DetectFit `stats.md` and on the localizations-per-frame plots counts frames without a localization as zero, and its offset and amplitude are reported to three digits, not whole numbers. It left them out, so sparse data seemed to level off near one localization per frame: the fit gave a false offset, and a decay rate that was too high.
 - Drift correction reports the acquisition's own dataset count when `chunk_frames` or `n_chunks` splits a `:continuous` dataset; `stats.md` and the step summary counted each chunk as a dataset. Reports and plots say "chunk" for `chunk_frames` as they did for `n_chunks`.
 - Drift correction warns when `chunk_frames` or `n_chunks` is set with `dataset_mode = :registered` (the default), where they have no effect.

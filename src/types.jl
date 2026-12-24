@@ -317,10 +317,13 @@ Info from intensity-based multi-emitter rejection step.
 - `field_params::Union{NamedTuple, Nothing}`: Gaussian field params `(A, x0, y0, w, bg)` or nothing
 - `field_fit_r2::Float64`: R² of field fit (0.0 for uniform)
 - `elapsed_s::Float64`: Elapsed time (s)
-- `p2_estimate::Union{Float64, Nothing}`: Estimated double-emitter fraction
+- `p2_estimate::Union{Float64, Nothing}`: Estimated double-emitter fraction; `nothing` when the
+  photon counts do not support one (see `p2_method` of `IntensityFilterConfig`)
 - `p2_tail_threshold::Float64`: Normalized threshold used for p₂ estimation
 - `p2_tail_obs::Union{Float64, Nothing}`: Observed tail mass fraction above threshold
 - `p2_tail_f2::Union{Float64, Nothing}`: Double-distribution tail mass fraction above threshold
+- `p2_misfit::Union{Float64, Nothing}`: Misfit (χ² per degree of freedom) of the model behind the
+  `:mixture` estimate, about 1 when it describes the counts; `nothing` when it was not fitted
 """
 struct IntensityFilterInfo <: SMLMCore.AbstractSMLMInfo
     n_before::Int
@@ -334,6 +337,7 @@ struct IntensityFilterInfo <: SMLMCore.AbstractSMLMInfo
     p2_tail_threshold::Float64
     p2_tail_obs::Union{Float64, Nothing}
     p2_tail_f2::Union{Float64, Nothing}
+    p2_misfit::Union{Float64, Nothing}
 end
 
 """

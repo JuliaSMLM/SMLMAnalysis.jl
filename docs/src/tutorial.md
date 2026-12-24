@@ -29,6 +29,26 @@ image_stacks = [gen_images(sim_info.smld_model, SMLMAnalysis.MicroscopePSFs.Gaus
 
 Image generation uses `gen_images` from SMLMSim with a Gaussian PSF model, one call per dataset. See `examples/generate_data.jl` for the full setup.
 
+### With your own movie
+
+These simulated images hold photons, so an `IdealCamera` describes them. The images a camera writes hold counts, and need an `SCMOSCamera` with that camera's values, from its data sheet or a calibration:
+
+```julia
+# read noise in electrons, offset in counts, gain in electrons per count, quantum efficiency
+camera = SCMOSCamera(256, 128, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
+```
+
+With an `IdealCamera` such counts give photon numbers wrong by the gain (2.2 times too high for these values) and a background that holds the camera's offset; the detection step warns about images of unsigned integers and about camera files, but it cannot recognize every set of counts converted to `Float32`. With an `SCMOSCamera`, the `photons` and `bg` of a localization are detected photoelectrons, while the detection threshold `min_photons` is in photons.
+
+A 16-bit TIFF opened with [TiffImages.jl](https://github.com/tlnagy/TiffImages.jl) holds gray values from 0 to 1. `reinterpret` gives the counts back:
+
+```julia
+using TiffImages                      # Pkg.add("TiffImages")
+stack = Array(reinterpret(UInt16, TiffImages.load("movie.tif")))   # counts, (height, width, frames)
+```
+
+[Data Model](@ref "Data Model & Provenance") has more on cameras, and the README on other file types.
+
 ## AnalysisConfig Approach
 
 The primary interface uses `AnalysisConfig` to define a complete pipeline:
