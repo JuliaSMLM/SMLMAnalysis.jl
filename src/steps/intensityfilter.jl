@@ -27,6 +27,9 @@ const _SPARSE_DENSITY = 0.05
 # molecules lay above 5.
 const _MIN_P2_COUNT = 5000
 const _MAX_P2_MISFIT = 1.5
+# The least shape of the fitted Gamma distribution: single molecules that differ in brightness by up to
+# 1 / sqrt(5) = 45 %. Where they differ more, a bright one looks like two, and shares of 10 to 22 % came out where there were none.
+const _MIN_P2_SHAPE = 5.0
 
 """
     IntensityFilterConfig <: AbstractSMLMConfig
@@ -72,7 +75,8 @@ could be that of single molecules, so an estimate is as good as its model of a s
     - `:mixture` — two-component mixture fit of the field-normalized photon distribution:
       `h(x) = (1-p)·f_single(x) + p·f_double(x)` with `f_double = f_single ⊛ f_single`.
       `f_single` is a Gamma distribution, fitted together with `p`. There is an estimate only
-      when that model describes the counts and there are at least 5000 of them; otherwise
+      when that model describes the counts, molecules differ in brightness by less than about 45 %, and
+      there are at least 5000 counts; otherwise
       `p2_estimate` is `nothing`. The counts of molecules that switch on and off within a frame do
       not follow a Gamma distribution.
     - `:tail` — legacy tail-ratio estimate `Σh(>τ) / Σf_double(>τ)` at `p2_tail_threshold`.
@@ -287,6 +291,7 @@ end
 # Why there is no estimate of the fraction of doubles.
 _no_p2_text(info::IntensityFilterInfo) = info.p2_misfit === nothing ?
     "not estimated: that takes at least $_MIN_P2_COUNT localizations" :
+    info.p2_misfit <= _MAX_P2_MISFIT ? "not estimated: the localizations differ so much in brightness that a bright molecule looks like two" :
     "not estimated: the photon counts do not follow the model of a single molecule that it needs (misfit $(round(info.p2_misfit, sigdigits = 3)), at most $_MAX_P2_MISFIT)"
 
 """
@@ -629,8 +634,8 @@ returns ≈0 when there are no doubles.
 All of this holds only for counts that follow the model. Molecules that switch on and off have a
 shoulder of partly lit frames below the counts of fully lit ones; a Gamma then takes in the shoulder
 with a long tail that also takes in the doubles, and `p` comes out near 0 at any true fraction. So
-the misfit is measured, and `p2` is `nothing` above `_MAX_P2_MISFIT` or with fewer than
-`_MIN_P2_COUNT` localizations; `misfit` is `nothing` when no fit was made.
+the misfit is measured, and `p2` is `nothing` above `_MAX_P2_MISFIT`, below a Gamma shape of
+`_MIN_P2_SHAPE`, or with fewer than `_MIN_P2_COUNT` localizations; `misfit` is `nothing` when no fit was made.
 
 Note: identifiability requires a peaked single-emitter distribution (mode away from 0). For
 a near-exponential single (Gamma shape ≈ 1) a small double fraction is partly absorbable by
@@ -669,7 +674,9 @@ function _estimate_p2_mixture(normalized, cfg::IntensityFilterConfig)
         s = sum(fs)
         (s <= 0 || !isfinite(s)) && return nothing
         fs ./= s
+        # Two bin centers add up to the edge between two bins, so each term belongs half to either.
         fd = _convolve_1d(fs)[1:n_bins]
+        fd = [(fd[i] + (i > 1 ? fd[i - 1] : 0.0)) / 2 for i in 1:n_bins]
         return (1 - p) .* fs .+ p .* fd
     end
 
@@ -701,7 +708,7 @@ function _estimate_p2_mixture(normalized, cfg::IntensityFilterConfig)
     m = model(exp(best[1]), exp(best[2]), p)
     (m === nothing || !isfinite(p)) && return (nothing, nothing)
     misfit = _histogram_misfit(counts, n_in_range .* m, 3)
-    return (misfit <= _MAX_P2_MISFIT ? clamp(p, 0.0, 1.0) : nothing, misfit)
+    return (misfit <= _MAX_P2_MISFIT && exp(best[1]) >= _MIN_P2_SHAPE ? clamp(p, 0.0, 1.0) : nothing, misfit)
 end
 
 # Chi-squared per degree of freedom of a histogram against its expected counts, after a fit of

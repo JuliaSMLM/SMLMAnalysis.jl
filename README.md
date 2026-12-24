@@ -96,7 +96,7 @@ photon numbers and p-values.
 |---|---|
 | raw counts of an sCMOS camera | `SCMOSCamera(nx, ny, pixel_size, readnoise; offset, gain, qe)`. The `photons` of a localization are then detected photoelectrons |
 | photons: simulated, or already converted | `IdealCamera(nx, ny, pixel_size)`. On raw counts it gives photon numbers that are wrong by the gain, and a background that holds the offset |
-| raw counts of an EMCCD | `IdealCamera` on `(counts .- offset) .* electrons_per_count ./ em_gain`. The gain register doubles the variance, so real errors are about 1.4 times the reported ones |
+| raw counts of an EMCCD | `IdealCamera` on `(counts .- offset) .* electrons_per_count ./ em_gain ./ 2`. The gain register doubles the variance; with the values halved, noise and mean agree again, so errors and p-values are right, while `photons` and `bg` are half the detected ones |
 
 `nx` is the image's width and `ny` its height. There are three ways to get the images.
 

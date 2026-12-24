@@ -21,14 +21,14 @@ end
     # (b) return ≈0 when there are NO doubles — NOT the ~(1 - rate_percentile)
     # ≈ 5% floor that the legacy tail-ratio estimate is pinned at.
     rng = MersenneTwister(20260717)
-    # Peaked, identifiable single-emitter model: Gamma(k=3, θ=1) drawn as the sum
-    # of three exponentials. Field-normalized by the single-emitter p95 (→ ~1),
+    # Peaked, identifiable single-emitter model: Gamma(k=8, θ=1) drawn as the sum
+    # of eight exponentials. Field-normalized by the single-emitter p95 (→ ~1),
     # mirroring the pipeline's photons/λ(x,y).
-    gamma3(r) = -log(rand(r)) - log(rand(r)) - log(rand(r))
-    function make_normalized(p_true, N, r)
+    gamma(r, k = 8) = -sum(log(rand(r)) for _ in 1:k)
+    function make_normalized(p_true, N, r; k = 8)
         n_dbl = round(Int, N * p_true)
         n_sgl = N - n_dbl
-        raw = [gamma3(r) for _ in 1:(n_sgl + 2 * n_dbl)]
+        raw = [gamma(r, k) for _ in 1:(n_sgl + 2 * n_dbl)]
         scale = quantile(raw, 0.95)
         scale <= 0 && (scale = 1.0)
         singles = raw[1:n_sgl] ./ scale
@@ -49,6 +49,11 @@ end
     p_hat0, _ = SMLMAnalysis._estimate_p2_mixture(make_normalized(0.0, 60_000, rng), cfg)
     @test p_hat0 !== nothing
     @test p_hat0 < 0.02
+
+    # (c) Molecules that differ more in brightness: a bright one looks like two, so no estimate,
+    # though the model describes the counts.
+    p_wide, misfit = SMLMAnalysis._estimate_p2_mixture(make_normalized(0.0, 60_000, rng; k = 3), cfg)
+    @test p_wide === nothing && misfit < 1.5
 end
 
 @testset "intensity-filter spatial binning matches the reference scan" begin

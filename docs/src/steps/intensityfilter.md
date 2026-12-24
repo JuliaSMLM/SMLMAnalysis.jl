@@ -54,22 +54,23 @@ molecule. The filter needs the mean, and takes it from the data:
 ### What it removes
 
 Shares of the doubles removed, and of the single molecules lost, in simulated photon counts with
-1,800 photons per molecule and frame. "Blinking" molecules are on for 2.5 frames on average, so
+1,800 photons per molecule and frame (mean of six runs of 20,000 localizations). "Blinking" molecules are on for 2.5 frames on average, so
 many frames are lit only in part. "Unequal" molecules differ in brightness by 30 % (standard deviation).
 
 | true share of doubles | 1 % | 3 % | 10 % | 20 % | singles lost with no doubles |
 |---|---|---|---|---|---|
 | always lit, equal | 100 % | 100 % | 1 % | 0 % | 0 % |
-| blinking, equal | 91 % | 88 % | 44 % | 2 % | 0 % |
-| always lit, unequal | 89 % | 82 % | 40 % | 19 % | 3 % |
-| blinking, unequal | 55 % | 52 % | 37 % | 20 % | 3 % |
-| blinking, equal, `rate_percentile = 0.85` | 91 % | 89 % | 89 % | 69 % | 0 % |
-| blinking, unequal, `rate_percentile = 0.85` | 70 % | 68 % | 64 % | 53 % | 11 % |
+| blinking, equal | 89 % | 89 % | 45 % | 2 % | 0 % |
+| always lit, unequal | 82 % | 77 % | 42 % | 19 % | 3 % |
+| blinking, unequal | 55 % | 53 % | 38 % | 21 % | 3 % |
+| blinking, equal, `rate_percentile = 0.85` | 89 % | 90 % | 89 % | 70 % | 0 % |
+| blinking, unequal, `rate_percentile = 0.85` | 71 % | 70 % | 65 % | 55 % | 11 % |
 
 So the filter works while fewer than `1 - rate_percentile` of the localizations are doubles; above, the
 percentile lies among the doubles, and most pass. Where more are expected, choose a lower
-`rate_percentile`, or give the brightness of one molecule (next section). For molecules spread at random, about ``0.2\rho`` of the fits have a second molecule within
-0.25 µm, with ``\rho`` the active molecules per µm² per frame that the detection report gives; in clusters it is more.
+`rate_percentile`, or give the brightness of one molecule (next section). The detection report gives the density of active molecules. For molecules spread at random, blinking and of 1,800 photons, about 3 % of
+the fits have a second molecule within 0.25 µm where the report says 0.1 per µm² per frame, 9 % where it says 0.25, and 29 % where it says 0.55 (the report is low in
+crowded movies, since a fused fit counts as none); in clusters it is more. See "How crowded is too crowded" in [Detection & Fitting](@ref "Detection & Fitting").
 
 ### The brightness of one molecule, given
 
@@ -88,7 +89,8 @@ power, focus and camera settings, and molecules in the same part of the beam; be
 the crowded movie, when most molecules have bleached, can serve.
 
 The table is from simulated movies of blinking molecules with 1,800 photons per frame, detected and fitted. It gives the share of the fits of two or more
-molecules that is removed at 0.3 and at 1 active molecules per µm² per frame, where 17 % and 46 % of the fits are such, and in
+molecules that is removed at 0.3 and at 1 active molecules per µm² per frame, where 17 % and 46 % of the fits are such (more than within 0.25 µm, since a fit
+between two molecules farther apart counts too), and in
 brackets the share of isolated single molecules lost at 0.3. "Width" is `FilterConfig(psf_sigma = :single)`, see
 [Two molecules fitted as one](@ref).
 
@@ -129,7 +131,7 @@ Photon counts alone do not determine ``p``: any distribution of counts could be 
 molecules. The estimate is therefore as good as the Gamma model. Blinking molecules do not follow
 it, and the fit then gives a share near zero whatever the true one is. So the filter measures how well the
 model describes the counts (`p2_misfit`, about 1 when it does) and gives **no estimate** when that is above 1.5,
-or with fewer than 5000 localizations. Expect none for most movies. A missing estimate says nothing about
+when molecules differ in brightness by more than about 45 %, since a bright one then looks like two, or with fewer than 5000 localizations. Expect none for most movies. A missing estimate says nothing about
 how many doubles there are, and is no reason to leave the filter out.
 
 The legacy `:tail` method takes the ratio of bright-tail mass above

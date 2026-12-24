@@ -38,7 +38,7 @@ These simulated images hold photons, so an `IdealCamera` describes them. The ima
 camera = SCMOSCamera(256, 128, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
 ```
 
-With an `IdealCamera` such counts give photon numbers wrong by the gain (2.2 times too high for these values) and a background that holds the camera's offset; the detection step then warns that the images are less noisy than photon counts. With an `SCMOSCamera`, the `photons` and `bg` of a localization are detected photoelectrons, while the detection threshold `min_photons` is in photons.
+With an `IdealCamera` such counts give photon numbers wrong by the gain (2.2 times too high for these values) and a background that holds the camera's offset; the detection step warns about images of unsigned integers and about camera files, but it cannot recognize every set of counts converted to `Float32`. With an `SCMOSCamera`, the `photons` and `bg` of a localization are detected photoelectrons, while the detection threshold `min_photons` is in photons.
 
 A 16-bit TIFF opened with [TiffImages.jl](https://github.com/tlnagy/TiffImages.jl) holds gray values from 0 to 1. `reinterpret` gives the counts back:
 

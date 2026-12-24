@@ -256,7 +256,7 @@ function _write_drift_stats(
         if drift_info !== nothing
             entropy = hasproperty(drift_info, :entropy) ? drift_info.entropy : nothing
             if entropy !== nothing
-                println(io, "- **Final entropy**: $(round(entropy, sigdigits = 6)) (lower is better between settings on the same data)")
+                println(io, "- **Final entropy**: $(round(entropy, sigdigits = 6))")
             end
             backend = hasproperty(drift_info, :backend) ? drift_info.backend : nothing
             if backend !== nothing
@@ -408,8 +408,7 @@ function _save_drift_residual_variance(dir, corrected_smld, v::Int)
         println(io, "frame and, for several datasets, dataset index: drift_residual_variance.png.")
         println(io, "A mean that leaves zero, or a variance that grows, is drift that is left. It is")
         println(io, "larger than the figure shows, since the neighbours drifted too, and a flat figure")
-        println(io, "does not show that the correction is right. To choose between settings, compare")
-        println(io, "the final entropy in stats.md on the same data (lower is better).\n")
+        println(io, "does not show that the correction is right.\n")
         println(
             io, "- **Localizations used**: $(length(smld_diag.emitters))",
             n > RESIDUAL_MAX_LOCS ? " (subsampled from $n)" : ""
