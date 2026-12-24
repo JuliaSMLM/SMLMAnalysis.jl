@@ -131,7 +131,7 @@ verbosity) shows which single criterion is responsible for most of the loss.
 Two molecules that emit in the same frame less than about three PSF widths apart are often
 fitted as one spot between them. The fit is bright and reports a small uncertainty, so neither
 `photons` nor `precision` removes it, and later steps take it for a molecule of its own. The
-detection report states how many to expect (see [Detection and fitting](detectfit.md)).
+detection report states how crowded a movie is (see [Detection and fitting](detectfit.md)).
 
 The fitted width shows them. `psf_sigma = :single` keeps a fit when
 
