@@ -88,7 +88,7 @@ using CairoMakie: CairoMakie, Axis, Colorbar, DataAspect, Figure, GridLayout, La
     Point2d, Point2f, axislegend, band!, barplot!, heatmap!, hidedecorations!, hidespines!,
     hideydecorations!, hist!, hlines!, lines!, poly!, save, scatter!, text, text!, vlines!,
     vspan!, xlims!, ylims!
-using NearestNeighbors: NearestNeighbors, KDTree, inrange
+using NearestNeighbors: NearestNeighbors, KDTree, inrange, inrangecount
 using Optim: Optim, NelderMead, optimize
 using Distributions: Poisson, ccdf, Gamma, pdf
 

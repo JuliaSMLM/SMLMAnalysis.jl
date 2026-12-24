@@ -214,26 +214,36 @@ end
 What the fits of a movie say about crowding, for the detection report. Shares are between 0 and
 1; a value that cannot be measured is NaN.
 
-- `density`: active molecules per square micron per frame, over the whole image and all frames.
-  Counts the fits that have the width of a single molecule, measured to within 20 %.
-- `local_density`: the same around the average molecule. In a movie whose molecules lie on part of
-  the image, or in clusters, it is higher, and it is the one that decides how many are fused.
-- `counted`: share of the fits that the densities count.
-- `expected_fused`: share of fits expected to hold two or more molecules, from `local_density`.
-- `usual_width`, `width_spread`: the width rule measured on the fits, microns (the mean of the
-  two axes for a model with two widths).
+- `usual_width`, `width_spread`: the width of single molecules and its spread, as the filter
+  `FilterConfig(psf_sigma = :single)` measures them, microns. The median over the datasets, and
+  the mean of the two axes for a model with two widths. NaN, like all the others, for fits
+  without a free width.
+- `narrowest_width`, `widest_width`: the range of `usual_width` over the datasets.
+- `set_width`: the `psf_sigma` that detection used. When it differs from `usual_width` by more than
+  1.5 times, the densities, the expected share and the p-values are not measured.
 - `wide`: share of fits that `FilterConfig(psf_sigma = :single)` would remove.
-- `n_isolated`: fits with no other fit within 8 widths in their frame.
-- `isolated_low_pvalue`: share of the isolated fits of usual width with a p-value below 0.001.
+- `density`: active molecules per square micron per frame, over the whole image and all frames.
+  Counts the fits that have the width of a single molecule, measured to within 20 %. Above about
+  0.3, more and more molecules are fused or missed and the true density is higher.
+- `local_density`: the same around the average molecule, within 3.6 widths, from the molecules seen
+  there in all frames. Higher when the molecules lie on part of the image or in clusters.
+- `counted`: share of the fits that the densities count.
+- `expected_fused`: share of fits expected to hold two or more molecules, from the local density of
+  each molecule.
+- `n_isolated`: fits of usual width with no other fit within 8 widths in their frame.
+- `isolated_low_pvalue`: share of them with a p-value below 0.001.
 """
 @kwdef struct FusedFitStats
+    usual_width::Float64 = NaN
+    narrowest_width::Float64 = NaN
+    widest_width::Float64 = NaN
+    width_spread::Float64 = NaN
+    set_width::Float64 = NaN
+    wide::Float64 = NaN
     density::Float64 = NaN
     local_density::Float64 = NaN
     counted::Float64 = NaN
     expected_fused::Float64 = NaN
-    usual_width::Float64 = NaN
-    width_spread::Float64 = NaN
-    wide::Float64 = NaN
     n_isolated::Int = 0
     isolated_low_pvalue::Float64 = NaN
 end

@@ -134,29 +134,41 @@ centered on real spots, not noise.
 ### Crowding and fused fits
 
 Two molecules that emit in the same frame less than about three PSF widths apart are often fitted
-as one. `stats.md` ends with what the fits say about it, also in `DetectFitInfo.fused_fits`:
+as one. `stats.md` ends with what the fits say about it, also in `DetectFitInfo.fused_fits`. It
+needs a model with a free width, such as `GaussianXYNBS`.
 
 | line | field | meaning |
 |---|---|---|
-| Active molecules per µm² per frame | `density`, `local_density`, `counted` | over the image, and around the average molecule. The second is higher when molecules lie on part of the image or in clusters, and decides how many fits are fused. Only the share `counted` of the fits is used: those with the width of one molecule, measured to within 20 % |
-| Expected share of fits holding two or more molecules | `expected_fused` | from the local density and the PSF width. Right within a factor of 1.5 in simulated movies with a PSF width of 0.9 to 1.3 pixels, two to three times too high at 1.7 pixels in a 9-pixel box. 2D fits only |
-| Usual width of a single molecule | `usual_width`, `width_spread` | measured on isolated fits, in microns |
+| Usual width of a single molecule | `usual_width`, `narrowest_width`, `widest_width`, `width_spread` | measured on the fits of each dataset, in microns; [the filter guide](filter.md) says how |
 | Fits wider than a single molecule | `wide` | the share that `FilterConfig(psf_sigma = :single)` removes |
-| p-value below 0.001 among isolated fits of usual width | `isolated_low_pvalue`, `n_isolated` | about 0.1 % when the PSF model and the camera calibration describe the data |
+| Active molecules per µm² per frame | `density`, `local_density`, `counted` | over the image, and around the average molecule. Only the share `counted` of the fits is used: those with the width of one molecule, measured to within 20 % |
+| Expected share of fits holding two or more molecules | `expected_fused` | from how often other molecules are seen, in any frame, within 3.6 widths of each molecule |
+| p-value below 0.001 among isolated fits of usual width | `isolated_low_pvalue`, `n_isolated` | about 0.1 % for single molecules that the PSF model and the camera calibration describe |
 
-When the last share is more than 2 % above the expected share of fused fits, the report says not to
-filter on the p-value: single molecules fail it too. The usual cause is a real PSF that is not a
-Gaussian, which shows first in the brightest molecules; a wrong gain or offset, and molecules that
-move during a frame, do the same.
+**Expected share.** In simulated movies with a PSF width of 1.3 pixels it is right within a factor of
+1.6, for molecules spread evenly and in clusters, up to 1 active molecule per µm² per frame. Above
+that, more and more molecules are fused or missed, so the density and the share are lower bounds. With
+a width of 1.7 pixels the share is up to 2 times too high.
 
-A visible edge of the illuminated area is fitted as a row of wide spots in every frame. Most of them
-fail the width rule, so a large share of wide fits in a sparse movie means such an edge; those that
-pass raise the density and the expected share.
+**Edge of the illuminated area.** A visible edge is fitted as a row of wide spots in every frame. The
+filter removes them, and they do not count as molecules. Some fits on the edge do have the width of a
+molecule. They recur at the same places in every frame and raise the expected share, so look at
+`detection_overlay.png` when a sparse movie is called crowded.
 
-The step warns when more than 6 % of the fits are expected to be fused (about 0.1 molecules per µm² per
-frame for a PSF width of 0.13 µm): BaGoL then reports many of them as extra molecules unless they are
-removed with [`psf_sigma = :single`](filter.md). Above 12.5 % (about 0.25 molecules) it also warns that counts in clusters are
-low: of two molecules on at the same time in a cluster at most one is counted, whatever the filter.
+**p-value.** When more than 2 % of the isolated fits of usual width have a p-value below 0.001, the
+report says that a p-value filter would remove single molecules too. Neighbors too dim to be detected
+do this in crowded movies, and so does an uneven background. The other causes are a real PSF that is
+not a Gaussian, which shows first in the brightest molecules, a wrong gain or offset, and motion
+during a frame.
+
+**Warnings.** The step warns when
+
+- the usual width differs from `BoxerConfig(psf_sigma)` by more than 1.5 times. Either the setting is
+  wrong, or most fits are not molecules. The lines on crowding are then left out;
+- more than 4 % of the fits are expected to be fused (about 0.1 evenly spread active molecules per µm²
+  per frame for a PSF width of 0.13 µm). BaGoL then reports many of them as extra molecules;
+- more than 10 % are (about 0.3 molecules). Counts in clusters are then low: of the molecules on at the
+  same time in a cluster at most one is counted, whatever the filter.
 
 ## Notes & caveats
 

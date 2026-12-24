@@ -11,14 +11,15 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 - `FilterConfig(psf_sigma = :single)` drops fits that hold two molecules: those wider than a
   single molecule by more than three uncertainties. The usual width and its spread are measured
-  on the data. In simulated movies it removes about three quarters of such fits and at most about
-  1 % of the others, where a cut on the p-value takes up to 17 % of the good fits at 0.3 molecules
-  per µm² per frame. Off by default; the filter guide says where it cannot help.
+  on each dataset. In simulated movies it removes about three quarters of such fits and at most
+  1.4 % of the others, where a cut on the p-value takes 17 % of the good fits at 0.3 molecules
+  per µm² per frame. Off by default; the filter guide gives its limits.
 - The detection report (`stats.md`, `DetectFitInfo.fused_fits`) says how crowded the movie is: the
-  density of active molecules, the share of fits expected to hold two molecules, the usual width, the share
-  `psf_sigma = :single` would remove, and whether the p-value of single molecules can be used as a
-  filter. The step warns when more than 6 % of the fits are expected to hold two molecules, and
-  again above 12.5 %. The localizations do not change.
+  usual width, the share of fits `psf_sigma = :single` would remove, the density of active molecules,
+  the share of fits expected to hold two molecules, and whether a p-value filter would remove single
+  molecules. The step warns when more than 4 % of the fits are expected to hold two molecules, again
+  above 10 %, and when the fitted widths are far from `BoxerConfig(psf_sigma)`. The localizations do
+  not change.
 
 ### Changed
 

@@ -392,7 +392,7 @@ function _detectfit_core(
 
     smld = BasicSMLD(emitters, camera, n_frames_per_dataset, n_datasets_val, Dict{String, Any}("frames_per_dataset" => frames_per_dataset))
 
-    fused_fits = _fused_fit_stats(smld, sum(frames_per_dataset; init = 0), cfg.boxer.psf_sigma)
+    fused_fits = _fused_fit_stats(smld, frames_per_dataset, cfg.boxer.psf_sigma)
     foreach(w -> @warn("detectfit: $w"), _crowding_warnings(fused_fits))
 
     detect_info = DetectFitInfo(

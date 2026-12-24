@@ -135,34 +135,49 @@ detection report states how many to expect (see [Detection and fitting](detectfi
 The fitted width shows them. `psf_sigma = :single` keeps a fit when
 
 ```math
-\sigma \le \sigma_0 + 3 \sqrt{\epsilon^2 + s^2}
+\sigma \le \sigma_0 + 3 \sqrt{\left(\epsilon \, \frac{\sigma_0^2}{\sigma^2}\right)^2 + s^2}
 ```
 
-where ``\epsilon`` is the width error the fit reports, ``\sigma_0`` the usual width and ``s`` the
-spread of the widths beyond their errors. Both are measured on the data, on the fits with no other
-fit within 8 widths in their frame and a width error of at most 10 % of the width. ``s`` is at least 2 % of ``\sigma_0``, which keeps molecules up
-to about 200 nm out of focus. `stats.md` lists the values.
+where ``\sigma_0`` is the usual width of a single molecule, ``\epsilon`` the width error the fit
+reports, and ``s`` the spread of the widths beyond their errors. The error of a width grows about as
+its square, so the factor turns the reported error into the one a molecule of the usual width would
+have. Without it, a wide spot would excuse itself by its own large error.
+
+``\sigma_0`` and ``s`` are measured on each dataset, since the focus can differ between datasets, on
+fits whose width is known to 10 %. They are taken evenly over the image and, where there are enough,
+with no other fit within 8 widths. The width of false fits, such as those on the edge of the illuminated
+area, is not taken for the usual one: when a clearly narrower group of fits exists, that group is
+measured. ``s`` is at least 2 % of ``\sigma_0``, which keeps molecules up to about 200 nm out of
+focus. `stats.md` lists the values.
 
 ```julia
 (smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf), psf_sigma = :single))
 ```
 
 In simulated movies with 1,000 photons per molecule on average and a background of 10 photons per pixel, it
-removes about three quarters of the fused fits and at most about 1 % of the others, at 0.03 to 1
+removes about three quarters of the fused fits and at most 1.4 % of the others, at 0.03 to 1 active
 molecule per µm² per frame. A cut at `pvalue = (1e-3, 1.0)` removes about as many or more, but takes
 5 % of the good fits at 0.1 molecules per µm² per frame and 17 % at 0.3, because light from a neighbor
 at the edge of the box lowers the p-value of a good fit. It also removes bright single molecules
 whenever the real PSF is not the model's.
 
-It cannot help in these cases:
+It also removes most of the wide spots that are fitted along a visible edge of the illuminated area.
 
-- **Dim molecules.** At about 200 photons the width is too uncertain to show a pair, unless the
-  background is very low. A wide PSF over a high background does the same to brighter ones: with a
-  PSF width of 1.7 pixels and 25 to 80 background photons per pixel, about 20 % of the fused fits
-  are found at 1,000 to 1,500 photons. No good fits are lost there.
+Its limits:
+
+- **Wide PSF, high background.** With a PSF width of 1.7 pixels and 80 background photons per pixel it
+  finds 39 to 55 % of the fused fits when all molecules have 1,000 photons, and about 25 % when their
+  brightness varies. With 25 background photons it finds 62 to 65 % and 38 to 49 %. At most 0.4 % of the
+  good fits are lost there.
+- **Dim molecules.** At 200 photons the width error is above a tenth of the width and its scatter is
+  skewed: 2 to 4 % of the good fits are lost over a background of 10 photons per pixel, 5 to 11 % over 50.
+  Remove such fits with `photons` or `precision` instead.
 - **Pairs closer than about 1.2 widths** (150 nm) at 1,000 photons look like one molecule.
-- **Molecules spread over more than about ±200 nm in depth.** Those far out of focus are wider, and
-  are removed with the pairs.
+- **Molecules spread over more than about ±200 nm in depth.** Those far out of focus are wider and are
+  removed with the pairs: 4 to 6 % of the good fits over ±300 nm, 7 to 25 % over ±400 nm, and more when
+  all molecules are bright.
+- **More than about 2 bright molecules per µm² per frame.** Neighbors change nearly every width, and
+  the filter removes fewer fused fits.
 - **Fits without a free width**: a fixed-width model, astigmatic 3D fits, and any output of frame
   connection. The filter then warns and keeps every fit, so filter before connecting.
 

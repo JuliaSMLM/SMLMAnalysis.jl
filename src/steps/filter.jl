@@ -14,7 +14,7 @@ Quality-based filtering of localizations. All criteria use `(min, max)` tuples.
   effect on emitters without p-values (frame-connected, BaGoL, or other output).
 - `psf_sigma`: PSF width filter. `:single` drops fits wider than a single molecule, which are
   mostly two molecules fitted as one: it keeps widths up to the usual width plus three
-  uncertainties, both measured on the data. `:auto` uses mode ± 10%, or explicit `(min, max)`
+  uncertainties, both measured on each dataset. `:auto` uses mode ± 10%, or explicit `(min, max)`
   in microns. Warns and has no effect on emitters without a fitted width (a fixed-width PSF
   model, frame-connected or BaGoL output).
 - `z`: Axial position range in microns (3D fits only), e.g. `(-0.4, 0.4)`. Useful to
@@ -377,7 +377,7 @@ function _quality_panels(emitters, cfg::FilterConfig)
     if psf !== nothing && psf.kind === :single
         # The rule's limit differs from fit to fit in microns, so the panel shows what the rule
         # tests: how far each width lies above the usual one, in uncertainties.
-        excess = [Float64[_width_excess(r.rule, getproperty(e, r.width), getproperty(e, r.error)) for e in emitters] for r in psf.rules]
+        excess = [Float64[_width_excess(e, r) for e in emitters] for r in psf.rules]
         pooled = reduce(vcat, excess)
         panels[:psf] = _histogram_panel(
             (_window_quantile(pooled, 0.02, -3.0), _window_quantile(pooled, 0.98, 6.0)),
@@ -819,7 +819,7 @@ function _filter_quality_figure(emitters, cfg::FilterConfig)
         if single
             d = length(p.series) == 2 ? draw!(ax5, p, [:blue, :red], 0.5) : draw!(ax5, p, [:steelblue], 0.8)
             length(p.series) == 2 && d.plotted && axislegend(ax5, position = :rt, framevisible = false, labelsize = 9)
-            txt = join(["usual $(r.width): $(round(1000 * r.rule.usual, digits = 1)) nm" for r in psf.rules], "\n")
+            txt = join(["usual $(r.width): $(_usual_width_text(r))" for r in psf.rules], "\n")
             text!(ax5, 0.97, 0.7, text = txt, align = (:right, :top), space = :relative, fontsize = 10)
         elseif length(p.series) == 2
             d = draw!(ax5, p, [:blue, :red], 0.5)
@@ -1028,11 +1028,14 @@ end
 
 # "σ: usual 129.7 nm, spread 2.6 nm" for each measured rule, joined by "; ".
 _width_rule_text(rules) = join(
-    [
-        "$(r.width): usual $(round(1000 * r.rule.usual, digits = 1)) nm, spread $(round(1000 * r.rule.spread, digits = 1)) nm" *
-            (r.rule.n_isolated > 0 ? " (from $(r.rule.n_isolated) isolated fits)" : " (from all fits)") for r in rules
-    ], "; "
+    ["$(r.width): usual $(_usual_width_text(r)), spread $(round(1000 * median(x.spread for x in values(r.rules)), digits = 1)) nm" for r in rules], "; "
 )
+
+# "129.7 nm", or the range when the datasets differ: "129.4 to 154.1 nm by dataset".
+function _usual_width_text(r)
+    lo, hi = extrema(x.usual for x in values(r.rules)) .* 1000
+    return hi > 1.02 * lo ? "$(round(lo, digits = 1)) to $(round(hi, digits = 1)) nm by dataset" : "$(round((lo + hi) / 2, digits = 1)) nm"
+end
 
 """Determine box color based on FilterConfig thresholds. All-nothing filters = all green."""
 function _fit_box_color(e, cfg::FilterConfig, psf_bounds)
