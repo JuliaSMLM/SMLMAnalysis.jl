@@ -107,7 +107,7 @@ The step's `StepInfo.summary` reports the headline numbers:
 | `max_intershift_nm` | largest shift between datasets, or between chunks when a dataset is split (nm) |
 | `dataset_mode`, `quality` | the mode/quality actually used |
 | `converged`, `iterations` | for `:iterative` quality |
-| `entropy`, `backend` | final entropy and compute backend |
+| `entropy`, `backend` | final entropy, and compute backend. The entropy compares runs on the same data only where `degree`, the chunks and `maxn` are the same, such as two `quality` settings: a higher degree lowers it nearly always, also when it follows noise and the correction gets worse |
 
 `max_drift_nm` is measured from a reference frame that depends on `dataset_mode`.
 In `:continuous` it is the acquisition's first frame, so the shifts between chunks

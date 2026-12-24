@@ -289,12 +289,6 @@ function _write_drift_stats(
             end
         end
 
-        # Residual correlation diagnostics
-        if drift_info !== nothing && hasproperty(drift_info, :residual_correlation) &&
-                drift_info.residual_correlation !== nothing
-            _write_residual_correlation!(io, drift_info.residual_correlation, n_datasets)
-        end
-
         # Entropy history (iterative quality)
         if drift_info !== nothing && hasproperty(drift_info, :history) && drift_info.history !== nothing && !isempty(drift_info.history)
             h = drift_info.history
@@ -317,64 +311,25 @@ function _write_drift_stats(
     end
 end
 
-"""Format a possibly-nothing numeric value for stats output."""
-_fmt_corr(v) = v === nothing ? "N/A" : "$(round(v, sigdigits = 3))"
-
-"""Write residual correlation section to stats.md."""
-function _write_residual_correlation!(io::IO, rc, n_datasets::Int)
-    println(io, "")
-    println(io, "## Residual Correlation")
-
-    if hasproperty(rc, :intra_summary) && rc.intra_summary !== nothing
-        s = rc.intra_summary
-        println(io, "")
-        println(io, "### Intra-Dataset (mean |correlation|)")
-        println(io, "- x: $(_fmt_corr(s.mean_abs_corr_x))")
-        println(io, "- y: $(_fmt_corr(s.mean_abs_corr_y))")
-        if s.mean_abs_corr_z !== nothing && s.mean_abs_corr_z != 0
-            println(io, "- z: $(_fmt_corr(s.mean_abs_corr_z))")
-        end
-    end
-
-    if hasproperty(rc, :intra_per_dataset) && rc.intra_per_dataset !== nothing && length(rc.intra_per_dataset) > 1
-        println(io, "")
-        println(io, "### Per-Dataset Residual Correlation")
-        println(io, "| Dataset | n_locs | corr_x | corr_y |")
-        println(io, "|---------|--------|--------|--------|")
-        for entry in rc.intra_per_dataset
-            println(io, "| $(entry.dataset) | $(entry.n_locs) | $(_fmt_corr(entry.corr_x)) | $(_fmt_corr(entry.corr_y)) |")
-        end
-    end
-
-    return if hasproperty(rc, :inter) && rc.inter !== nothing && n_datasets > 1
-        inter_rc = rc.inter
-        println(io, "")
-        println(io, "### Inter-Dataset")
-        println(io, "- corr_x: $(_fmt_corr(inter_rc.corr_x))")
-        println(io, "- corr_y: $(_fmt_corr(inter_rc.corr_y))")
-        if inter_rc.corr_z !== nothing && inter_rc.corr_z != 0
-            println(io, "- corr_z: $(_fmt_corr(inter_rc.corr_z))")
-        end
-    end
-end
-
 const RESIDUAL_MAX_LOCS = 150_000
 
 """
     _save_drift_residual_variance(dir, corrected_smld, v)
 
-Residual-drift variance analysis -> `drift_residual_variance.png` (+ the numbers in
-`residual_variance.md`).
+Residuals of the corrected positions against frame -> `drift_residual_variance.png` (+ how to
+read it in `residual_variance.md`).
 
 The trajectory plot shows the drift the model REMOVED; this shows what is LEFT. Via
 `SMLMDriftCorrection.position_frame_correlation`, each localization gets a residual against the
-mean of its K nearest spatial neighbours. If correction worked those residuals are uncorrelated
-with frame number, so the binned mean sits on zero and the binned variance is flat. A sloping
-mean, or a variance that grows with frame, is uncorrected drift.
+mean of its K nearest spatial neighbours. A binned mean that leaves zero, or a variance that grows
+with frame, is uncorrected drift. A flat figure does not show that the correction is right. The
+correlation of the residuals with frame number is not reported: it sees only a trend linear in
+frame number, which every fit removes, and was lower for some wrong corrections of simulated data
+than for the right one.
 
 Panels: (1) binned residual variance vs frame -- flat = good; (2) binned residual MEAN vs frame
--- the systematic part, should sit on zero; (3) per-dataset |correlation| of residual with frame;
-(4) inter-dataset residuals (multi-dataset only), i.e. leftover registration error.
+-- the systematic part, should sit on zero; (3) inter-dataset residuals (multi-dataset only),
+i.e. leftover registration error.
 
 Subsampled to RESIDUAL_MAX_LOCS because the diagnostic is a K-nearest-neighbour search and these
 cells reach 1.3M localizations. Sampling is deterministic (fixed stride, not RNG) so re-running
@@ -408,15 +363,11 @@ function _save_drift_residual_variance(dir, corrected_smld, v::Int)
     fig = Figure(size = (1500, 400))
     ax1 = Axis(
         fig[1, 1]; xlabel = "Frame", ylabel = "residual variance (nm²)",
-        title = "Residual variance vs frame (flat = corrected)"
+        title = "Residual variance vs frame"
     )
     ax2 = Axis(
         fig[1, 2]; xlabel = "Frame", ylabel = "mean residual (nm)",
         title = "Systematic residual (should be 0)"
-    )
-    ax3 = Axis(
-        fig[1, 3]; xlabel = "Dataset", ylabel = "|corr(residual, frame)|",
-        title = "Per-dataset residual–frame correlation"
     )
 
     for pd in intra.per_dataset
@@ -431,17 +382,6 @@ function _save_drift_residual_variance(dir, corrected_smld, v::Int)
     end
     hlines!(ax2, [0.0]; color = (:black, 0.6), linestyle = :dash)
 
-    dsx = [pd.dataset for pd in intra.per_dataset]
-    barplot!(
-        ax3, dsx .- 0.2, [abs(pd.corr_x) for pd in intra.per_dataset];
-        width = 0.4, color = (:steelblue, 0.8), label = "x"
-    )
-    barplot!(
-        ax3, dsx .+ 0.2, [abs(pd.corr_y) for pd in intra.per_dataset];
-        width = 0.4, color = (:crimson, 0.8), label = "y"
-    )
-    axislegend(ax3; position = :lt, framevisible = false)
-
     if inter !== nothing && inter.residuals_x !== nothing
         ctrx, _, mmx = _bin_residuals(Float64.(inter.dataset_indices), inter.residuals_x .* 1000)
         ctry, _, mmy = _bin_residuals(Float64.(inter.dataset_indices), inter.residuals_y .* 1000)
@@ -449,14 +389,14 @@ function _save_drift_residual_variance(dir, corrected_smld, v::Int)
         # n_datasets > 1 but every localization sits in one dataset): an axis with no
         # labelled plots makes axislegend throw and would take the whole step down.
         if !isempty(ctrx) || !isempty(ctry)
-            ax4 = Axis(
-                fig[1, 4]; xlabel = "Dataset index", ylabel = "residual (nm)",
+            ax3 = Axis(
+                fig[1, 3]; xlabel = "Dataset index", ylabel = "residual (nm)",
                 title = "Inter-dataset residual (registration)"
             )
-            isempty(ctrx) || lines!(ax4, ctrx, mmx; color = :steelblue, label = "x")
-            isempty(ctry) || lines!(ax4, ctry, mmy; color = :crimson, label = "y")
-            hlines!(ax4, [0.0]; color = (:black, 0.6), linestyle = :dash)
-            axislegend(ax4; position = :lt, framevisible = false)
+            isempty(ctrx) || lines!(ax3, ctrx, mmx; color = :steelblue, label = "x")
+            isempty(ctry) || lines!(ax3, ctry, mmy; color = :crimson, label = "y")
+            hlines!(ax3, [0.0]; color = (:black, 0.6), linestyle = :dash)
+            axislegend(ax3; position = :lt, framevisible = false)
         end
     end
 
@@ -464,24 +404,15 @@ function _save_drift_residual_variance(dir, corrected_smld, v::Int)
 
     open(joinpath(dir, "residual_variance.md"), "w") do io
         println(io, "# Residual Drift Variance\n")
-        println(io, "Residual of each localization vs the mean of its K=20 nearest neighbours,")
-        println(io, "correlated with frame (intra) / dataset index (inter). Near-zero correlation")
-        println(io, "means the drift model removed the systematic motion.\n")
+        println(io, "Residual of each localization vs the mean of its K=20 nearest neighbours, against")
+        println(io, "frame and, for several datasets, dataset index: drift_residual_variance.png.")
+        println(io, "A mean that leaves zero, or a variance that grows, is drift that is left. It is")
+        println(io, "larger than the figure shows, since the neighbours drifted too, and a flat figure")
+        println(io, "does not show that the correction is right.\n")
         println(
             io, "- **Localizations used**: $(length(smld_diag.emitters))",
             n > RESIDUAL_MAX_LOCS ? " (subsampled from $n)" : ""
         )
-        println(io, "- **mean |corr| x**: $(round(intra.summary.mean_abs_corr_x, digits = 4))")
-        println(io, "- **mean |corr| y**: $(round(intra.summary.mean_abs_corr_y, digits = 4))")
-        if inter !== nothing
-            println(io, "- **inter-dataset corr x**: $(round(inter.corr_x, digits = 4))")
-            println(io, "- **inter-dataset corr y**: $(round(inter.corr_y, digits = 4))")
-        end
-        println(io, "\n| Dataset | n_locs | corr_x | corr_y |")
-        println(io, "|---------|--------|--------|--------|")
-        for pd in intra.per_dataset
-            println(io, "| $(pd.dataset) | $(pd.n_locs) | $(round(pd.corr_x, digits = 4)) | $(round(pd.corr_y, digits = 4)) |")
-        end
     end
     return nothing
 end

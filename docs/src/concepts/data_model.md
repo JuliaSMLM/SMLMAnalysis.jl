@@ -88,11 +88,14 @@ Two camera types are re-exported from SMLMCore:
 
 - **`IdealCamera(nx, ny, pixel_size)`** — a uniform pixel grid with Poisson-only
   noise. `pixel_size` is in microns: `IdealCamera(256, 128, 0.1)` is a 256×128
-  sensor with 100 nm pixels. The right choice for EMCCD-like data and simulations.
+  sensor with 100 nm pixels. It takes the images as photons, so it fits simulated images
+  and counts already converted to photons, not the raw counts of a camera.
 - **`SCMOSCamera(nx, ny, pixel_size, readnoise; offset, gain, qe)`** — adds the
   per-pixel sCMOS noise model (read noise, offset, gain, quantum efficiency), each
-  a scalar or a full per-pixel map. The MLE fitter uses these to weight each pixel
-  correctly. [`build_camera_from_mic_h5`](@ref) constructs one straight from a MIC
+  a scalar or a full per-pixel map: read noise in electrons, offset in counts, gain in electrons
+  per count. The right choice for the counts an sCMOS camera writes. The MLE fitter uses these to
+  weight each pixel correctly. The `photons` and `bg` of a localization are then detected
+  photoelectrons, `qe` times the photons that reached the pixel. [`build_camera_from_mic_h5`](@ref) constructs one straight from a MIC
   calibration file.
 
 Pixel size is the master scale: it fixes how pixel coordinates map to microns, and

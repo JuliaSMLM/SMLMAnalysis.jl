@@ -4,7 +4,7 @@
 How to get your raw camera data into `image_stacks` — the argument the Quick Start
 and every other example passes to `analyze()`.
 
-`image_stacks` is **raw camera data**: pixel intensities (ADU), *not* localizations.
+`image_stacks` is **raw camera data**: the counts the camera wrote, *not* localizations.
 It is one or more 3D arrays of shape `(height, width, frames)`. Each 3D array is one
 *dataset* (a continuous acquisition):
 
@@ -28,9 +28,11 @@ using SMLMAnalysis
 using SMLMSim
 import MicroscopePSFs
 
-# A camera for the file-based examples. For real data, match your detector's pixel
-# count and physical pixel size (microns). MIC files can build this for you (below).
-cam = IdealCamera(256, 256, 0.1)   # 256x256, 100 nm pixels
+# A camera for the file-based examples: pixel counts, pixel size (microns) and the camera's
+# own read noise (electrons), offset (counts), gain (electrons per count) and quantum
+# efficiency. MIC files can build this for you (below). IdealCamera is for images that hold
+# photons, such as the simulated ones in section 3.
+cam = SCMOSCamera(256, 256, 0.1, 1.6; offset = 100.0, gain = 0.46, qe = 0.72)
 
 # ============================================================================
 # 1. Stream from files — no in-memory array (recommended for large acquisitions)
@@ -102,8 +104,10 @@ end
 # ============================================================================
 # 3. Any 3D array — here, simulated data (runs out of the box)
 # ============================================================================
-# `analyze()` accepts any Array{<:Real,3} of (height, width, frames). That includes a
-# TIFF stack read with TiffImages.jl, or — as here — frames synthesized by SMLMSim.
+# `analyze()` accepts any Array{<:Real,3} of (height, width, frames), here frames made by
+# SMLMSim. A 16-bit TIFF opens with TiffImages.jl as gray values from 0 to 1; this gives the
+# counts back:
+#   stack = Array(reinterpret(UInt16, TiffImages.load("movie.tif")))
 # This section actually runs so you can see the shape of `image_stacks` and confirm
 # the end-to-end call.
 

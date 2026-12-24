@@ -122,10 +122,16 @@ function _normalize_data(data)
         ArgumentError(
             "analyze(data, config::AnalysisConfig): data must be a Vector{<:AbstractArray{<:Real,3}} " *
                 "or an AbstractArray{<:Real,3} (or `nothing` for a file-based DetectFitConfig pipeline); " *
-                "got $(typeof(data))"
+                "got $(typeof(data))$(_pixel_type_hint(data))"
         )
     )
 end
+
+# Images whose pixels are not numbers, such as the gray values TiffImages returns.
+_pixel_type_hint(data) = ""
+_pixel_type_hint(data::Vector{<:AbstractArray{<:Any, 3}}) = isempty(data) ? "" : _pixel_type_hint(first(data))
+_pixel_type_hint(data::AbstractArray{T, 3}) where {T} = T <: Real ? "" :
+    "; its pixels are not numbers. For a TIFF opened with TiffImages, $(_tiff_counts(sizeof(T))) gives the counts"
 
 """Apply ROI cropping to data."""
 function _apply_roi(data::Vector{<:AbstractArray{<:Real, 3}}, roi)
@@ -224,7 +230,7 @@ function analyze(
         # One step without a camera is a step with no analyze method for its input; the
         # pipeline loop also calls analyze(state, step) this way.
         images = data isa Union{AbstractArray{<:Real, 3}, Vector{<:AbstractArray{<:Real, 3}}}
-        hint = images ? "; it works on localizations, so DetectFitConfig comes first" : ""
+        hint = images ? "; it works on localizations, so DetectFitConfig comes first" : _pixel_type_hint(data)
         throw(ArgumentError("no analyze method takes a $(typeof(data)) with $(nameof(typeof(only(steps))))$hint"))
     end
     config = AnalysisConfig(steps...; camera = camera, roi = roi, kwargs...)
