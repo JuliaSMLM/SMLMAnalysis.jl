@@ -282,3 +282,25 @@ end
         smld, DriftConfig(degree = 1, n_chunks = 4); verbose = Verbosity.SILENT
     )
 end
+
+@testset "frame connection reports the calibration's warning" begin
+    # A calibration can be applied and still warn (molecules that seem to move); the report gave the
+    # text only when the calibration was skipped.
+    CalibrationResult = SMLMAnalysis.SMLMFrameConnection.CalibrationResult
+    result(applied, warning) = CalibrationResult(
+        map(fieldnames(CalibrationResult), fieldtypes(CalibrationResult)) do name, type
+            name === :warning ? warning : name === :calibration_applied ? applied : type <: Number ? type(3) : type()
+        end...
+    )
+    function report(cal)
+        return mktempdir() do dir
+            SMLMAnalysis._write_frameconnect_stats(dir, FrameConnectConfig(), 100, 60, 0, 0.1, nothing, cal)
+            read(joinpath(dir, "stats.md"), String)
+        end
+    end
+    moving = "the molecules seem to move"
+    @test occursin("- **k (CRLB scale)**: 3.0", report(result(true, moving)))
+    @test occursin("- **Warning**: $moving", report(result(true, moving)))
+    @test !occursin("Warning", report(result(true, "")))
+    @test occursin("- **Status**: skipped ($moving)", report(result(false, moving)))
+end
