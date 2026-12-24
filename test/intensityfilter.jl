@@ -99,3 +99,68 @@ end
     @test mean(at85[double]) > 0.8
     @test mean(at85[.!double]) < 0.01
 end
+
+@testset "a given brightness keeps finding doubles when many localizations are" begin
+    a, b = _blinking_counts(10_000, 2.5; seed = 1), _blinking_counts(10_000, 2.5; seed = 2)
+    sparse, _ = _with_doubles(_blinking_counts(10_000, 2.5; seed = 6), b, 0.005; seed = 7)
+    brightness = measure_brightness(sparse, UNIFORM)
+    @test LIT < brightness < 1.06 * LIT           # above the mean count by about the shot noise
+    given = IntensityFilterConfig(; field_mode = :uniform, brightness)
+    dropped(kept, smld) = (ids = Set(objectid.(kept.emitters)); [!(objectid(e) in ids) for e in smld.emitters])
+    for (share, by_percentile) in ((0.1, 0.6), (0.25, 0.1))
+        smld, double = _with_doubles(a, b, share; seed = 3)
+        out = dropped(_filter(smld)[1], smld)
+        @test mean(out[double]) < by_percentile
+        kept, _, warnings = _filter(smld, given)
+        out = dropped(kept, smld)
+        @test mean(out[double]) > 0.85
+        @test mean(out[.!double]) < 0.01
+        @test isempty(warnings)
+    end
+
+    # In uneven light it is the rate that the median localization gets: a beam that falls to a fifth
+    # at the corners. The light varies within a bin too, and the percentile takes its brighter
+    # part, so the rate lies a few percent higher.
+    beam(e) = 0.1 + 0.9 * exp(-2 * ((e.x - 6.4)^2 + (e.y - 6.4)^2) / 9.0^2)
+    lit(smld) = SA.BasicSMLD(
+        [SA.Emitter2DFit{Float64}(e.x, e.y, e.photons * beam(e), 8.0, 0.005, 0.005, 40.0, 1.0; frame = e.frame) for e in smld.emitters],
+        smld.camera, smld.n_frames, 1
+    )
+    smld, double = _with_doubles(a, b, 0.25; seed = 3)
+    crowded, typical = lit(smld), measure_brightness(lit(sparse))
+    @test typical ≈ brightness * median(beam(e) for e in sparse.emitters) rtol = 0.1
+    kept, info, _ = _filter(crowded, IntensityFilterConfig(brightness = typical))
+    out = dropped(kept, crowded)
+    @test info.field_mode === :gaussian
+    @test info.field_params.A + info.field_params.bg ≈ brightness rtol = 0.1     # the peak
+    @test mean(out[double]) > 0.8
+    @test mean(out[.!double]) < 0.01
+    # A spike in the fitted beam, which even light can give, does not move the rate elsewhere.
+    spike(x, y) = 1000.0 + 4000.0 * (hypot(x - 1, y - 1) < 0.5)
+    xs, ys = [e.x for e in smld.emitters], [e.y for e in smld.emitters]
+    @test SA._typical_rate(spike, xs, ys) == 1000.0
+    @test IntensityFilterConfig().brightness === nothing
+    @test _filter(crowded, IntensityFilterConfig(brightness = 1.0e9))[2].n_after == length(crowded.emitters)
+end
+
+@testset "a brightness from other conditions gives a warning" begin
+    smld, _ = _with_doubles(_blinking_counts(10_000, 2.5; seed = 1), _blinking_counts(10_000, 2.5; seed = 2), 0.02; seed = 3)
+    of(brightness) = IntensityFilterConfig(; field_mode = :uniform, brightness)
+    @test isempty(_filter(smld, of(1.05 * LIT))[3])
+    @test occursin(r"\d+% of the localizations are brighter than one molecule of the given 900 photons", only(_filter(smld, of(900))[3]))
+    @test occursin(r"the given brightness, 3600 photons, is above the 1[89]\d\d photons", only(_filter(smld, of(3600))[3]))
+    mktempdir() do dir
+        with_logger(() -> analyze(smld, of(900); outdir = dir, step_number = 1), NullLogger())
+        report = read(joinpath(dir, "01_intensityfilter", "stats.md"), String)
+        @test occursin(r"\*\*Warning\*\*: \d+% of the localizations are brighter", report)
+        @test occursin(r"\*\*Brightness of one molecule\*\*: 900\.0 photons, given; these data give 1[89]\d\d\.\d photons", report)
+    end
+    foreach(bad -> (@test_throws ArgumentError IntensityFilterConfig(brightness = bad)), (0, -1800.0, Inf, NaN))
+
+    # Measured on a movie that is not sparse, or on next to nothing
+    crowded = SA.BasicSMLD(smld.emitters, smld.camera, 100, 1)
+    log = Test.TestLogger(min_level = Logging.Warn)
+    with_logger(() -> measure_brightness(crowded, UNIFORM), log)
+    @test occursin(r"0\.61 localizations per µm² per frame is not sparse", only(log.logs).message)
+    @test_throws r"at least 100 localizations; got 50" measure_brightness(SA.BasicSMLD(smld.emitters[1:50], smld.camera, 50, 1))
+end

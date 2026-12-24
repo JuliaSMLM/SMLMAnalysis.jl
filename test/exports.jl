@@ -27,7 +27,7 @@ end
     keep = [
         :analyze, :stepinfo, :stepinfos, :Verbosity, :Checkpoint,
         :AnalysisConfig, :MultiTargetConfig,
-        :DetectFitConfig, :FilterConfig, :DensityFilterConfig, :IntensityFilterConfig,
+        :DetectFitConfig, :FilterConfig, :DensityFilterConfig, :IntensityFilterConfig, :measure_brightness,
         :CompositeRenderConfig, :CrossAlignConfig, :CrossCorrConfig,
         :FrameConnectConfig, :CalibrationConfig, :DriftConfig, :AlignConfig,
         :RenderConfig, :BaGoLConfig, :BoxerConfig, :GaussMLEConfig,

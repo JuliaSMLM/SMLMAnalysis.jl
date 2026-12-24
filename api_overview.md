@@ -313,7 +313,9 @@ IntensityFilterConfig(;
     p2_method=:mixture,         # :mixture (two-component fit; no estimate when its model does not describe the counts) or :tail (legacy tail ratio)
     p2_tail_threshold=1.0,      # τ (units of λ) for the :tail method
     p2_n_bins=200,              # histogram bins for the p₂ estimators
+    brightness=nothing,         # photons per frame of one fully lit molecule in typical light; nothing = from rate_percentile
 )
+measure_brightness(sparse_smld, cfg=IntensityFilterConfig()) -> Float64   # the number for `brightness`, from a sparse movie
 ```
 
 ### BaGoLConfig (from SMLMBaGoL)

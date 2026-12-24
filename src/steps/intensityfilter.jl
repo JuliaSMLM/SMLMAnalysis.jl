@@ -11,6 +11,16 @@ The per-bin percentile stands for the brightness of one molecule that is lit dur
 frame. That holds while fewer than `1 - rate_percentile` of the localizations are doubles.
 """
 
+# A given brightness is worth a warning when the filter drops more than this share of the
+# localizations, or when it lies this many times above the rate the data themselves give: doubles
+# can only raise that rate, so the brightness then belongs to other conditions. Choices.
+const _LARGE_REJECTED_SHARE = 0.25
+const _HIGH_BRIGHTNESS = 1.25
+
+# The densest movie a brightness should be measured on, localizations per µm² per frame. Of
+# molecules at random, about a fifth of this share has a neighbor within 0.25 µm: 1 %.
+const _SPARSE_DENSITY = 0.05
+
 # The fraction of doubles is reported only from this many localizations on, and only when the
 # model describes their counts to this misfit (chi-squared per degree of freedom). Choices, from
 # simulated counts: every case that follows the model stayed below 1.45, and every one of blinking
@@ -34,6 +44,8 @@ that is lit during the whole frame, which rests on two assumptions:
 - Molecules are about equally bright. Otherwise the brightest single molecules, up to
   `1 - rate_percentile` of all, are rejected too.
 
+`brightness`, measured on a sparse movie, lifts the first assumption.
+
 # Keywords
 - `cutoff::Float64`: P-value cutoff; emitters with p < cutoff are rejected (default: 0.01)
 - `field_mode::Symbol`: Excitation field model — `:uniform` (single global rate) or
@@ -42,7 +54,12 @@ that is lit during the whole frame, which rests on two assumptions:
 - `min_bin_count::Int`: Minimum emitters per bin for rate estimation (default: 30)
 - `rate_percentile::Float64`: Percentile of per-bin photon distribution used as the
   expected single-emitter rate (default: 0.95). Higher = more permissive. Where more than 5 % of the
-  localizations may be doubles, choose it below one minus that share.
+  localizations may be doubles, choose it below one minus that share, or give `brightness`.
+- `brightness::Union{Nothing, Float64}`: Photons per frame of one molecule that is lit during the whole
+  frame, in the middle of the range of light that the localizations get (default: `nothing`, taken from the
+  data as above). Measure it with [`measure_brightness`](@ref) on a sparse movie of the same dye, exposure
+  time, laser power and focus. The rate is then this number times the shape of the illumination,
+  which still comes from the data being filtered.
 
 # p₂ (double-emitter fraction, info-only)
 `p₂` is the estimated fraction of localizations that are actually two overlapping
@@ -75,20 +92,23 @@ could be that of single molecules, so an estimate is as good as its model of a s
     p2_method::Symbol = :mixture
     p2_tail_threshold::Float64 = 1.0
     p2_n_bins::Int = 200
+    brightness::Union{Nothing, Float64} = nothing
 
     # Checked here, so a misspelled mode fails before a pipeline runs: any field_mode other
     # than :uniform used to run the Gaussian field.
     function IntensityFilterConfig(
             cutoff, field_mode, n_bins, min_bin_count, rate_percentile,
-            estimate_p2, p2_method, p2_tail_threshold, p2_n_bins
+            estimate_p2, p2_method, p2_tail_threshold, p2_n_bins, brightness
         )
         field_mode in (:uniform, :gaussian) ||
             throw(ArgumentError("IntensityFilterConfig: unknown field_mode $(repr(field_mode)); expected :uniform or :gaussian"))
         p2_method in (:mixture, :tail) ||
             throw(ArgumentError("IntensityFilterConfig: unknown p2_method $(repr(p2_method)); expected :mixture or :tail"))
+        brightness === nothing || (isfinite(brightness) && brightness > 0) ||
+            throw(ArgumentError("IntensityFilterConfig: brightness is a number of photons above 0; got $brightness"))
         return new(
             cutoff, field_mode, n_bins, min_bin_count, rate_percentile,
-            estimate_p2, p2_method, p2_tail_threshold, p2_n_bins
+            estimate_p2, p2_method, p2_tail_threshold, p2_n_bins, brightness
         )
     end
 end
@@ -142,6 +162,10 @@ function intensityfilter_step(
         actual_mode, field_params, field_r2, field_model = _estimate_excitation_field(
             xs, ys, photons, lambda_global, cfg, v
         )
+        typical = _typical_rate(field_model, xs, ys)
+        if cfg.brightness !== nothing
+            field_params, field_model = _scale_field(field_params, field_model, cfg.brightness / typical)
+        end
 
         # Compute p-values and filter
         pvals = _compute_intensity_pvalues(xs, ys, photons, field_model)
@@ -153,6 +177,8 @@ function intensityfilter_step(
 
     n_after = length(filtered_emitters)
     n_rejected = n_before - n_after
+    problem = _brightness_problem(cfg, typical, n_rejected / n_before)
+    isempty(problem) || @warn "intensityfilter: $problem"
 
     # Estimate double-emitter fraction via mixture decomposition
     p2_est, p2_tail_obs, p2_tail_f2, p2_misfit = if cfg.estimate_p2
@@ -161,10 +187,10 @@ function intensityfilter_step(
         (nothing, nothing, nothing, nothing)
     end
     # The legacy tail ratio is at least 1 - rate_percentile by construction, so it says nothing here
-    if cfg.p2_method === :mixture && p2_est !== nothing && p2_est > 1 - cfg.rate_percentile
+    if cfg.brightness === nothing && cfg.p2_method === :mixture && p2_est !== nothing && p2_est > 1 - cfg.rate_percentile
         @warn "intensityfilter: about $(round(100 * p2_est, digits = 1))% of the localizations look like two molecules, more than the " *
             "$(round(100 * (1 - cfg.rate_percentile), digits = 1))% that rate_percentile = $(cfg.rate_percentile) allows for. The rate then lies " *
-            "among them and most pass the filter; choose rate_percentile below $(round(1 - p2_est, digits = 2))."
+            "among them and most pass the filter; choose rate_percentile below $(round(1 - p2_est, digits = 2)), or give the brightness of one molecule."
     end
 
     info = IntensityFilterInfo(
@@ -173,12 +199,71 @@ function intensityfilter_step(
     )
 
     if dir !== nothing
-        _save_intensityfilter_outputs!(dir, cfg, v, info, xs, ys, photons, pvals, keep, field_model)
+        _save_intensityfilter_outputs!(dir, cfg, v, info, xs, ys, photons, pvals, keep, field_model; typical, problem)
     end
 
     p2_str = p2_est !== nothing ? ", p₂=$(round(100 * p2_est, digits = 2))%" : cfg.estimate_p2 ? ", p₂ not estimated" : ""
     v >= Verbosity.PROGRESS && @info "  → $n_rejected rejected ($actual_mode field, λ_global=$(round(lambda_global, digits = 0)), R²=$(round(field_r2, digits = 3))$p2_str) ($(round(t_total, digits = 2))s)"
     return (filtered_smld, info)
+end
+
+# The median rate over the localizations, which a given brightness stands for. Not the highest: where
+# the light is even, the fitted beam can be a narrow spike in one place.
+_typical_rate(field, xs, ys) = Float64(median(field(x, y) for (x, y) in zip(xs, ys)))
+
+# The field with every rate multiplied by `k`.
+function _scale_field(params, model, k)
+    scaled = params === nothing ? nothing : merge(params, (A = k * params.A, bg = k * params.bg))
+    return scaled, (x, y) -> k * model(x, y)
+end
+
+# What speaks against the given brightness; empty when nothing does. `typical` is the rate that the
+# data themselves give.
+function _brightness_problem(cfg::IntensityFilterConfig, typical, rejected)
+    cfg.brightness === nothing && return ""
+    photons(x) = "$(round(Int, x)) photons"
+    conditions = "the same dye, exposure time, laser power, focus and camera settings"
+    cfg.brightness > _HIGH_BRIGHTNESS * typical && return "the given brightness, $(photons(cfg.brightness)), is above the $(photons(typical)) that " *
+        "$(round(100 * cfg.rate_percentile, digits = 1))% of these localizations stay below, so few doubles are found. Measure it with $conditions."
+    rejected > _LARGE_REJECTED_SHARE && return "$(round(Int, 100 * rejected))% of the localizations are brighter than one molecule of the given $(photons(cfg.brightness)). " *
+        "Either the movie is that crowded, or the brightness is too low: measure it with $conditions."
+    return ""
+end
+
+"""
+    measure_brightness(smld, cfg = IntensityFilterConfig()) -> Float64
+
+The photons per frame of one molecule that is lit during the whole frame, for
+`IntensityFilterConfig(brightness = ...)`. `smld` holds the localizations of a sparse
+movie, before frame connection, taken with the dye, exposure time, laser power, focus and
+camera settings of the movie to be filtered, and with molecules in the same part of the beam. The end
+of that movie, when most molecules have bleached, can serve. At least 100 localizations are needed,
+and a few thousand to follow uneven illumination.
+
+It is the photon count that `cfg.rate_percentile` (95 %) of the localizations stay below, smoothed over the
+image as the filter does (`cfg.field_mode`, `cfg.n_bins`), in the median over the localizations. It warns when the movie is not sparse: more than
+$_SPARSE_DENSITY localizations per µm² per frame.
+
+```julia
+sparse, _ = analyze(sparse_images, detectfit_config)
+brightness = measure_brightness(sparse)
+(filtered, info) = analyze(crowded, IntensityFilterConfig(; brightness))
+```
+"""
+function measure_brightness(smld::BasicSMLD, cfg::IntensityFilterConfig = IntensityFilterConfig())
+    emitters = smld.emitters
+    length(emitters) >= 100 || throw(ArgumentError("measure_brightness needs at least 100 localizations; got $(length(emitters))"))
+    _require_finite("measure_brightness", emitters, (:x, :y, :photons))
+    xs, ys, photons = [e.x for e in emitters], [e.y for e in emitters], [e.photons for e in emitters]
+
+    xe, ye = smld.camera.pixel_edges_x, smld.camera.pixel_edges_y
+    density = length(emitters) / ((last(xe) - first(xe)) * (last(ye) - first(ye)) * smld.n_frames * smld.n_datasets)
+    density > _SPARSE_DENSITY && @warn "measure_brightness: $(round(density, sigdigits = 2)) localizations per µm² per frame is not sparse. " *
+        "Some are two molecules, which makes the brightness too high; use a movie below $_SPARSE_DENSITY."
+
+    rate = max(1.0, quantile(photons, cfg.rate_percentile))
+    _, _, _, field = _estimate_excitation_field(xs, ys, photons, rate, cfg, Verbosity.PROGRESS)
+    return _typical_rate(field, xs, ys)
 end
 
 function _step_summary(info::IntensityFilterInfo)
@@ -670,18 +755,18 @@ end
 # Diagnostic outputs
 # ============================================================
 
-function _save_intensityfilter_outputs!(dir, cfg, v, info, xs, ys, photons, pvals, keep, field_model)
+function _save_intensityfilter_outputs!(dir, cfg, v, info, xs, ys, photons, pvals, keep, field_model; typical, problem)
     mkpath(dir)
     _save_config!(dir, cfg)
     _save_info!(dir, info)
 
     return if v >= Verbosity.STANDARD
-        _write_intensityfilter_stats(dir, cfg, info)
+        _write_intensityfilter_stats(dir, cfg, info; typical, problem)
         _save_intensityfilter_figures(dir, xs, ys, photons, pvals, keep, field_model, cfg, info)
     end
 end
 
-function _write_intensityfilter_stats(dir, cfg, info)
+function _write_intensityfilter_stats(dir, cfg, info; typical = NaN, problem = "")
     n_rejected = info.n_before - info.n_after
     rej_pct = info.n_before > 0 ? round(100 * n_rejected / info.n_before, digits = 1) : 0.0
 
@@ -692,7 +777,9 @@ function _write_intensityfilter_stats(dir, cfg, info)
         println(io, "- **Input**: $(info.n_before)")
         println(io, "- **Output**: $(info.n_after)")
         println(io, "- **Rejected**: $n_rejected ($rej_pct%); single molecules of unequal brightness alone give up to $(round(100 * (1 - cfg.rate_percentile), digits = 1))%")
+        isempty(problem) || println(io, "- **Warning**: $problem")
         println(io, "- **P-value cutoff**: $(cfg.cutoff)")
+        println(io, "- **Brightness of one molecule**: $(cfg.brightness === nothing ? "taken from the data" : "$(round(cfg.brightness, digits = 1)) photons, given"); these data give $(round(typical, digits = 1)) photons")
         println(io, "- **Rate percentile**: $(cfg.rate_percentile)")
         println(io, "- **Field mode**: $(info.field_mode)")
         println(io, "- **Global rate (p$(round(Int, cfg.rate_percentile * 100)))**: $(round(info.lambda_max_global, digits = 1)) photons")
@@ -861,7 +948,7 @@ function _save_intensityfilter_figures(dir, xs, ys, photons, pvals, keep, field_
         ax4a, [mode_val], color = :green, linewidth = 2, linestyle = :dash,
         label = "mode=$(round(Int, mode_val))"
     )
-    λ_g = info.lambda_max_global
+    λ_g = something(cfg.brightness, info.lambda_max_global)
     if λ_g > 1
         n_thresh = round(Int, λ_g)
         while ccdf(Poisson(λ_g), n_thresh - 1) > cfg.cutoff && n_thresh < 10 * λ_g

@@ -16,6 +16,7 @@ Native to SMLMAnalysis:
 DetectFitConfig
 FilterConfig
 IntensityFilterConfig
+measure_brightness
 DensityFilterConfig
 ```
 

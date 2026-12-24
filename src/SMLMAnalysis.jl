@@ -203,7 +203,7 @@ include("steps/densityfilter.jl")
 export DensityFilterConfig
 
 include("steps/intensityfilter.jl")
-export IntensityFilterConfig
+export IntensityFilterConfig, measure_brightness
 
 include("steps/render.jl")
 
