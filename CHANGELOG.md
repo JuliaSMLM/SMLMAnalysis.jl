@@ -23,8 +23,19 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   end of the movie, and whether a p-value filter would remove single molecules. The localizations do
   not change; their metadata gains `"detection_psf_sigma"`.
 
+- DetectFit warns when the images do not hold what the camera says: unsigned integers, as cameras
+  write them, given with an `IdealCamera`, or images less noisy than the camera model allows, as raw counts with their offset are. Such a
+  run gave photon numbers wrong by the camera's gain without a sign of it.
+- The messages for a TIFF opened with TiffImages say how to get its counts, both for its gray pixels
+  and for the fractions from 0 to 1 they turn into.
+
 ### Changed
 
+- `IntensityFilterConfig`: `p2_estimate` is `nothing` unless the model behind it describes the photon counts and
+  there are at least 5000 localizations. The model takes the counts of single molecules for a Gamma distribution; for
+  blinking molecules, which do not follow one, the estimate was near zero whatever the true share of doubles. The new field `p2_misfit`
+  of the step's info says how well the model fits. The filter warns when the share it finds exceeds `1 - rate_percentile`, since
+  most doubles then pass. Which localizations are kept has not changed.
 - `FilterConfig` throws `ArgumentError` at once for a `psf_sigma` symbol it does not know; the
   error came when the filter ran.
 
@@ -82,6 +93,10 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Fixed
 
+- The README, the tutorial and the data-loading example use an `SCMOSCamera` for the counts of a camera; they used an
+  `IdealCamera`, which takes them for photons. They show how to load a TIFF.
+- The intensity filter's page no longer calls its estimate of the share of doubles unbiased, nor says to drop the
+  filter when it is near zero. It gives the shares of doubles and of single molecules that the filter removes.
 - The photobleaching fit in the DetectFit `stats.md` and on the localizations-per-frame plots counts frames without a localization as zero, and its offset and amplitude are reported to three digits, not whole numbers. It left them out, so sparse data seemed to level off near one localization per frame: the fit gave a false offset, and a decay rate that was too high.
 - Drift correction reports the acquisition's own dataset count when `chunk_frames` or `n_chunks` splits a `:continuous` dataset; `stats.md` and the step summary counted each chunk as a dataset. Reports and plots say "chunk" for `chunk_frames` as they did for `n_chunks`.
 - Drift correction warns when `chunk_frames` or `n_chunks` is set with `dataset_mode = :registered` (the default), where they have no effect.

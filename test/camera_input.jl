@@ -1,0 +1,71 @@
+using SMLMAnalysis
+using Logging
+using Random
+using Statistics
+using Test
+
+# Images that do not hold what the camera says: raw counts of an sCMOS camera given with an
+# IdealCamera, and TIFF pixels that are not counts. All gave wrong photon numbers or a message about
+# something else.
+const SA = SMLMAnalysis
+const NX, NY, FRAMES = 64, 48, 200
+const RAW = SCMOSCamera(NX, NY, 0.1, 1.6; offset = 100.0, gain = 0.46, qe = 0.72)
+const IDEAL = IdealCamera(NX, NY, 0.1)
+
+# One molecule of 1200 photons in every frame over 10 photons per pixel; more with `per_frame`
+function _images(camera; per_frame = 1, kwargs...)
+    Random.seed!(1)
+    molecules = [
+        SA.Emitter2DFit{Float64}(0.8 + 4.8 * rand(), 0.8 + 3.2 * rand(), 1200.0, 0.0, 0.0, 0.0, 0.0, 0.0; frame)
+            for frame in 1:FRAMES for _ in 1:per_frame
+    ]
+    smld = SA.BasicSMLD(molecules, camera, FRAMES, 1)
+    return SA.gen_images(smld, SA.MicroscopePSFs.GaussianPSF(0.13); bg = 10.0, support = 0.8, kwargs...)[1]
+end
+
+function _detect(images, camera; box = 9)
+    log = Test.TestLogger(min_level = Logging.Warn)
+    cfg = DetectFitConfig(; camera, boxer = BoxerConfig(boxsize = box, psf_sigma = 0.13, backend = :cpu), fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu))
+    smld, _ = with_logger(() -> analyze(images, cfg; verbose = 0), log)
+    return smld, [r.message for r in log.logs]
+end
+
+@testset "raw camera counts with an IdealCamera give a warning" begin
+    counts = _images(RAW; camera_noise = true)
+    right, warnings = _detect(counts, RAW)
+    @test isempty(warnings)
+    @test median(e.photons for e in right.emitters) ≈ 1200 * 0.72 rtol = 0.03     # photoelectrons
+
+    # As numbers: the noise gives it away. The photons are too many by the gain.
+    wrong, warnings = _detect(counts, IDEAL)
+    @test median(e.photons for e in wrong.emitters) > 1500
+    @test occursin(r"less noisy than the camera model says .* give an SCMOSCamera", only(warnings))
+    # As the integers a camera writes, whatever their noise
+    _, warnings = _detect(round.(UInt16, max.(counts, 0)), IDEAL)
+    @test occursin(r"unsigned integers, as cameras write them\. .* give an SCMOSCamera", only(warnings))
+    @test isempty(_detect(round.(UInt16, max.(counts, 0)), RAW)[2])
+    # A camera of the right kind with a wrong offset
+    shifted = SCMOSCamera(NX, NY, 0.1, 1.6; offset = 40.0, gain = 0.46, qe = 0.72)
+    @test occursin(r"less noisy .* Check the camera's offset", only(_detect(counts, shifted)[2]))
+end
+
+@testset "images of photons give none" begin
+    @test isempty(_detect(_images(IDEAL; poisson_noise = true), IDEAL)[2])
+    @test isempty(_detect(_images(IDEAL; poisson_noise = true, per_frame = 8), IDEAL)[2])
+end
+
+@testset "a TIFF as TiffImages opens it" begin
+    Colors = SA.CairoMakie.Makie.Colors
+    N0f16 = Colors.FixedPointNumbers.N0f16
+    counts = round.(UInt16, max.(_images(RAW; camera_noise = true), 0))
+    opened = reinterpret(Colors.Gray{N0f16}, counts)          # gray values from 0 to 1
+    cfg = DetectFitConfig(camera = RAW, boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu))
+    advice = r"reinterpret\(UInt16, stack\)"
+    @test_throws advice analyze(opened, cfg)
+    @test_throws advice analyze([opened], cfg)
+    @test_throws advice analyze(opened, AnalysisConfig(camera = RAW, steps = [cfg]))
+    # Turned into numbers, but not into counts: nothing is found, and the message says why.
+    @test_throws advice with_logger(() -> analyze(Float32.(opened), cfg; verbose = 0), NullLogger())
+    # The advice works.
+    @test Array(reinterpret(UInt16, opened)) == counts
+end

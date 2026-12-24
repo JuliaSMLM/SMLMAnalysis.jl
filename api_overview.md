@@ -310,7 +310,7 @@ IntensityFilterConfig(;
     min_bin_count=30,           # minimum localizations per bin to estimate its rate
     rate_percentile=0.95,       # percentile for single-emitter rate estimation
     estimate_p2=true,           # estimate the double-emitter fraction p₂
-    p2_method=:mixture,         # :mixture (threshold-free two-component fit, default) or :tail (legacy tail ratio)
+    p2_method=:mixture,         # :mixture (two-component fit; no estimate when its model does not describe the counts) or :tail (legacy tail ratio)
     p2_tail_threshold=1.0,      # τ (units of λ) for the :tail method
     p2_n_bins=200,              # histogram bins for the p₂ estimators
 )
@@ -380,7 +380,7 @@ upstream docstring for types and meaning.
 
 - `SMLMAnalysis.DetectFitInfo`: `boxes_info`, `fit_info` (per-dataset upstream infos), `n_datasets`, `n_rois`, `n_fits`, `n_frames_per_dataset`, `elapsed_s`, `selected_source_indices`, `n_nonfinite`, `n_out_of_field`, `width_stats` (`set_width`, `usual_width` per dataset, `wide`, `density` at start, middle and end, `n_isolated`, `isolated_low_pvalue`, `problem`)
 - `SMLMAnalysis.FilterInfo`: `n_before`, `n_after`, `elapsed_s`
-- `SMLMAnalysis.IntensityFilterInfo`: `n_before`, `n_after`, `field_mode`, `lambda_max_global`, `field_params`, `field_fit_r2`, `elapsed_s`, `p2_estimate` (or `nothing`), `p2_tail_threshold`, `p2_tail_obs`, `p2_tail_f2`
+- `SMLMAnalysis.IntensityFilterInfo`: `n_before`, `n_after`, `field_mode`, `lambda_max_global`, `field_params`, `field_fit_r2`, `elapsed_s`, `p2_estimate` (or `nothing`), `p2_tail_threshold`, `p2_tail_obs`, `p2_tail_f2`, `p2_misfit`
 - `SMLMAnalysis.DensityFilterInfo`: `n_before`, `n_after`, `threshold`, `elapsed_s`
 - `SMLMAnalysis.BaGoLInfo`: `n_locs_in`, `n_emitters`, `compression`, `final_μ`, `final_shape`, `n_partitions`, `tau_um`, `diagnostics` (`SMLMBaGoL.BaGoLDiagnostics`)
 - `SMLMAnalysis.CompositeRenderInfo`: `render_info`, `strategy`, `zoom`, `n_channels`, `elapsed_s`

@@ -56,7 +56,9 @@ for details.
 ```julia
 using SMLMAnalysis
 
-cam = IdealCamera(512, 512, 0.1)  # 512x512, 100nm pixels
+# 512x512 pixels of 100 nm, and the camera's own values, from its data sheet or a calibration:
+# read noise (electrons), offset (counts), gain (electrons per count), quantum efficiency
+cam = SCMOSCamera(512, 512, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
 
 config = AnalysisConfig(
     camera = cam,
@@ -77,7 +79,7 @@ config = AnalysisConfig(
 
 ## Loading Data
 
-`image_stacks` above is your **raw camera data** — pixel intensities (ADU), not
+`image_stacks` above is your **raw camera data**: the counts the camera wrote, not
 localizations. It is one or more 3D arrays of shape `(height, width, frames)`, each
 array being one *dataset* (a continuous acquisition). Pass a `Vector` of them for a
 multi-dataset experiment, or a single 3D array for one:
@@ -87,7 +89,16 @@ image_stacks = [stack1, stack2]   # 2 datasets, each an (height, width, frames) 
 image_stacks = stack              # 1 dataset — a single 3D array is also accepted
 ```
 
-There are three ways to get it.
+**The camera has to match the images.** It says how counts become light, so a wrong one gives wrong
+photon numbers and p-values.
+
+| Your images hold | Camera |
+|---|---|
+| raw counts of an sCMOS camera | `SCMOSCamera(nx, ny, pixel_size, readnoise; offset, gain, qe)`. The `photons` of a localization are then detected photoelectrons |
+| photons: simulated, or already converted | `IdealCamera(nx, ny, pixel_size)`. On raw counts it gives photon numbers that are wrong by the gain, and a background that holds the offset |
+| raw counts of an EMCCD | `IdealCamera` on `(counts .- offset) .* electrons_per_count ./ em_gain`. The gain register doubles the variance, so real errors are about 1.4 times the reported ones |
+
+`nx` is the image's width and `ny` its height. There are three ways to get the images.
 
 **1. Load an H5 file into memory.** The package ships loaders for two microscope
 formats. Both return images as `[y, x]` then frame, `(ny, nx, frames)`, and camera maps as
@@ -129,9 +140,17 @@ config = AnalysisConfig(camera = cam, steps = [
 
 Multiple files, one dataset each: `DetectFitConfig(paths=["d1.h5", "d2.h5"], ...)`.
 
-**3. Any other source.** Any `Array{<:Real,3}` of `(height, width, frames)` works —
-a TIFF stack read with [TiffImages.jl](https://github.com/tlnagy/TiffImages.jl), or
-simulated data from `SMLMSim` (`gen_images`). See
+**3. Any other source.** Any `Array{<:Real,3}` of `(height, width, frames)` works. For a TIFF,
+[TiffImages.jl](https://github.com/tlnagy/TiffImages.jl) gives a 16-bit stack as gray values
+from 0 to 1, so get the counts back first:
+
+```julia
+using TiffImages                      # Pkg.add("TiffImages")
+stack = Array(reinterpret(UInt16, TiffImages.load("data/movie.tif")))   # counts, (height, width, frames)
+(result, info) = analyze(stack, config)
+```
+
+Simulated images come from `SMLMSim` (`gen_images`). See
 [`examples/loading_data.jl`](examples/loading_data.jl) for a runnable walkthrough of
 all three, and the other [examples](examples/) for full simulated pipelines.
 
@@ -154,7 +173,7 @@ Steps from upstream packages (`DriftConfig`, `FrameConnectConfig`, `RenderConfig
 Each step works standalone with the same `analyze()` dispatch:
 
 ```julia
-cam = IdealCamera(512, 512, 0.1)
+cam = SCMOSCamera(512, 512, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
 
 (smld, _) = analyze(image_stacks, DetectFitConfig(
     camera=cam, boxer=BoxerConfig(boxsize=9, psf_sigma=0.130)))
