@@ -127,11 +127,16 @@ function _normalize_data(data)
     )
 end
 
-# Images whose pixels are not numbers, such as the gray values TiffImages returns.
+# Images whose pixels are not numbers. The gray values TiffImages returns for one count per pixel come
+# with the way to get the counts back; a color image, or a pixel of an unknown type, has none.
 _pixel_type_hint(data) = ""
 _pixel_type_hint(data::Vector{<:AbstractArray{<:Any, 3}}) = isempty(data) ? "" : _pixel_type_hint(first(data))
-_pixel_type_hint(data::AbstractArray{T, 3}) where {T} = T <: Real ? "" :
-    "; its pixels are not numbers. For a TIFF opened with TiffImages, $(_tiff_counts(sizeof(T))) gives the counts"
+function _pixel_type_hint(data::AbstractArray{T, 3}) where {T}
+    T <: Real && return ""
+    counts = get(_GRAY_COUNTS, T, nothing)
+    return "; its pixels are not of a number type" *
+        (counts === nothing ? "" : ". For a TIFF opened with TiffImages, $(_tiff_counts(counts)) gives the counts")
+end
 
 """Apply ROI cropping to data."""
 function _apply_roi(data::Vector{<:AbstractArray{<:Real, 3}}, roi)

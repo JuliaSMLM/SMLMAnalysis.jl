@@ -221,8 +221,11 @@ function detectfit(
     )
 end
 
-# How to get the counts of a TIFF from what TiffImages returns, by the bytes of a pixel.
-_tiff_counts(bytes) = "Array(reinterpret($(get(Dict(1 => "UInt8", 4 => "Float32"), bytes, "UInt16")), stack))"
+# How to get the counts of a TIFF from what TiffImages returns: gray pixels and the number type of the file.
+_tiff_counts(T) = "Array(reinterpret($T, stack))"
+const _GRAY_COUNTS = let Colors = CairoMakie.Makie.Colors, Fixed = Colors.FixedPointNumbers
+    Dict{Type, Type}(Colors.Gray{Fixed.N0f8} => UInt8, Colors.Gray{Fixed.N0f16} => UInt16, Colors.Gray{Float32} => Float32)
+end
 
 # Whether the camera takes pixel values as photons: an IdealCamera, or a camera without offset and gain.
 _takes_photons(camera) = camera isa IdealCamera || (all(iszero, camera.offset) && all(isone, camera.gain))
@@ -421,7 +424,7 @@ function _detectfit_core(
                 "BoxerConfig (psf_sigma, min_photons) and the camera calibration." *
                 (
                 0 < brightest <= 1 ? " No pixel is above $(round(brightest, sigdigits = 3)): a TIFF opened with TiffImages holds " *
-                    "gray values from 0 to 1, and $(_tiff_counts(2)) gives the counts of a 16-bit file." : ""
+                    "gray values from 0 to 1, and $(_tiff_counts(UInt16)) gives the counts of a 16-bit file." : ""
             )
         )
     end

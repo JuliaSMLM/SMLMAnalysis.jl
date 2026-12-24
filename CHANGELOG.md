@@ -35,7 +35,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - `IntensityFilterConfig`: `p2_estimate` is `nothing` unless the model behind it describes the photon counts and
   there are at least 5000 localizations of molecules that do not differ too much in brightness. The model takes the counts of single molecules for a Gamma distribution; for
   blinking molecules, which do not follow one, the estimate was near zero whatever the true share of doubles. The new field `p2_misfit`
-  of the step's info says how well the model fits. The filter warns when the share it finds exceeds `1 - rate_percentile`, since
+  of the step's info says how well the model fits. Where there is an estimate it moves a little: the model of doubles was half a bin off. The filter warns when the share it finds exceeds `1 - rate_percentile`, since
   most doubles then pass. Which localizations are kept has not changed.
 - `FilterConfig` throws `ArgumentError` at once for a `psf_sigma` symbol it does not know; the
   error came when the filter ran.

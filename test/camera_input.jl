@@ -75,9 +75,18 @@ end
     @test_throws advice analyze(opened, AnalysisConfig(camera = RAW, steps = [cfg]))
     # Turned into numbers, but not into counts: nothing is found, and the message says why.
     @test_throws advice with_logger(() -> analyze(Float32.(opened), cfg; verbose = 0), NullLogger())
-    # By the size of a pixel
+    # Counts of 8 bits, and numbers of 32
     @test_throws r"reinterpret\(UInt8, stack\)" analyze(reinterpret(Colors.Gray{Colors.FixedPointNumbers.N0f8}, zeros(UInt8, 32, 32, 2)), cfg)
     @test_throws r"reinterpret\(Float32, stack\)" analyze(Colors.Gray{Float32}.(zeros(Float32, 32, 32, 2)), cfg)
+    # No advice for color, whatever its size, nor for a type that says nothing.
+    for T in (Colors.RGBA{Colors.FixedPointNumbers.N0f8}, Colors.RGB{Colors.FixedPointNumbers.N0f8}, Any, Number)
+        said = try
+            analyze(Array{T}(undef, 8, 8, 2), cfg)
+        catch e
+            sprint(showerror, e)
+        end
+        @test occursin("its pixels are not of a number type", said) && !occursin("reinterpret", said)
+    end
     # The advice works.
     @test Array(reinterpret(UInt16, opened)) == counts
 end
