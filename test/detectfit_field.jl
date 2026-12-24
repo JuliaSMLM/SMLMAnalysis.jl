@@ -209,7 +209,8 @@ end
         fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
     )
     cam, other = IdealCamera(40, 32, 0.1), IdealCamera(40, 32, 0.2)
-    run(step_cam) = analyze([_field_stack(12)], AnalysisConfig(cfg(step_cam); camera = cam, verbose = Verbosity.SILENT))
+    # Photons, so not the unsigned integers of a camera, which warn with an IdealCamera.
+    run(step_cam) = analyze([Float32.(_field_stack(12))], AnalysisConfig(cfg(step_cam); camera = cam, verbose = Verbosity.SILENT))
     @test_logs (:warn, r"pixels differ from AnalysisConfig") match_mode = :any run(other)
     @test_logs min_level = Logging.Warn run(IdealCamera(40, 32, 0.1))
 end
@@ -226,6 +227,6 @@ end
     # With pixel_size the path is used: it builds the camera.
     from_file = DetectFitConfig(path = "camera.h5", pixel_size = 0.1, boxer = cfg.boxer, fitter = cfg.fitter)
     @test_logs min_level = Logging.Warn SMLMAnalysis.detectfit(
-        [_field_stack(12)], cfg.camera, from_file; verbose = Verbosity.SILENT
+        [Float32.(_field_stack(12))], cfg.camera, from_file; verbose = Verbosity.SILENT
     )
 end
