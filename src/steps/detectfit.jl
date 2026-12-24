@@ -242,8 +242,9 @@ end
 # Fits of single molecules have p-values spread evenly from 0 to 1. Neighbors, a PSF unlike the
 # model and most errors of a calibration lower them. Only images less noisy than the camera model
 # says raise them: with the camera's offset taken for light, or averaged or smoothed. A median above
-# this value, over at least _MIN_NOISE_FITS fits, is worth a warning. Below about 1 photon of
-# background per pixel most pixels hold none, and right fits have such p-values too. Choices.
+# this value, over at least _MIN_NOISE_FITS fits, is worth a warning. Right fits have
+# such p-values too when the background is under the lowest one the fitter takes, 0.01 photons per
+# pixel; the limit of 1 keeps well away from that. Choices.
 const _LOW_NOISE_PVALUE = 0.95
 const _MIN_NOISE_FITS = 50
 const _MIN_NOISE_BACKGROUND = 1.0

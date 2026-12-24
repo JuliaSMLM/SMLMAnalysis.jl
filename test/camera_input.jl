@@ -58,8 +58,8 @@ end
 @testset "images of photons give none" begin
     @test isempty(_detect(_images(IDEAL; poisson_noise = true), IDEAL)[2])
     @test isempty(_detect(_images(IDEAL; poisson_noise = true, per_frame = 8), IDEAL)[2])
-    # Hardly any background: nearly all p-values are 1, and rightly.
-    dark, warnings = _detect(_images(IDEAL; poisson_noise = true, bg = 0.02), IDEAL; box = 13)
+    # No background: the fitter takes at least 0.01 photons per pixel, so nearly all p-values are 1, and rightly.
+    dark, warnings = _detect(_images(IDEAL; poisson_noise = true, bg = 0.0), IDEAL; box = 13)
     @test median(e.pvalue for e in dark.emitters) > 0.95 && isempty(warnings)
 end
 
