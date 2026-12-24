@@ -37,9 +37,10 @@ All filters default to `nothing` (disabled).
     sigma_z::Union{Tuple{Float64, Float64}, Nothing} = nothing      # (min, max) axial precision, microns
 
     function FilterConfig(photons, precision, pvalue, psf_sigma, z, sigma_z)
-        # A Union with two non-Nothing alternatives does not convert tuple elements.
-        bounds = psf_sigma isa Tuple{Real, Real} ? convert(Tuple{Float64, Float64}, psf_sigma) : psf_sigma
-        valid = bounds isa Symbol ? bounds in (:single, :auto) : !(bounds isa Real) || 0 < bounds < Inf
+        # A Union with several non-Nothing alternatives does not convert numbers.
+        bounds = psf_sigma isa Tuple{Real, Real} ? convert(Tuple{Float64, Float64}, psf_sigma) :
+            psf_sigma isa Real ? Float64(psf_sigma) : psf_sigma
+        valid = bounds isa Symbol ? bounds in (:single, :auto) : !(bounds isa Float64) || 0 < bounds < Inf
         valid || throw(ArgumentError("FilterConfig.psf_sigma must be :single, a positive width, :auto or (min, max), in microns; got $(repr(bounds))"))
         return new(photons, precision, pvalue, bounds, z, sigma_z)
     end

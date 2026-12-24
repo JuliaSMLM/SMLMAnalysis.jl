@@ -230,6 +230,8 @@ end
     @test mean(_kept(bare, FilterConfig(psf_sigma = WIDTH)) .== _kept(smld, SINGLE)) > 0.97
     @test isempty(analyze(SA.BasicSMLD(empty(smld.emitters), smld.camera, 1, 1), SINGLE; verbose = 0)[1].emitters)
     foreach(bad -> (@test_throws ArgumentError FilterConfig(psf_sigma = bad)), (:singel, 0, -0.13, Inf, NaN))
+    @test FilterConfig(psf_sigma = 0.25f0).psf_sigma === 0.25
+    @test FilterConfig(psf_sigma = 1).psf_sigma === 1.0
 end
 
 @testset "the filter's figures and reports show what :single removes" begin
