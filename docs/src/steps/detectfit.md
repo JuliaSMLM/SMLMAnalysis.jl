@@ -146,7 +146,7 @@ needs a model with a free width, such as `GaussianXYNBS`.
 | p-value below 0.001 among isolated fits of usual width | `isolated_low_pvalue`, `n_isolated` | about 0.1 % for single molecules that the PSF model and the camera calibration describe |
 
 **Expected share.** In simulated movies with a PSF width of 1.3 pixels it is right within a factor of
-1.6, for molecules spread evenly and in clusters, up to 1 active molecule per µm² per frame. Above
+1.7, for molecules spread evenly and in clusters, up to 1 active molecule per µm² per frame. Above
 that, more and more molecules are fused or missed, so the density and the share are lower bounds. With
 a width of 1.7 pixels the share is up to 2 times too high.
 
