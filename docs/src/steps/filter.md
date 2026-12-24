@@ -188,6 +188,16 @@ all are bright.
 - it drops more than a quarter of a dataset. The movie is then very crowded or shows a bright edge, or the
   width is wrong. The message gives the width that was used. Look at `fit_quality.png` before going on.
 
+**Hot pixels.** A pixel that is bright in every frame is fitted in every frame, as a very narrow spot. `:single`
+drops only wide fits, so it keeps these. Many of them in a sparse movie also shift the usual width, without a
+warning: in a simulated movie with 25 hot pixels and 3 molecules per frame, more than nine in ten fits were hot
+pixels, the usual width came out 6 % too small, and 16 % of the good fits were dropped. The signs are fits at the
+same place in every frame and a large share of low p-values in the detection report. SMLMAnalysis has no pixel
+mask, so replace such pixels in the images before detection, for example by the median of their neighbors. If that
+is not possible, give the width as a number: in that movie about 1 % of the good fits were then dropped. A second
+filter with a lower limit, such as `psf_sigma = (0.08, Inf)` for a PSF of 0.13 µm, then removes most of the fits of
+the hot pixels.
+
 Two kinds of molecule with different widths are not told apart: the more common one sets the width, and the
 wider one is dropped if it is the rarer.
 
