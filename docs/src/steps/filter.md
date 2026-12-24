@@ -171,27 +171,35 @@ a good fit. It also removes bright single molecules whenever the real PSF is not
 a high background hides more pairs: with a PSF of 1.7 pixels and a background of 25 to 80 photons per pixel
 it removes 44 to 68 % of the fused fits when all molecules have 1,000 photons and 22 to 48 % when their
 brightness varies, with at most 0.4 % of the good fits. Above 1 bright molecule per µm² per frame, neighbors
-change nearly every width, and it removes about half.
+change nearly every width, and it removes about half. It finds little where most fits are fused, because these then
+set the usual width: in dense clusters, with 2 or more molecules on at a time within 100 nm, and from 3 bright molecules
+per µm² per frame. A usual width in `stats.md` well above the detection setting is the sign.
 
 **What it costs.** Of molecules with only 200 photons it takes 2 to 7 % of the good fits, because the scatter
 of a width with a large error is skewed to wide spots; over a background of 50 photons per pixel no such fit
 has a precise width, and the usual one is not found. Remove dim fits with `photons` or `precision` instead.
 When molecules lie at different depths it takes those far out of focus, whose spots really are wider: up to
 3 % of the good fits over ±200 nm, 8 to 14 % over ±300 nm, and about a quarter over ±400 nm, a third when
-all are bright.
+all are bright. The loss can fall on one stretch of time, when the focus is lost during a movie, or on one corner
+of the image, when the field is curved; a loss in one corner gives no warning.
 
 **Warnings.** The filter warns when
 
 - the width of a single molecule was not found in a dataset: fewer than 20 fits have a precise width in the
   range, or the most common one lies at its end. Either `BoxerConfig(psf_sigma)` is wrong, or most fits are not
   single molecules in focus. Every fit of that dataset is kept;
-- it drops more than a quarter of a dataset. The movie is then very crowded or shows a bright edge, or the
-  width is wrong. The message gives the width that was used. Look at `fit_quality.png` before going on.
+- a width given as a number is more than 1.5 times away from the detection setting, such as `130` for `0.13`;
+- it drops more than a quarter of a dataset, or of the fits in a tenth of its frames. The movie is then very
+  crowded, shows a bright edge or lost its focus, or the width is wrong. The message gives the width that was
+  used. Look at `fit_quality.png` before going on.
+
+The warnings also stand in the filter's `stats.md`.
 
 **Hot pixels.** A pixel that is bright in every frame is fitted in every frame, as a very narrow spot. `:single`
 drops only wide fits, so it keeps these. Many of them in a sparse movie also shift the usual width, without a
 warning: in a simulated movie with 25 hot pixels and 3 molecules per frame, more than nine in ten fits were hot
-pixels, the usual width came out 6 % too small, and 16 % of the good fits were dropped. The signs are fits at the
+pixels, the usual width came out 6 % too small, and 16 % of the good fits were dropped. Few hot pixels rarely do it: of 120 simulated
+movies, 2 lost more than 20 % of the good fits, where two hot pixels lay side by side. The signs are fits at the
 same place in every frame and a large share of low p-values in the detection report. SMLMAnalysis has no pixel
 mask, so replace such pixels in the images before detection, for example by the median of their neighbors. If that
 is not possible, give the width as a number: in that movie about 1 % of the good fits were then dropped. A second
@@ -199,7 +207,8 @@ filter with a lower limit, such as `psf_sigma = (0.08, Inf)` for a PSF of 0.13 �
 the hot pixels.
 
 Two kinds of molecule with different widths are not told apart: the more common one sets the width, and the
-wider one is dropped if it is the rarer.
+wider one is dropped if it is the rarer. Beads and other spots that are on in every frame count in every frame, so a
+few of them can set the width in a sparse movie, and the molecules are then dropped if they are wider.
 
 It needs a model with a free width, such as `GaussianXYNBS`, and it belongs before frame connection, which
 does not keep the widths. Otherwise it warns and keeps every fit.

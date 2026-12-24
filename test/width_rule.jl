@@ -234,6 +234,25 @@ end
     @test FilterConfig(psf_sigma = 1).psf_sigma === 1.0
 end
 
+@testset "the filter warns about a part of a movie and about a wrong number, in its report too" begin
+    # In focus for 160 frames, then 400 nm out of focus.
+    sharp, blurred = _spread(0.08, 1000.0, 160), _spread(0.08, 1000.0, 40; seed = 2)
+    images = cat(_movie(sharp, 160)[1], _movie(blurred, 40; width = 0.158)[1]; dims = 3)
+    smld, _ = analyze([images], _fitted(1000.0, GaussianXYNBS()); verbose = 0)
+    @test mean(_kept(smld, SINGLE)) > 0.75
+    said = only(_warnings(() -> analyze(smld, SINGLE; verbose = 0)))
+    @test occursin(r"drops many fits.*: \d\d% of dataset 1 in its frames 1[68]1 to (180|200) \(usual width 1[23]\d nm\)", said)
+    # Nanometers for microns
+    wrong = FilterConfig(psf_sigma = 130)
+    @test occursin("130000 nm, is more than 1.5 times away from the 130 nm that detection was set to", only(_warnings(() -> analyze(SPARSE[1], wrong; verbose = 0))))
+    @test isempty(_warnings(() -> analyze(SPARSE[1], FilterConfig(psf_sigma = 0.14); verbose = 0)))
+    for (movie, cfg, text) in ((smld, SINGLE, "in its frames"), (SPARSE[1], wrong, "Widths are in microns"), (SPARSE[1], SINGLE, nothing)), dir in (mktempdir(),)
+        with_logger(() -> analyze(movie, cfg; outdir = dir, step_number = 2, verbose = SA.Verbosity.STANDARD), NullLogger())
+        report = read(joinpath(dir, only(filter(startswith("02"), readdir(dir))), "stats.md"), String)
+        @test text === nothing ? !occursin("Warning", report) : occursin(Regex("- \\*\\*Warning\\*\\*: .*$text"), report)
+    end
+end
+
 @testset "the filter's figures and reports show what :single removes" begin
     smld, _, _ = CROWDED
     kept = _kept(smld, SINGLE)

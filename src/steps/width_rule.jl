@@ -25,9 +25,11 @@ const _WIDTH_WINDOW = 1.5
 const _PRECISE_WIDTH = 0.1
 const _MIN_WIDTH_FITS = 20
 
-# The filter warns when the rule drops more than this share of the fits. A choice: molecules
-# spread evenly reach it at about 1 active molecule per um2 per frame.
+# The filter warns when the rule drops more than this share of a dataset, or of the fits in a tenth
+# of its frames, there no fewer than _MIN_DROPPED so that chance does not. Choices: molecules spread
+# evenly reach the share at about 1 active molecule per um2 per frame.
 const _LARGE_WIDE_SHARE = 0.25
+const _MIN_DROPPED = 10
 
 # Where a set of fits carries the PSF width that detection was set to, microns.
 const _SET_WIDTH_KEY = "detection_psf_sigma"
@@ -168,21 +170,50 @@ function _width_problem(rules, set_width)
         "($(join(first(bad, 10), ", "))$(length(bad) > 10 ? ", ..." : "")). $why"
 end
 
-# What the filter says before it applies the rule: that a width was not found, and, whatever the
-# measurement said, that the rule drops a large share of a dataset.
-function _warn_width_rules(emitters, rules, width)
-    problem = _width_problem(rules, width)
-    isempty(problem) || @warn "FilterConfig.psf_sigma: $problem The filter keeps every fit of these datasets; give the width in microns to filter them."
-    dropped, total = Dict{Int, Int}(), Dict{Int, Int}()
-    for e in emitters
-        total[e.dataset] = get(total, e.dataset, 0) + 1
-        dropped[e.dataset] = get(dropped, e.dataset, 0) + !_passes_width_rules(e, rules)
+"""
+    _width_warnings(smld, rules, cfg) -> Vector{String}
+
+What the filter says about the rule, in the log and in its stats.md: a given width far from the one
+detection was set to, a usual width that was not found, and, whatever the measurement said, a large
+share dropped from a dataset or from a tenth of its frames (focus can be lost in part of a movie).
+"""
+function _width_warnings(smld, rules, cfg)
+    out = String[]
+    nm(x) = "$(round(Int, 1000 * x)) nm"
+    set_width = _set_width(smld)
+    if cfg.psf_sigma isa Float64
+        set_width === nothing || set_width / _WIDTH_WINDOW <= cfg.psf_sigma <= set_width * _WIDTH_WINDOW || push!(
+            out, "The given width, $(nm(cfg.psf_sigma)), is more than $_WIDTH_WINDOW times away from the $(nm(set_width)) that detection was set to. Widths are in microns."
+        )
+    else
+        problem = _width_problem(rules, set_width)
+        isempty(problem) || push!(out, "$problem The filter keeps every fit of these datasets; give the width in microns to filter them.")
     end
-    large = sort!([d for d in keys(total) if dropped[d] > _LARGE_WIDE_SHARE * total[d]])
-    isempty(large) && return
-    shares = join(["$(round(Int, 100 * dropped[d] / total[d]))% of dataset $d (usual width $(join([round(Int, 1000 * r.rules[d].usual) for r in rules], " and ")) nm)" for d in first(large, 5)], ", ")
-    return @warn "FilterConfig.psf_sigma drops many fits as wider than a single molecule: $shares$(length(large) > 5 ? " and $(length(large) - 5) more datasets" : ""). " *
-        "Look at fit_quality.png and the detection overlay. Either the movie is crowded or shows a bright edge, or the usual width is wrong: molecules at several depths, or a wrong BoxerConfig psf_sigma."
+
+    # Fits and dropped fits of each dataset, in all frames (0) and in each tenth of them (1 to 10)
+    counts = Dict{Int, Matrix{Int}}()
+    lengths = get(smld.metadata, "frames_per_dataset", Int[])
+    frames(d) = d <= length(lengths) ? lengths[d] : smld.n_frames
+    for e in smld.emitters
+        c = get!(() -> zeros(Int, 2, 11), counts, e.dataset)
+        tenth = clamp(cld(10 * e.frame, frames(e.dataset)), 1, 10)
+        c[1, [1, tenth + 1]] .+= 1
+        _passes_width_rules(e, rules) || (c[2, [1, tenth + 1]] .+= 1)
+    end
+    large = String[]
+    for d in sort!(collect(keys(counts)))
+        share = [n >= (k == 1 ? 0 : _MIN_DROPPED) ? n / max(1, c) : 0.0 for (k, (c, n)) in enumerate(eachcol(counts[d]))]
+        k = share[1] > _LARGE_WIDE_SHARE ? 1 : argmax(share)
+        share[k] > _LARGE_WIDE_SHARE || continue
+        n = frames(d)
+        part = k == 1 ? "" : " in its frames $(((k - 2) * n) ÷ 10 + 1) to $(((k - 1) * n) ÷ 10)"
+        push!(large, "$(round(Int, 100 * share[k]))% of dataset $d$part (usual width $(join([nm(r.rules[d].usual) for r in rules], " and ")))")
+    end
+    isempty(large) || push!(
+        out, "The filter drops many fits as wider than a single molecule: $(join(first(large, 5), ", "))$(length(large) > 5 ? " and parts of $(length(large) - 5) more datasets" : ""). " *
+            "Look at fit_quality.png and the detection overlay. The movie is crowded, shows a bright edge or lost its focus, or the usual width is wrong: molecules at several depths, spots that are on in every frame, or a wrong width setting."
+    )
+    return out
 end
 
 # Whether each fit has no other fit of the same frame and dataset within 8 widths: farther away, a

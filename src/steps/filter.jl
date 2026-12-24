@@ -553,7 +553,7 @@ function _filter_smld(smld::BasicSMLD, cfg::FilterConfig)
         # including a 0.0 lower bound, is a deliberate choice and is always applied as given.
         psf = _resolve_psf_bounds(emitters, cfg, _set_width(smld))
         if psf !== nothing
-            psf.kind === :single && _warn_width_rules(emitters, psf.rules, cfg.psf_sigma === :single ? _set_width(smld) : cfg.psf_sigma)
+            psf.kind === :single && foreach(w -> @warn("FilterConfig.psf_sigma: $w"), _width_warnings(smld, psf.rules, cfg))
             mask .&= [_passes_psf(e, psf) for e in emitters]
         elseif !_has_width(first(emitters))
             @warn "FilterConfig.psf_sigma has no effect: emitter type $(typeof(emitters[1])) has no PSF-width field. " *
@@ -636,6 +636,7 @@ function _write_filter_stats(dir, cfg, n_before, n_after, t, smld)
         if psf !== nothing
             if psf.kind === :single
                 println(io, "- psf_sigma: $(repr(cfg.psf_sigma)) (up to the usual width + $(_num_label(_WIDTH_RULE_LIMIT)) uncertainties; $(_width_rule_text(psf.rules)))")
+                foreach(w -> println(io, "  - **Warning**: $w"), _width_warnings(smld, psf.rules, cfg))
             elseif cfg.psf_sigma === :auto
                 println(io, "- psf_sigma: :auto (mode ± 10%)")
             else
