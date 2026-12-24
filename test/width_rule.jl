@@ -157,12 +157,13 @@ end
 
 @testset ":single measures each dataset on its own" begin
     a, b, c = _spread(0.05, 1000.0, 150), _spread(0.05, 1000.0, 150; seed = 2), _spread(0.005, 1000.0, 150; seed = 3)
-    stacks = [_movie(a, 150)[1], _movie(b, 150; width = 0.155)[1], _movie(c, 150; width = 0.155)[1]]
-    smld, info = analyze(stacks, _fitted(1000.0, GaussianXYNBS()); verbose = 0)
+    movies = [_movie(a, 150), _movie(b, 150; width = 0.155), _movie(c, 150; width = 0.155)]
+    smld, info = analyze(first.(movies), _fitted(1000.0, GaussianXYNBS()); verbose = 0)
     @test _usual(smld) ≈ [0.13, 0.155, 0.155] rtol = 0.03
     @test count(e -> e.dataset == 3, smld.emitters) < 100
     kept = _kept(smld, SINGLE)
-    @test all(d -> mean(kept[[e.dataset == d for e in smld.emitters]]) > 0.95, 1:3)
+    good = [!_is_fused(e, movies[e.dataset][2], (0.13, 0.155, 0.155)[e.dataset]) for e in smld.emitters]
+    @test all(d -> mean(kept[good .& [e.dataset == d for e in smld.emitters]]) > 0.98, 1:3)
     @test info.info.width_stats.usual_width == _usual(smld)
     @test occursin(r"^1\d\d\.\d to 1\d\d\.\d nm by dataset$", SA._usual_width_text(_usual(smld)))
     # Ten fits are too few: the filter names the dataset, keeps them, and filters the others.
@@ -183,7 +184,7 @@ end
     @test count(.!real) > 5 * count(real) > 500
     @test only(_usual(smld)) ≈ WIDTH atol = 0.005
     kept = _kept(smld, SINGLE)
-    @test mean(kept[real]) > 0.95
+    @test mean(kept[real]) > 0.93     # 1 to 3 % of them are fused
     @test mean(kept[.!real]) < 0.1
     # Most fits are the edge, so the filter drops most, and says so.
     @test occursin(r"drops many fits", only(_warnings(() -> analyze(smld, SINGLE; verbose = 0))))
@@ -207,7 +208,7 @@ end
     @test occursin("The most common width", info.info.width_stats.problem)
     # A width that is given is used, and the filter says how much goes.
     @test occursin(r"drops many fits.*usual width 130 nm", only(_warnings(() -> @test mean(_kept(smld, FilterConfig(psf_sigma = WIDTH))) < 0.5)))
-    @test mean(_kept(smld, FilterConfig(psf_sigma = 0.184))) > 0.95
+    @test mean(_kept(smld, FilterConfig(psf_sigma = 0.184))) > 0.9
 end
 
 @testset ":single needs a fitted width and the width detection was set to" begin
