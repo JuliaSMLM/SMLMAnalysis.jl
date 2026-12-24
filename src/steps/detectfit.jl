@@ -390,14 +390,17 @@ function _detectfit_core(
             "$total_out_of_field outside the camera); returning an empty result."
     end
 
-    smld = BasicSMLD(emitters, camera, n_frames_per_dataset, n_datasets_val, Dict{String, Any}("frames_per_dataset" => frames_per_dataset))
+    set_width = cfg.boxer.psf_sigma
+    metadata = Dict{String, Any}("frames_per_dataset" => frames_per_dataset)
+    set_width === nothing || (metadata[_SET_WIDTH_KEY] = set_width)
+    smld = BasicSMLD(emitters, camera, n_frames_per_dataset, n_datasets_val, metadata)
 
     detect_info = DetectFitInfo(
         boxes_info = all_boxes_info, fit_info = all_fit_info,
         n_datasets = n_datasets_val, n_rois = total_rois, n_fits = total_fits,
         n_frames_per_dataset = n_frames_per_dataset, elapsed_s = t,
         selected_source_indices = selected_indices, n_nonfinite = n_nonfinite,
-        n_out_of_field = total_out_of_field
+        n_out_of_field = total_out_of_field, width_stats = _width_stats(smld, frames_per_dataset, set_width)
     )
 
     if dir !== nothing
@@ -763,7 +766,7 @@ function _save_detectfit_outputs!(
     end
 
     return if v >= Verbosity.STANDARD
-        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field)
+        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field, width_stats = detect_info.width_stats)
 
         # Generate detection overlay and save sample cache for filter step
         if sample_images !== nothing && sample_roi_batch !== nothing
@@ -780,7 +783,7 @@ function _save_detectfit_outputs!(
     end
 end
 
-function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0)
+function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, width_stats = nothing)
     emitters = smld.emitters
     n = length(emitters)
 
@@ -844,6 +847,7 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         pval_pass = sum(pvalue .> 0.001) / n
         println(io, "- pvalue > 0.001: $(round(100 * pval_pass, digits = 1))%")
         println(io, "- pvalue > 0.01: $(round(100 * sum(pvalue .> 0.01) / n, digits = 1))%")
+        width_stats === nothing || _write_width_stats(io, width_stats)
     end
 end
 
