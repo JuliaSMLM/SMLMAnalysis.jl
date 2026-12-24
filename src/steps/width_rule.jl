@@ -21,8 +21,9 @@ const _LEAST_WIDTH_SPREAD = 0.02
 const _WIDTH_WINDOW = 1.5
 
 # It is measured on fits whose width error is at most this share of the width, which leaves out
-# noise, and on no fewer than this many. Choices.
-const _PRECISE_WIDTH = 0.1
+# noise, and on no fewer than this many. Choices. A limit of 0.1 cut through the molecules of movies
+# with a high background, whose errors lie there, and kept the narrow ones.
+const _PRECISE_WIDTH = 0.2
 const _MIN_WIDTH_FITS = 20
 
 # The filter warns when the rule drops more than this share of a dataset, or of the fits in a tenth
@@ -41,7 +42,7 @@ _set_width(smld) = get(smld.metadata, _SET_WIDTH_KEY, nothing)
 The width of a single molecule in one dataset, in microns: `usual`, and `spread`, how much widths
 vary beyond the fits' own errors (motion, a PSF that changes over the field), at least 2 % of
 `usual`. A fit of width `w` and reported width error `e` passes when
-`w <= usual + 3 * hypot(e * (usual / w)^2, spread)`.
+`w <= usual + 3 * hypot(e * usual / w, spread)`.
 
 `spread` is NaN when the width could not be measured, and then every fit passes: `usual` is NaN
 when too few fits have a precise width near the one detection was set to, and otherwise the most
@@ -54,15 +55,14 @@ end
 
 _is_measured(rule::WidthRule) = isfinite(rule.spread)
 
-# The width error that a single molecule of the usual width would have with the light of this fit.
-# The reported error belongs to the fitted width and grows with it: with the photons N and the
-# background b per pixel held, the information on the width s of a Gaussian spot over a flat
-# background is proportional to N^2 / (b s^4), so its error grows as s^2. A spot of two molecules
-# would otherwise excuse itself by its own width. In a box of 9 pixels with the background fitted
-# too, the power is 2 to 2.4 for a width of 1.3 pixels and 2.8 to 3.3 for 1.7 (background 2 to 80).
-# The limit of 3 uncertainties holds while the error is below about a tenth of the width; above,
-# the scatter is skewed to wide spots and more single molecules fail (2 to 4 % at an error of 12 %).
-_single_error(usual, w, err) = err * (usual / w)^2
+# The width error of this fit, had it come out at the usual width: the same share of the width. The
+# reported error belongs to the fitted width and grows with it, so a spot of two molecules would
+# otherwise excuse itself by its own width. With the photons and the background held, the error grows
+# as the square of the width or faster. But noise that widens the fit of a single molecule also gives
+# it more photons (as the width to the power 1.1 to 1.4 in simulated movies), and its error then grows
+# only as the power 0.7 to 1.4. The square took the errors of such fits for too small and dropped up
+# to 8 % of the single molecules over a high background; the first power drops up to 3 %.
+_single_error(usual, w, err) = err * usual / w
 
 # How far a width lies above the usual one, in uncertainties. The filter's limit is 3. A width
 # whose error is not finite says nothing about the molecule: Inf, so it does not pass.

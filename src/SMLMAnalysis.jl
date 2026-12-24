@@ -16,7 +16,7 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(
             boxer=BoxerConfig(boxsize=9, psf_sigma=0.130),
-            fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
+            fitter=GaussMLEConfig(psf_model=GaussianXYNBS())),
         FilterConfig(photons=(500.0, Inf)),
         FrameConnectConfig(max_frame_gap=5),
         DriftConfig(degree=2, dataset_mode=:registered),

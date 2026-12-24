@@ -87,7 +87,7 @@ println("="^60)
     image_stacks, DetectFitConfig(
         camera = camera,
         boxer = BoxerConfig(boxsize = 7, min_photons = 300.0, psf_sigma = psf_sigma, backend = :auto),
-        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :auto),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :auto),
     ); outdir = OUTPUT_DIR, step_number = 1, verbose = Verbosity.STANDARD
 )
 

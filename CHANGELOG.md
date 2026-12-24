@@ -13,7 +13,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   single molecule by more than three uncertainties. The width of a single molecule is measured on
   each dataset, as the most common one within 1.5 times the `psf_sigma` that detection was set to; a
   number, `FilterConfig(psf_sigma = 0.13)`, gives it in microns. In simulated movies with 0.03 to 0.3
-  molecules per µm² per frame it removes about three quarters of such fits and at most 1.1 % of the
+  molecules per µm² per frame it removes about three quarters of such fits and at most 0.4 % of the
   others, where a cut on the p-value takes 17 % of the good fits at 0.3. The filter warns, in the
   log and in its `stats.md`, when the width is not found, when a given width is far from the detection
   setting, and when it drops more than a quarter of a dataset or of a tenth of its frames. Off by default; the filter
@@ -25,6 +25,13 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Changed
 
+- Requires GaussMLE 0.5 (was 0.4). Every fit runs until it has converged, where 0.4 took 20 steps and stopped short for some,
+  so positions, photons, widths, uncertainties and p-values change; p-values come from Pearson's chi-squared statistic. The default
+  `fitter` no longer sets `iterations = 20`, and nor should scripts: it is now a limit that some fits reach before they converge.
+  The GaussMLE change log lists the rest.
+- Requires SMLMBaGoL 0.5 (was 0.4). `BaGoLConfig` has the same settings. The number of molecules is closer to the truth when each blinks
+  many times: of 96 simulated molecules with about 100 blinks each it finds 95, where 0.4 found 99 to 105. A run takes longer,
+  26 s where 0.4 took 10 s on a small simulated movie, most of it for the posterior image.
 - `FilterConfig` throws `ArgumentError` at once for a `psf_sigma` symbol it does not know; the
   error came when the filter ran.
 

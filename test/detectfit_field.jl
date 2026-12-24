@@ -183,7 +183,7 @@ end
     cfg = DetectFitConfig(
         camera = IdealCamera(40, 32, 0.1),
         boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
-        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu)
     )
     stack(n) = repeat(_field_stack(12)[:, :, 1:1], 1, 1, n)
     samples(stacks) = mktempdir() do dir
@@ -206,7 +206,7 @@ end
 @testset "DetectFit warns when its camera differs from the pipeline's" begin
     cfg(cam) = DetectFitConfig(
         camera = cam, boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
-        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu)
     )
     cam, other = IdealCamera(40, 32, 0.1), IdealCamera(40, 32, 0.2)
     run(step_cam) = analyze([_field_stack(12)], AnalysisConfig(cfg(step_cam); camera = cam, verbose = Verbosity.SILENT))
@@ -218,7 +218,7 @@ end
     cfg = DetectFitConfig(
         camera = IdealCamera(40, 32, 0.1), path = "not_read.h5",
         boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
-        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu)
     )
     @test_logs (:warn, r"none are read from DetectFitConfig's path") match_mode = :any analyze(
         [_field_stack(12)], cfg; verbose = Verbosity.SILENT

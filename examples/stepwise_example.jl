@@ -71,7 +71,7 @@ println("="^60)
     image_stacks, DetectFitConfig(
         camera = camera,
         boxer = BoxerConfig(boxsize = 7, min_photons = 500.0, psf_sigma = psf_sigma, backend = :auto),
-        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :auto),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :auto),
     ); outdir = OUTPUT_DIR, step_number = 1, verbose = Verbosity.STANDARD
 )
 
@@ -201,7 +201,7 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(
             boxer = BoxerConfig(boxsize = 7, min_photons = 500.0, psf_sigma = psf_sigma, backend = :auto),
-            fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :auto)
+            fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :auto)
         ),
         FilterConfig(photons = (500.0, Inf), precision = (0.0, 0.015), pvalue = (1.0e-3, 1.0)),
         FrameConnectConfig(

@@ -106,14 +106,20 @@ end
 
 @testset "the error of a wide fit is not its own excuse" begin
     # Movies of single molecules of two widths with the same light: the error reported at the
-    # larger width, scaled to the smaller one, is at least the error reported there.
+    # larger width, scaled to the smaller one, lies between the errors reported there and here.
     fits(width, background) = _fit_movie(_spread(0.02, 1000.0, 100), 100; width, background)[1].emitters
     for background in (10.0, 50.0)
         narrow, wide = fits(0.13, background), fits(0.17, background)
         reported = median(e.σ_σ for e in narrow)
         scaled = median(SA._single_error(0.13, e.σ, e.σ_σ) for e in wide)
-        @test reported < scaled < 1.4 * reported
+        @test reported < scaled < 1.8 * reported
         @test median(e.σ_σ for e in wide) > 1.7 * reported
+        @test scaled < 0.8 * median(e.σ_σ for e in wide)
+        # Among molecules of one width, those that noise fits wide have more photons, so their error
+        # grows more slowly: scaled, it does not depend on the fitted width.
+        scaled = [SA._single_error(0.17, e.σ, e.σ_σ) for e in wide]
+        above = [e.σ > 0.17 for e in wide]
+        @test median(scaled[above]) ≈ median(scaled[.!above]) rtol = 0.1
     end
 end
 

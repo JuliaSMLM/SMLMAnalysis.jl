@@ -39,7 +39,7 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(
             boxer=BoxerConfig(boxsize=7, psf_sigma=0.13),
-            fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
+            fitter=GaussMLEConfig(psf_model=GaussianXYNBS())),
         FilterConfig(photons=(500.0, Inf), precision=(0.0, 0.007), pvalue=(1e-3, 1.0)),
         FrameConnectConfig(max_frame_gap=5, calibration=CalibrationConfig(clamp_k_to_one=true)),
         DriftConfig(degree=2),
@@ -63,7 +63,7 @@ The `analyze` function returns `(AnalysisResult, AnalysisInfo)` following the Ju
 ```julia
 DetectFitConfig(
     boxer = BoxerConfig(boxsize=7, min_photons=500.0, psf_sigma=0.13),
-    fitter = GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20),
+    fitter = GaussMLEConfig(psf_model=GaussianXYNBS()),
 )
 ```
 

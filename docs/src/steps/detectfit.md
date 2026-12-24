@@ -74,7 +74,7 @@ camera options:
 | field | default | meaning |
 |---|---|---|
 | `boxer` | `BoxerConfig(boxsize=9, psf_sigma=0.135)` | detection config (ROI size, expected PSF σ in µm) |
-| `fitter` | `GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)` | PSF-fit config (model, iterations) |
+| `fitter` | `GaussMLEConfig(psf_model=GaussianXYNBS())` | PSF-fit config. A fit runs until it has converged; `iterations` only caps its steps (default 100) |
 | `camera` | `nothing` | the camera; injected by `AnalysisConfig`, or set for standalone use |
 | `path` / `paths` | `nothing` | file-based sources (single file / one file per dataset) |
 | `dataset_frames` | `nothing` | frame ranges that split a single file into datasets |
@@ -99,7 +99,7 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(
             boxer  = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
-            fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20)),
+            fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
         # … subsequent steps …
     ],
 )
@@ -115,7 +115,7 @@ stepinfo(info, :detectfit).info    # the DetectFitInfo
 |---|---|
 | `n_rois` | candidate ROIs found by detection |
 | `n_fits` | raw fits returned by GaussMLE, one per fitted ROI, before cleanup |
-| `n_nonfinite` | fits removed because a fitted value was NaN or Inf |
+| `n_nonfinite` | fits removed because a fitted value or its uncertainty was NaN or Inf, as when a position ends at the limit of the fit |
 | `n_out_of_field` | fits removed because x or y lies outside the camera |
 | `n_datasets`, `n_frames_per_dataset` | dataset/frame structure of the result |
 | `width_stats` | the usual width, how many fits are wider, and how crowded the movie is (below) |

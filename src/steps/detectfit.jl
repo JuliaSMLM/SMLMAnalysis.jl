@@ -55,7 +55,7 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
 @kwdef struct DetectFitConfig <: SMLMCore.AbstractSMLMConfig
     # Embedded upstream configs
     boxer::SMLMBoxer.BoxerConfig = SMLMBoxer.BoxerConfig(boxsize = 9, psf_sigma = 0.135)
-    fitter::GaussMLEConfig = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20)
+    fitter::GaussMLEConfig = GaussMLEConfig(psf_model = GaussianXYNBS())
 
     # Camera (optional - injected by AnalysisConfig pipeline, required for standalone analyze())
     camera::Union{SMLMCore.AbstractCamera, Nothing} = nothing
@@ -829,7 +829,7 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "")
         println(io, "## Fit Parameters")
         println(io, "- psf_model: $(typeof(cfg.fitter.psf_model))")
-        println(io, "- iterations: $(cfg.fitter.iterations)")
+        println(io, "- iterations: at most $(cfg.fitter.iterations)")
         if isempty(emitters)
             println(io, "\nNo localizations remain after fit cleanup.")
             return
