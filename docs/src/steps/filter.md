@@ -140,7 +140,7 @@ The fitted width shows them. `psf_sigma = :single` keeps a fit when
 
 where ``\epsilon`` is the width error the fit reports, ``\sigma_0`` the usual width and ``s`` the
 spread of the widths beyond their errors. Both are measured on the data, on the fits with no other
-fit within 8 widths in their frame. ``s`` is at least 2 % of ``\sigma_0``, which keeps molecules up
+fit within 8 widths in their frame and a width error of at most 10 % of the width. ``s`` is at least 2 % of ``\sigma_0``, which keeps molecules up
 to about 200 nm out of focus. `stats.md` lists the values.
 
 ```julia
@@ -157,7 +157,9 @@ whenever the real PSF is not the model's.
 It cannot help in these cases:
 
 - **Dim molecules.** At about 200 photons the width is too uncertain to show a pair, unless the
-  background is very low.
+  background is very low. A wide PSF over a high background does the same to brighter ones: with a
+  PSF width of 1.7 pixels and 25 to 80 background photons per pixel, about 20 % of the fused fits
+  are found at 1,000 to 1,500 photons. No good fits are lost there.
 - **Pairs closer than about 1.2 widths** (150 nm) at 1,000 photons look like one molecule.
 - **Molecules spread over more than about ±200 nm in depth.** Those far out of focus are wider, and
   are removed with the pairs.

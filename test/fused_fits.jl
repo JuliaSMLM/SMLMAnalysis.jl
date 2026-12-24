@@ -76,6 +76,15 @@ filter_kept(smld, cfg) = analyze(smld, cfg; verbose = 0)[1].emitters
     polluted = SA._measure_width_rule(mixed, errors, all_isolated)
     @test polluted.usual ≈ 0.13 atol = 0.002
     @test polluted.spread ≈ 0.006 atol = 0.0015
+    # Twice as many dim fits and fits of noise, with widths of any size and large errors, as a low
+    # detection threshold lets through, move neither.
+    noise = 0.04 .+ 0.4 .* rand(rng, 40_000)
+    noisy = SA._measure_width_rule(vcat(widths(0.006), noise), vcat(errors, 0.05 .+ 0.1 .* rand(rng, 40_000)), trues(60_000))
+    @test noisy.usual ≈ 0.13 atol = 0.002
+    @test noisy.spread ≈ 0.006 atol = 0.0015
+    @test 20_000 <= noisy.n_isolated < 25_000
+    # Dim fits only: the 200 most precise are used.
+    @test SA._measure_width_rule(widths(0.006), 10 .* errors, all_isolated).n_isolated >= 200
     # Too few isolated fits: all are used. No usable width: no rule.
     @test SA._measure_width_rule(mixed, errors, [i <= 10 for i in 1:20_000]).n_isolated == 0
     @test SA._measure_width_rule([NaN, 0.1, -1.0], [0.01, 0.0, 0.01], trues(3)) === nothing
@@ -151,7 +160,8 @@ end
 @testset "the detection report on crowding" begin
     smld, info, fused = CROWDED
     s = info.info.fused_fits
-    @test s.density ≈ length(smld.emitters) / (FIELD^2 * 150) rtol = 1.0e-6
+    @test 0.8 < s.counted < 0.95
+    @test s.density ≈ s.counted * length(smld.emitters) / (FIELD^2 * 150) rtol = 1.0e-6
     @test s.local_density ≈ s.density rtol = 0.15
     @test 1 / 1.5 < s.expected_fused / mean(fused) < 1.5
     @test s.usual_width ≈ WIDTH atol = 0.003
@@ -164,6 +174,19 @@ end
     @test sparse.isolated_low_pvalue < 0.01
     @test !SA._pvalue_unusable(sparse)
     @test sparse.n_isolated > 500
+
+    # Three false fits per molecule, wide ones in a row as on the edge of the illuminated area and
+    # narrow ones with large errors as in noise, do not count as molecules.
+    truth = SPARSE[1]
+    extra = map(1:(3 * length(truth.emitters))) do i
+        f = deepcopy(truth.emitters[mod1(i, length(truth.emitters))])
+        f.x, f.y = isodd(i) ? (5.0 + 0.1 * randn(), FIELD * rand()) : (FIELD * rand(), FIELD * rand())
+        f.σ, f.σ_σ = isodd(i) ? (0.3, 0.01) : (0.13 * rand(), 0.08)
+        f
+    end
+    cluttered = SA._fused_fit_stats(SA.BasicSMLD(vcat(truth.emitters, extra), truth.camera, 400, 1), 400, WIDTH)
+    @test cluttered.density ≈ sparse.density rtol = 0.05
+    @test isempty(SA._crowding_warnings(cluttered))
 
     # Molecules on a tenth of the image: the average density hides the crowding.
     patch = deepcopy(CROWDED[1])
@@ -187,7 +210,7 @@ end
         step = joinpath(dir, only(filter(startswith("01"), readdir(dir))))
         report = read(joinpath(step, "stats.md"), String)
         for line in (
-                r"## Crowding and Fused Fits", r"Fits per µm² per frame\*\*: 0\.\d+ over the image, 0\.\d+ around",
+                r"## Crowding and Fused Fits", r"Active molecules per µm² per frame\*\*: 0\.\d+ over the image, 0\.\d+ around",
                 r"holding two or more molecules\*\*: about \d+\.\d%", r"Usual width of a single molecule\*\*: 1[23]\d",
                 r"wider than a single molecule\*\*: \d+\.\d%", r"p-value below 0\.001 among isolated", r"\*\*Warning\*\*: Crowded",
             )

@@ -214,9 +214,11 @@ end
 What the fits of a movie say about crowding, for the detection report. Shares are between 0 and
 1; a value that cannot be measured is NaN.
 
-- `density`: fits per square micron per frame, over the whole image and all frames.
-- `local_density`: the same around the average fit. In a movie whose molecules lie on part of
+- `density`: active molecules per square micron per frame, over the whole image and all frames.
+  Counts the fits that have the width of a single molecule, measured to within 20 %.
+- `local_density`: the same around the average molecule. In a movie whose molecules lie on part of
   the image, or in clusters, it is higher, and it is the one that decides how many are fused.
+- `counted`: share of the fits that the densities count.
 - `expected_fused`: share of fits expected to hold two or more molecules, from `local_density`.
 - `usual_width`, `width_spread`: the width rule measured on the fits, microns (the mean of the
   two axes for a model with two widths).
@@ -227,6 +229,7 @@ What the fits of a movie say about crowding, for the detection report. Shares ar
 @kwdef struct FusedFitStats
     density::Float64 = NaN
     local_density::Float64 = NaN
+    counted::Float64 = NaN
     expected_fused::Float64 = NaN
     usual_width::Float64 = NaN
     width_spread::Float64 = NaN

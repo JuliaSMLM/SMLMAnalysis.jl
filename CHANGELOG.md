@@ -15,10 +15,10 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   1 % of the others, where a cut on the p-value takes up to 17 % of the good fits at 0.3 molecules
   per µm² per frame. Off by default; the filter guide says where it cannot help.
 - The detection report (`stats.md`, `DetectFitInfo.fused_fits`) says how crowded the movie is: the
-  density of fits, the share of fits expected to hold two molecules, the usual width, the share
+  density of active molecules, the share of fits expected to hold two molecules, the usual width, the share
   `psf_sigma = :single` would remove, and whether the p-value of single molecules can be used as a
   filter. The step warns when more than 6 % of the fits are expected to hold two molecules, and
-  again above 15 %. The localizations do not change.
+  again above 12.5 %. The localizations do not change.
 
 ### Changed
 

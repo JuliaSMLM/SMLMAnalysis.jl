@@ -12,6 +12,14 @@ const _ISOLATED_WIDTHS = 8
 # With fewer isolated fits than this, the usual width is measured on all fits.
 const _MIN_ISOLATED = 50
 
+# The usual width and its spread are measured on fits whose reported width error is at most this
+# share of the width. Dim fits and fits of noise have widths of any size with errors of a third of
+# the width or more; where they are many, as with a low detection threshold, they would set the
+# spread, and the rule would then remove nothing. When few fits are this precise, the
+# 200 most precise ones are used.
+const _PRECISE_WIDTH = 0.1
+const _MIN_PRECISE = 200
+
 # The least spread of the widths, as a share of the usual width. The spread is measured on the
 # narrow side, but depth only widens: a molecule 200 nm out of focus is about 6 % wider (NA 1.4),
 # which is three times this value. Smaller values drop such molecules when they are bright;
@@ -26,9 +34,10 @@ const _WIDTH_RULE_LIMIT = 3.0
 
 The width of single molecules measured on one set of fits by `_measure_width_rule`, in microns:
 `usual`, the most common fitted width, and `spread`, how much widths vary beyond the errors the
-fits report (depth, motion, a PSF that changes over the field), at least 2 % of `usual`. A fit of width `w` and reported
-width error `e` passes when `w <= usual + 3 * hypot(e, spread)`. `n_isolated` counts the isolated
-fits both were measured on; 0 means that there were too few and all fits were used.
+fits report (depth, motion, a PSF that changes over the field), at least 2 % of `usual`. A fit of
+width `w` and reported width error `e` passes when `w <= usual + 3 * hypot(e, spread)`.
+`n_isolated` counts the isolated fits both were measured on, those with a precise width; 0 means
+that too few fits were isolated and the others were used too.
 """
 struct WidthRule
     usual::Float64
@@ -69,21 +78,24 @@ end
 """
     _measure_width_rule(widths, errors, isolated) -> Union{WidthRule, Nothing}
 
-Measure the usual width and its spread on the `isolated` fits (a Bool per fit), or on all fits
-when fewer than $_MIN_ISOLATED are isolated. Fits without a positive finite width and error are
-left out; `nothing` when none is left.
+Measure the usual width and its spread on the `isolated` fits (a Bool per fit) whose width error
+is at most $(round(Int, 100 * _PRECISE_WIDTH)) % of the width, or on the $_MIN_PRECISE most precise when fewer are. When fewer than
+$_MIN_ISOLATED fits are isolated, all fits count as isolated. Fits without a positive finite width
+and error are left out; `nothing` when none is left.
 """
 function _measure_width_rule(widths, errors, isolated)
     good = [isfinite(w) && w > 0 && isfinite(e) && e > 0 for (w, e) in zip(widths, errors)]
     any(good) || return nothing
-    use = good .& isolated
-    n_isolated = count(use)
-    n_isolated < _MIN_ISOLATED && (use = good; n_isolated = 0)
-    w = Float64.(widths[use])
-    e = Float64.(errors[use])
+    enough = count(good .& isolated) >= _MIN_ISOLATED
+    use = findall(enough ? good .& isolated : good)
+    relative = errors[use] ./ widths[use]
+    n = max(count(<=(_PRECISE_WIDTH), relative), min(_MIN_PRECISE, length(use)))
+    precise = use[partialsortperm(relative, 1:n)]
+    w = Float64.(widths[precise])
+    e = Float64.(errors[precise])
     usual = _half_sample_center(sort(w))
     spread = max(_extra_width_spread(w, e, usual), _LEAST_WIDTH_SPREAD * usual)
-    return WidthRule(usual, spread, n_isolated)
+    return WidthRule(usual, spread, enough ? n : 0)
 end
 
 """
@@ -152,14 +164,21 @@ _passes_width_rules(e, rules) =
 
 # Two molecules within this many squared widths of area of each other, or fewer, end up in one
 # fit: the share of fused fits is about 1 - exp(-area * density). Measured on simulated movies
-# (0.02 to 0.8 fits per um2 per frame, widths of 0.09 and 0.13 um, background 2 to 50): right
-# within a factor of 1.5 for molecules of exponentially distributed brightness.
+# (0.02 to 0.8 fits per um2 per frame, widths of 0.9 and 1.3 pixels, background 2 to 50): right
+# within a factor of 1.5 for molecules of exponentially distributed brightness. Two to three times
+# too high for a width of 1.7 pixels in a box of 9 pixels, which such pairs do not fit in.
 const _FUSION_AREA_WIDTHS2 = 40
 
-# Expected shares of fused fits above which the detection report warns: about 0.1 and 0.25 fits
-# per um2 per frame at a PSF width of 0.13 um.
+# The density counts the fits that look like one molecule: they pass the width rule, and their
+# width error is at most this share of the width. Fits of noise, of uneven background and of the
+# edge of the illuminated area do not, and can outnumber the molecules.
+const _COUNTED_WIDTH_ERROR = 0.2
+
+# Expected shares of fused fits above which the detection report warns: about 0.1 and 0.25 active
+# molecules per um2 per frame at a PSF width of 0.13 um. Of the latter, 0.2 are counted, since
+# fused fits are not.
 const _FUSED_SHARE_WARNING = 0.06
-const _FUSED_SHARE_CLUSTER_WARNING = 0.15
+const _FUSED_SHARE_CLUSTER_WARNING = 0.125
 
 """
     _fused_fit_stats(smld, n_frames_total, default_width) -> FusedFitStats
@@ -171,31 +190,33 @@ function _fused_fit_stats(smld::BasicSMLD, n_frames_total::Int, default_width::R
     emitters = smld.emitters
     (isempty(emitters) || n_frames_total < 1) && return FusedFitStats()
     xe, ye = smld.camera.pixel_edges_x, smld.camera.pixel_edges_y
-    density = length(emitters) / ((last(xe) - first(xe)) * (last(ye) - first(ye)) * n_frames_total)
-
     rules = _width_rules(emitters)
-    width = isempty(rules) ? Float64(default_width) : mean(r.rule.usual for r in rules)
-    isfinite(width) && width > 0 || return FusedFitStats(; density)
-    near, far = _ISOLATED_WIDTHS * width, 2 * _ISOLATED_WIDTHS * width
-    neighbors = _frame_neighbors(emitters, near, far)
+    passes = [_passes_width_rules(e, rules) for e in emitters]      # all, without a free width
+    precise = [all(r -> getproperty(e, r.error) <= _COUNTED_WIDTH_ERROR * getproperty(e, r.width), rules) for e in emitters]
+    molecules = emitters[passes .& precise]
+    counted = length(molecules) / length(emitters)
+    density = length(molecules) / ((last(xe) - first(xe)) * (last(ye) - first(ye)) * n_frames_total)
 
-    # The density a fit sees: neighbors in the ring from `near` to `far`, for fits whose ring
-    # lies inside the image. Too few such fits (a small image): the average over the image.
-    inner = [first(xe) + far <= e.x <= last(xe) - far && first(ye) + far <= e.y <= last(ye) - far for e in emitters]
+    width = isempty(rules) ? Float64(default_width) : mean(r.rule.usual for r in rules)
+    isfinite(width) && width > 0 || return FusedFitStats(; density, counted)
+    near, far = _ISOLATED_WIDTHS * width, 2 * _ISOLATED_WIDTHS * width
+
+    # The density a molecule sees: neighbors in the ring from `near` to `far`, for those whose
+    # ring lies inside the image. Too few of them (a small image): the average over the image.
+    inner = [first(xe) + far <= e.x <= last(xe) - far && first(ye) + far <= e.y <= last(ye) - far for e in molecules]
     local_density = count(inner) < _MIN_ISOLATED ? density :
-        mean(view(neighbors.n_between, findall(inner))) / (pi * (far^2 - near^2))
+        mean(view(_frame_neighbors(molecules, near, far).n_between, findall(inner))) / (pi * (far^2 - near^2))
 
     is_3d = hasproperty(first(emitters), :z)   # their width depends on depth: not calibrated
     expected_fused = is_3d ? NaN : 1 - exp(-_FUSION_AREA_WIDTHS2 * width^2 * local_density)
 
-    passes = isempty(rules) ? trues(length(emitters)) : [_passes_width_rules(e, rules) for e in emitters]
-    isolated = neighbors.nearest .> near
+    isolated = _frame_neighbors(emitters, near, near).nearest .== Inf
     low = NaN
     if _has_pvalue(emitters) && any(isolated .& passes)
         low = mean(emitters[i].pvalue < 1.0e-3 for i in findall(isolated .& passes))
     end
     return FusedFitStats(;
-        density, local_density, expected_fused,
+        density, local_density, counted, expected_fused,
         usual_width = isempty(rules) ? NaN : width,
         width_spread = isempty(rules) ? NaN : mean(r.rule.spread for r in rules),
         wide = isempty(rules) ? NaN : 1 - mean(passes),
@@ -229,9 +250,9 @@ function _write_fused_fit_stats(io::IO, s::FusedFitStats)
     pct(x) = "$(round(100 * x, digits = 1))%"
     println(io, "")
     println(io, "## Crowding and Fused Fits")
-    println(io, "- **Fits per µm² per frame**: $(round(s.density, sigdigits = 3)) over the image, $(round(s.local_density, sigdigits = 3)) around the average fit")
+    println(io, "- **Active molecules per µm² per frame**: $(round(s.density, sigdigits = 3)) over the image, $(round(s.local_density, sigdigits = 3)) around the average molecule ($(pct(s.counted)) of the fits have the width of one molecule and are counted)")
     isnan(s.expected_fused) ||
-        println(io, "- **Expected share of fits holding two or more molecules**: about $(pct(s.expected_fused)), from the density around the average fit")
+        println(io, "- **Expected share of fits holding two or more molecules**: about $(pct(s.expected_fused)), from the density around the average molecule")
     if isnan(s.usual_width)
         println(io, "- **Width rule**: not available, the fits have no free width")
     else
