@@ -221,26 +221,40 @@ function detectfit(
     )
 end
 
-# How to get the counts of a 16-bit TIFF from what TiffImages returns; named in two messages.
-const _TIFF_COUNTS = "Array(reinterpret(UInt16, stack))"
+# How to get the counts of a TIFF from what TiffImages returns, by the bytes of a pixel.
+_tiff_counts(bytes) = "Array(reinterpret($(get(Dict(1 => "UInt8", 4 => "Float32"), bytes, "UInt16")), stack))"
+
+# Whether the camera takes pixel values as photons: an IdealCamera, or a camera without offset and gain.
+_takes_photons(camera) = camera isa IdealCamera || (all(iszero, camera.offset) && all(isone, camera.gain))
+
+const _COUNTS_ADVICE = "For the counts a camera writes, give an SCMOSCamera with its read noise, offset, gain and quantum efficiency; " *
+    "photons, background and p-values are wrong without them."
+
+# What to say when a camera's counts come with a camera that takes them for photons; empty when they
+# do not. Counts are recognized by their type or by coming from a microscope's file.
+function _counts_problem(camera, images, from_file)
+    (from_file || eltype(images) <: Unsigned) && _takes_photons(camera) || return ""
+    source = from_file ? "the images come from a camera file" : "the images are unsigned integers, as cameras write them"
+    kind = camera isa IdealCamera ? "an IdealCamera" : "a camera with offset 0 and gain 1"
+    return "$source, but $kind takes pixel values as photons. $_COUNTS_ADVICE" * (from_file ? "" : " Images that hold photons can be given as Float32.")
+end
 
 # Fits of single molecules have p-values spread evenly from 0 to 1. Neighbors, a PSF unlike the
 # model and most errors of a calibration lower them. Only images less noisy than the camera model
 # says raise them: with the camera's offset taken for light, or averaged or smoothed. A median above
-# this value, over at least _MIN_NOISE_FITS fits, is worth a warning. Choices.
+# this value, over at least _MIN_NOISE_FITS fits, is worth a warning. Below about 1 photon of
+# background per pixel most pixels hold none, and right fits have such p-values too. Choices.
 const _LOW_NOISE_PVALUE = 0.95
 const _MIN_NOISE_FITS = 50
+const _MIN_NOISE_BACKGROUND = 1.0
 
-# What speaks against the camera describing the images; empty when nothing does.
-function _camera_problem(emitters, camera, written_by_camera)
-    ideal = camera isa IdealCamera
-    advice = ideal ? "An IdealCamera takes pixel values as photons. For the counts a camera writes, give an SCMOSCamera with its " *
-        "read noise, offset, gain and quantum efficiency; photons, background and p-values are wrong without one." :
+# What to say when images are less noisy than the camera model allows; empty when they are not.
+function _noise_problem(emitters, camera)
+    length(emitters) >= _MIN_NOISE_FITS && _has_pvalue(emitters) || return ""
+    median(e.pvalue for e in emitters) > _LOW_NOISE_PVALUE && median(e.bg for e in emitters) >= _MIN_NOISE_BACKGROUND || return ""
+    advice = _takes_photons(camera) ? "Raw counts with their offset are. $_COUNTS_ADVICE" :
         "Check the camera's offset, gain and read noise, and that the images are neither averaged nor smoothed."
-    ideal && written_by_camera && return "the images are unsigned integers, as cameras write them. $advice Images that hold photons can be given as Float32."
-    length(emitters) >= _MIN_NOISE_FITS && _has_pvalue(emitters) && median(e.pvalue for e in emitters) > _LOW_NOISE_PVALUE &&
-        return "the images are less noisy than the camera model says (median p-value of the fits above $_LOW_NOISE_PVALUE). $advice"
-    return ""
+    return "the images are less noisy than the camera model says (median p-value of the fits above $_LOW_NOISE_PVALUE). $advice"
 end
 
 # Shared core for both the in-memory and file-based detectfit paths. `image_stacks`
@@ -253,7 +267,7 @@ function _detectfit_core(
         image_stacks, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig;
         outdir::Union{String, Nothing}, dir::Union{String, Nothing},
         v::Int, checkpoint::Int, n_datasets_val::Int,
-        selected_indices::Union{Vector{Int}, Nothing}
+        selected_indices::Union{Vector{Int}, Nothing}, from_file::Bool = false
     )
     # Process each dataset. Each dataset's fit yields an already-concretely-typed
     # emitter vector (BasicSMLD{T,E} is parametric); collect those per-dataset
@@ -265,7 +279,7 @@ function _detectfit_core(
     total_rois = 0
     total_fits = 0
     total_out_of_field = 0
-    written_by_camera = false    # a dataset of unsigned integers, as cameras write
+    counts_problem = ""          # a camera's counts given as photons; said once, before the fits
     brightest = -Inf             # largest pixel of the datasets in which nothing was detected
 
     # Collect info from each dataset (tuple-pattern)
@@ -293,7 +307,10 @@ function _detectfit_core(
             n_frames_ds = size(images, 3)
             n_frames_per_dataset = max(n_frames_per_dataset, n_frames_ds)
             push!(frames_per_dataset, n_frames_ds)
-            written_by_camera |= eltype(images) <: Unsigned
+            if isempty(counts_problem)
+                counts_problem = _counts_problem(camera, images, from_file)
+                isempty(counts_problem) || @warn "detectfit: $counts_problem"
+            end
 
             v >= Verbosity.PROGRESS && @info "  Dataset $ds: $(size(images)) images"
 
@@ -404,7 +421,7 @@ function _detectfit_core(
                 "BoxerConfig (psf_sigma, min_photons) and the camera calibration." *
                 (
                 0 < brightest <= 1 ? " No pixel is above $(round(brightest, sigdigits = 3)): a TIFF opened with TiffImages holds " *
-                    "gray values from 0 to 1, and $_TIFF_COUNTS gives the counts of a 16-bit file." : ""
+                    "gray values from 0 to 1, and $(_tiff_counts(2)) gives the counts of a 16-bit file." : ""
             )
         )
     end
@@ -420,7 +437,7 @@ function _detectfit_core(
             "$total_out_of_field outside the camera); returning an empty result."
     end
 
-    problem = _camera_problem(emitters, camera, written_by_camera)
+    problem = isempty(counts_problem) ? _noise_problem(emitters, camera) : ""
     isempty(problem) || @warn "detectfit: $problem"
 
     set_width = cfg.boxer.psf_sigma
@@ -502,7 +519,7 @@ function detectfit(
     image_stacks = (_load_source(source, v) for source in sources)
     return _detectfit_core(
         image_stacks, camera, cfg; outdir = outdir, dir = dir, v = v, checkpoint = checkpoint,
-        n_datasets_val = n_datasets_val, selected_indices = selected_indices
+        n_datasets_val = n_datasets_val, selected_indices = selected_indices, from_file = true
     )
 end
 

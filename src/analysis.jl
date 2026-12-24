@@ -131,7 +131,7 @@ end
 _pixel_type_hint(data) = ""
 _pixel_type_hint(data::Vector{<:AbstractArray{<:Any, 3}}) = isempty(data) ? "" : _pixel_type_hint(first(data))
 _pixel_type_hint(data::AbstractArray{T, 3}) where {T} = T <: Real ? "" :
-    "; its pixels are not numbers. For a 16-bit TIFF opened with TiffImages, $_TIFF_COUNTS gives the counts"
+    "; its pixels are not numbers. For a TIFF opened with TiffImages, $(_tiff_counts(sizeof(T))) gives the counts"
 
 """Apply ROI cropping to data."""
 function _apply_roi(data::Vector{<:AbstractArray{<:Real, 3}}, roi)

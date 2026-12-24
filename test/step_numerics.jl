@@ -307,7 +307,7 @@ end
 
 @testset "the drift report does not judge a correction by its residual correlation" begin
     # It sees only a trend linear in frame number, which every fit removes, and preferred wrong
-    # corrections. The report points to the entropy.
+    # corrections.
     m = SMLMDriftCorrection.LegendrePolynomial(2, 2, 100; degree = 1)
     rc = (
         intra_summary = (mean_abs_corr_x = 0.012, mean_abs_corr_y = 0.034, mean_abs_corr_z = nothing),
@@ -327,12 +327,14 @@ end
         SMLMAnalysis._write_drift_stats(dir, DriftConfig(), m, 1.0, 10.0, [0.0, 0.0], 100, true, 0, info)
         report = read(joinpath(dir, "stats.md"), String)
         @test !occursin(r"residual|correlation|corr_"i, report)
-        @test occursin("- **Final entropy**: -2.0 (lower is better between settings on the same data)", report)
+        @test occursin("- **Final entropy**: -2.0\n", report)
+        # A higher degree lowers the entropy also when it follows noise, so no advice on that either.
+        @test !occursin("lower is better", report)
 
         SMLMAnalysis._save_drift_residual_variance(dir, smld, 0)
         @test isfile(joinpath(dir, "drift_residual_variance.png"))
         text = read(joinpath(dir, "residual_variance.md"), String)
         @test !occursin(r"corr[ _|]", text)
-        @test occursin("the final entropy in stats.md", text)
+        @test occursin("does not show that the correction is right", text) && !occursin("entropy", text)
     end
 end
