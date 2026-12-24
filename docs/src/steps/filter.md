@@ -174,6 +174,7 @@ brightness varies, with at most 0.4 % of the good fits. Above 1 bright molecule 
 change nearly every width, and it removes about half. It finds little where most fits are fused, because these then
 set the usual width: in dense clusters, with 2 or more molecules on at a time within 100 nm, and from 3 bright molecules
 per µm² per frame. A usual width in `stats.md` well above the detection setting is the sign.
+The [intensity filter](intensityfilter.md) after it finds many of the pairs that lie on top of each other.
 
 **What it costs.** Of molecules with only 200 photons it takes 2 to 7 % of the good fits, because the scatter
 of a width with a large error is skewed to wide spots; over a background of 50 photons per pixel no such fit

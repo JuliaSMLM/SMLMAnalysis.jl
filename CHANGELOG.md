@@ -101,7 +101,8 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - The frame connection report prints the calibration's warning whenever there is one; it did so only when the
   calibration was skipped.
 - The intensity filter's page no longer calls its estimate of the share of doubles unbiased, nor says to drop the
-  filter when it is near zero. It gives the shares of doubles and of single molecules that the filter removes.
+  filter when it is near zero. It gives the shares of doubles and of single molecules that the filter removes, and
+  says to put the width filter, `FilterConfig(psf_sigma = :single)`, before it.
 - The photobleaching fit in the DetectFit `stats.md` and on the localizations-per-frame plots counts frames without a localization as zero, and its offset and amplitude are reported to three digits, not whole numbers. It left them out, so sparse data seemed to level off near one localization per frame: the fit gave a false offset, and a decay rate that was too high.
 - Drift correction reports the acquisition's own dataset count when `chunk_frames` or `n_chunks` splits a `:continuous` dataset; `stats.md` and the step summary counted each chunk as a dataset. Reports and plots say "chunk" for `chunk_frames` as they did for `n_chunks`.
 - Drift correction warns when `chunk_frames` or `n_chunks` is set with `dataset_mode = :registered` (the default), where they have no effect.
