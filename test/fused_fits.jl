@@ -178,9 +178,10 @@ end
 end
 
 @testset "a bright edge of the illuminated area is not the usual width" begin
-    # 20 to 30 wide fits of the edge in every frame, one or two molecules.
+    # 20 to 30 wide fits of the edge in every frame, one or two molecules. The molecules lie at
+    # least 1 µm inside it: closer, the uneven background widens the spot of a single one too.
     lit = [5.0 + 95.0 / (1 + exp(hypot(i - 50, j - 50) - 35)) for i in 1:PIXELS, j in 1:PIXELS]
-    molecules = _spread(0.05, 1000.0, 150; radius = 3.0)
+    molecules = _spread(0.07, 1000.0, 150; radius = 2.5)
     smld, info, _, by_frame = _fit_movie(molecules, 150; background = lit, min_photons = 300.0)
     real = [any(m -> hypot(m.x - e.x, m.y - e.y) < 0.05, by_frame[e.frame]) for e in smld.emitters]
     @test count(.!real) > 5 * count(real) > 500
@@ -190,7 +191,7 @@ end
     s = info.info.fused_fits
     @test s.usual_width ≈ WIDTH atol = 0.005
     @test s.density ≈ length(molecules) / (FIELD^2 * 150) rtol = 0.15
-    @test s.expected_fused < 0.05
+    @test s.expected_fused < 0.06
 end
 
 @testset ":single without a fitted width says so and keeps every fit" begin
