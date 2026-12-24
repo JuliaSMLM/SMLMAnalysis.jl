@@ -95,6 +95,9 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 - The README, the tutorial and the data-loading example use an `SCMOSCamera` for the counts of a camera; they used an
   `IdealCamera`, which takes them for photons. They show how to load a TIFF.
+- The drift report no longer gives the residual correlation, nor the figure its bars. It sees only a trend linear in
+  frame number, which every fit removes, so it could prefer a wrong correction. The report says to compare the final
+  entropy between settings instead.
 - The frame connection report prints the calibration's warning whenever there is one, such as that molecules seem to
   move; it did so only when the calibration was skipped.
 - The intensity filter's page no longer calls its estimate of the share of doubles unbiased, nor says to drop the

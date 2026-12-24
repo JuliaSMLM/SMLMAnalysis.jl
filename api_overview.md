@@ -439,7 +439,7 @@ struct DriftInfo
     entropy::Float64
     history::Vector{Float64}
     roi_indices
-    residual_correlation
+    residual_correlation    # linear trend only; not a measure of how good the correction is
     dataset_mode::Symbol
     chunk_frames::Int
     n_chunks::Int

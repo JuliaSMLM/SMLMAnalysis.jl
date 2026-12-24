@@ -304,3 +304,35 @@ end
     @test !occursin("Warning", report(result(true, "")))
     @test occursin("- **Status**: skipped ($moving)", report(result(false, moving)))
 end
+
+@testset "the drift report does not judge a correction by its residual correlation" begin
+    # It sees only a trend linear in frame number, which every fit removes, and preferred wrong
+    # corrections. The report points to the entropy.
+    m = SMLMDriftCorrection.LegendrePolynomial(2, 2, 100; degree = 1)
+    rc = (
+        intra_summary = (mean_abs_corr_x = 0.012, mean_abs_corr_y = 0.034, mean_abs_corr_z = nothing),
+        intra_per_dataset = [(dataset = d, n_locs = 500, corr_x = 0.01, corr_y = 0.03) for d in 1:2],
+        inter = (corr_x = 0.02, corr_y = 0.05, corr_z = nothing),
+    )
+    rng = Xoshiro(1)
+    emitters = [
+        SMLMAnalysis.Emitter2DFit{Float64}(
+            1 + (i % 10) + 0.01 * randn(rng), 5 + 0.01 * randn(rng), 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0;
+            frame = rand(rng, 1:100), dataset = 1 + i % 2
+        ) for i in 1:1000
+    ]
+    smld = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(128, 128, 0.1), 100, 2)
+    mktempdir() do dir
+        info = (history = Float64[], entropy = -2.0, residual_correlation = rc)
+        SMLMAnalysis._write_drift_stats(dir, DriftConfig(), m, 1.0, 10.0, [0.0, 0.0], 100, true, 0, info)
+        report = read(joinpath(dir, "stats.md"), String)
+        @test !occursin(r"residual|correlation|corr_"i, report)
+        @test occursin("- **Final entropy**: -2.0 (lower is better between settings on the same data)", report)
+
+        SMLMAnalysis._save_drift_residual_variance(dir, smld, 0)
+        @test isfile(joinpath(dir, "drift_residual_variance.png"))
+        text = read(joinpath(dir, "residual_variance.md"), String)
+        @test !occursin(r"corr[ _|]", text)
+        @test occursin("the final entropy in stats.md", text)
+    end
+end
