@@ -67,8 +67,8 @@ pay only for the criteria you set.
   that hold two molecules (see [Two molecules fitted as one](@ref)). One number is the width of a
   single molecule, for the same rule.
 - `z`, `sigma_z` — axial position and axial precision (microns) for 3D fits;
-  the axial analogs of `photons`-window and `precision`. The `z` window is
-  handy to drop localizations railed to the z-grid edge.
+  the axial analogs of `photons`-window and `precision`. The `z` window keeps the depths
+  where the PSF is calibrated. Fits that end at a limit of z are removed by detection already.
 
 When emitters have no p-value (for example, frame-connected, BaGoL, or loaded
 `Emitter2DFit`/`Emitter3DFit` output), `pvalue` warns and has no effect. Other
@@ -121,9 +121,7 @@ info.info.n_after / info.info.n_before    # acceptance fraction
 Sanity checks: inspect `fit_quality.png` and confirm the threshold lines sit on
 the *shoulders* of each distribution, not through its peak — a filter that
 removes most of the data is usually mis-set (e.g. a precision ceiling tighter
-than the fits can achieve, or a photon floor above the median). For 3D data a
-spike at the edge of the `z` panel signals grid-railed degenerate fits that the
-`z` window should remove. The per-criterion `detailed_stats.md` (DETAILED
+than the fits can achieve, or a photon floor above the median). The per-criterion `detailed_stats.md` (DETAILED
 verbosity) shows which single criterion is responsible for most of the loss.
 
 ## Two molecules fitted as one
@@ -136,13 +134,14 @@ detection report states how crowded a movie is (see [Detection and fitting](dete
 The fitted width shows them. `psf_sigma = :single` keeps a fit when
 
 ```math
-\sigma \le \sigma_0 + 3 \sqrt{\left(\epsilon \, \frac{\sigma_0}{\sigma}\right)^2 + s^2}
+\frac{\sigma}{\sigma_0} - 1 \le 3 \sqrt{\left(\frac{\epsilon}{\sigma}\right)^2 + \left(\frac{s}{\sigma_0}\right)^2}
 ```
 
 where ``\sigma_0`` is the usual width of a single molecule, ``\epsilon`` the width error the fit
-reports, and ``s`` the spread of the widths beyond their errors. The error of a width grows with
-the width, about in proportion among fits of single molecules, so the factor turns the reported error into
-the one at the usual width. Without it, a wide spot would excuse itself by its own large error.
+reports, and ``s`` the spread of the widths beyond their errors. In words: a width may lie above the usual one by
+three times its own error, both in percent. The error in microns grows with the width, so with it a wide spot would excuse
+itself. In percent it stays about the same among fits of single molecules with a PSF of 1 to 1.3 pixels, and grows a little with
+wider ones; the rule then spares good fits and keeps a few more fused ones.
 
 ``\sigma_0`` is the most common width among the fits whose width is known to 20 % and lies within 1.5
 times the `psf_sigma` that detection was set to (`BoxerConfig`). It is measured on each dataset, since
@@ -161,8 +160,8 @@ A given width is used as it is. It is needed for localizations that do not carry
 such as those from a file of an earlier version; `:single` then stops with an error that says so.
 
 **What it does.** In simulated movies with 1,000 photons per molecule on average and a background of 10
-photons per pixel, it removes about three quarters of the fused fits and at most 0.4 % of the others, at
-0.03 to 0.3 active molecules per µm² per frame. At 1 molecule it removes 62 to 64 %. A cut at
+photons per pixel, it removes about three quarters of the fused fits and at most 0.7 % of the others, at
+0.03 to 0.3 active molecules per µm² per frame. At 1 molecule it removes 61 to 64 %. A cut at
 `pvalue = (1e-3, 1.0)` removes 80 to 90 %, but takes 2 % of the good fits at 0.03 molecules per
 µm² per frame, 7 % at 0.1, 17 % at 0.3 and 47 % at 1, because light from a neighbor at the edge of the box lowers the p-value of
 a good fit. It also removes bright single molecules whenever the real PSF is not the model's.
@@ -170,17 +169,20 @@ a good fit. It also removes bright single molecules whenever the real PSF is not
 **What it misses.** Two molecules closer than about 150 nm at 1,000 photons look like one. A wide PSF or
 a high background hides more pairs: with a PSF of 1.7 pixels and a background of 25 to 80 photons per pixel
 it removes 63 to 82 % of the fused fits when all molecules have 1,000 photons and 40 to 58 % when their
-brightness varies, with at most 1.1 % of the good fits. Above 1 bright molecule per µm² per frame, neighbors
+brightness varies, with at most 1.1 % of the good fits. Over a background of 120 that falls to 52 to 55 % and
+about 30 %. Above 1 bright molecule per µm² per frame, neighbors
 change nearly every width, and it removes about half. It finds little where most fits are fused, because these then
 set the usual width: in dense clusters, with 2 or more molecules on at a time within 100 nm, and from 3 bright molecules
 per µm² per frame. A usual width in `stats.md` well above the detection setting is the sign.
 
 **What it costs.** Of molecules with only 200 photons it takes 1 to 2 % of the good fits over a background of 10
 photons per pixel and 2 to 5 % over 50, because the scatter of a width with a large error is skewed to wide spots; over
-50 it also misses half of the fused fits or more. Remove dim fits with `photons` or `precision` instead. Over a
-background of 60 to 150 photons per pixel it takes up to 3 % of the good fits of molecules with 800 to 1,200 photons, about 1 % on average.
+50 it also misses half of the fused fits or more, and the usual width comes out 4 to 9 % too small (up to 24 % with a PSF of 1.7 pixels), which the
+detection report says. Remove dim fits with `photons` or `precision` instead. Over a
+background of 60 to 150 photons per pixel it takes up to 3 % of the good fits of molecules with 800 to 1,200 photons, about 1 % on average. With `GaussianXYNBSXSY`, which fits a
+width along each axis, it takes 3 to 6 % of all good fits at 0.3 molecules per µm² per frame, most of them stretched along one axis by the light of a neighbor.
 When molecules lie at different depths it takes those far out of focus, whose spots really are wider: up to
-0.4 % of the good fits over ±200 nm, 3 to 11 % over ±300 nm, and 13 to 22 % over ±400 nm, the more the brighter
+1 % of the good fits over ±200 nm, 3 to 11 % over ±300 nm, and 13 to 22 % over ±400 nm, the more the brighter
 they are. The loss can fall on one stretch of time, when the focus is lost during a movie, or on one corner
 of the image, when the field is curved; a loss in one corner gives no warning.
 

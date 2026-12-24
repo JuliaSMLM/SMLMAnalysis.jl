@@ -18,8 +18,8 @@ Quality-based filtering of localizations. All criteria use `(min, max)` tuples.
   detection was set to; a number (microns) is used as the usual width itself. `:auto` uses mode ± 10%,
   or explicit `(min, max)` in microns. Warns and has no effect on emitters without a fitted width (a fixed-width PSF
   model, frame-connected or BaGoL output).
-- `z`: Axial position range in microns (3D fits only), e.g. `(-0.4, 0.4)`. Useful to
-  drop localizations railed to the z-grid edge. No-op on 2D SMLDs.
+- `z`: Axial position range in microns (3D fits only), e.g. `(-0.4, 0.4)`. Useful to keep the
+  depths where the PSF is calibrated. No-op on 2D SMLDs.
 - `sigma_z`: Axial precision range in microns (3D fits only), e.g. `(0.0, 0.030)`. The
   axial analog of `precision`. No-op on 2D SMLDs.
 

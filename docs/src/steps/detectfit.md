@@ -124,8 +124,8 @@ The step returns `n_fits - n_nonfinite - n_out_of_field` localizations.
 
 Sanity checks: `n_fits` equals `n_rois` (every ROI is fitted), so it says nothing
 about fit quality by itself. Compare the retained count with `n_fits`: a large
-share removed as `n_nonfinite` points to fits that diverged, often a
-`boxsize`/`psf_sigma` mismatch or noise detections from a low detection threshold;
+share removed as `n_nonfinite` points to fits that ended at the limit of their box, often a
+`boxsize`/`psf_sigma` mismatch or noise detections from a low detection threshold (a few in a thousand are usual);
 a large share removed as `n_out_of_field` points to many detections on the camera
 edge or a camera whose pixel edges do not match the images. When cleanup removes
 every fit the step warns with both counts. The overlay figure should show boxes

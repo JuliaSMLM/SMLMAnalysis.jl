@@ -15,7 +15,7 @@ Every step is a `…Config` you drop into an `AnalysisConfig` (or call standalon
 |---|---|---|
 | **Detection** (`DetectFitConfig`→`BoxerConfig`) | Finds candidate emitters / ROIs in the raw frames | Huang 2013 [¹](#references) |
 | **Fitting** (`DetectFitConfig`→`GaussMLEConfig`) | Maximum-likelihood localization reaching the Cramér–Rao bound; 2D/3D-astigmatic PSF models | Smith 2010 [²](#references); Huang 2013 [¹](#references) |
-| **Filter** (`FilterConfig`) | Quality cuts on photons, localization precision, PSF sigma, the χ²/LLR goodness-of-fit **p-value**, and (3D) axial position/precision | Huang 2011 [³](#references) |
+| **Filter** (`FilterConfig`) | Quality cuts on photons, localization precision, PSF sigma, the χ² goodness-of-fit **p-value**, and (3D) axial position/precision | Huang 2011 [³](#references) |
 | **Intensity filter** (`IntensityFilterConfig`) | Rejects multi-emitter events via a Poisson upper-tail test against a fitted excitation-field model | *(native to this package)* |
 | **Density filter** (`DensityFilterConfig`) | Removes isolated localizations by local k-nearest-neighbor density | *(standard practice)* |
 | **Frame connection** (`FrameConnectConfig`) | Links repeated blinks of one fluorophore across frames (spatiotemporal LAP) | Schodt 2021 [⁴](#references) |

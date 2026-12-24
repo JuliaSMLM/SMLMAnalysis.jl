@@ -158,7 +158,10 @@ end
                     saved = TOML.parsefile(joinpath(dir, "info.toml"))
                     @test saved["n_nonfinite"] == case.n_nonfinite
                     @test saved["n_out_of_field"] == case.n_outside
-                    @test occursin("No localizations remain after fit cleanup.", read(joinpath(dir, "stats.md"), String))
+                    stats = read(joinpath(dir, "stats.md"), String)
+                    @test occursin("No localizations remain after fit cleanup.", stats)
+                    @test occursin("- **Fits without a finite result removed**: $(case.n_nonfinite)\n", stats)
+                    @test occursin(r"- \*\*Fits that converged\*\*: [0-2]\n", stats)
                     @test isempty(load_smld(joinpath(dir, "smld_raw.h5")).emitters)
                 end
             end

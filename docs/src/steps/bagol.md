@@ -109,14 +109,16 @@ The step's `StepInfo.summary` reports the headline numbers:
 Sanity checks (drill into `info.info.diagnostics` for the full picture): a
 plausible `compression` is a handful to tens of localizations per emitter; a
 surprisingly large `final_μ` signals under-splitting (too few emitters, each
-absorbing too many localizations). The diagnostics' `posterior_k` should be
-*concentrated* on a count rather than smeared across many `K`, and the split /
+absorbing too many localizations). The diagnostics' `posterior_k` is the histogram of the number of
+emitters in the whole field over the recorded iterations: its width is the uncertainty of that number and grows with
+the field (18 different counts in a good run on 150 simulated molecules). The split /
 merge / birth / death `acceptance_rates` should be nonzero — all-zero means the
 chain is stuck at one `K`. A large `tau_um` means the reported `σ` was badly
 underestimated upstream.
 
 ## Notes & caveats
 
+- **2D only.** Localizations with a z position stop the step with an error. In a 3D analysis, leave this step out.
 - **Clean first.** Spurious and multi-emitter fits violate BaGoL's single-emitter
   assumption; filter them out before grouping or they corrupt the count.
 - **Calibrated σ matters.** Underestimated precision over-splits emitters. Prefer
