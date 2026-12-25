@@ -72,7 +72,7 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
     h5_format::Symbol = :auto
 
     # Auto-camera from MIC H5: when set with camera=nothing and h5_format=:mic,
-    # SCMOSCamera is built from H5 calibration at detectfit time
+    # an SCMOSCamera is built at detectfit time from the calibration in each file
     pixel_size::Union{Float64, Nothing} = nothing
     qe::Float64 = 1.0
 
@@ -302,12 +302,13 @@ end
 # memory) or a lazy generator that loads one file at a time (file-based). The two
 # public methods differ only in how they build `image_stacks`; everything from the
 # per-dataset detect/fit loop through overlay assembly, the SMLD build, and output
-# writing lives here.
+# writing lives here. `camera` is that of the first dataset, which the result carries;
+# `camera_of(ds)` is that of dataset `ds`, `nothing` when one camera counts for all.
 function _detectfit_core(
         image_stacks, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig;
         outdir::Union{String, Nothing}, dir::Union{String, Nothing},
         v::Int, checkpoint::Int, n_datasets_val::Int,
-        selected_indices::Union{Vector{Int}, Nothing}, from_file::Bool = false
+        selected_indices::Union{Vector{Int}, Nothing}, from_file::Bool = false, camera_of = nothing
     )
     # Process each dataset. Each dataset's fit yields an already-concretely-typed
     # emitter vector (BasicSMLD{T,E} is parametric); collect those per-dataset
@@ -347,15 +348,16 @@ function _detectfit_core(
             n_frames_ds = size(images, 3)
             n_frames_per_dataset = max(n_frames_per_dataset, n_frames_ds)
             push!(frames_per_dataset, n_frames_ds)
+            camera_ds = camera_of === nothing ? camera : camera_of(ds)
             if isempty(counts_problem)
-                counts_problem = _counts_problem(camera, images, from_file)
+                counts_problem = _counts_problem(camera_ds, images, from_file)
                 isempty(counts_problem) || @warn "detectfit: $counts_problem"
             end
 
             v >= Verbosity.PROGRESS && @info "  Dataset $ds: $(size(images)) images"
 
             # Detect (tuple-pattern: returns (ROIBatch, BoxesInfo))
-            (roi_batch, boxes_info) = SMLMBoxer.getboxes(images, camera, cfg.boxer)
+            (roi_batch, boxes_info) = SMLMBoxer.getboxes(images, camera_ds, cfg.boxer)
             push!(all_boxes_info, boxes_info)
             n_rois = length(roi_batch)
             total_rois += n_rois
@@ -498,7 +500,7 @@ function _detectfit_core(
             dir, outdir, smld, camera, cfg, v, t, total_rois, total_fits,
             n_datasets_val, n_frames_per_dataset,
             sample_images, sample_roi_batch, sample_original_frames,
-            detect_info
+            detect_info; own_calibration = camera_of !== nothing
         )
 
         if v >= Verbosity.DEBUG && !isempty(sample_movie_stacks)
@@ -545,6 +547,11 @@ function detectfit(
         verbose::Int = Verbosity.STANDARD,
         checkpoint::Int = Checkpoint.EXPENSIVE
     )
+    return _detectfit_files(camera, cfg, false; outdir, step_number, verbose, checkpoint)
+end
+
+# With `own_calibration`, each file is fitted with the calibration it holds, and `camera` is that of the first one.
+function _detectfit_files(camera, cfg::DetectFitConfig, own_calibration::Bool; outdir, step_number, verbose, checkpoint)
     (cfg.path !== nothing || cfg.paths !== nothing) || throw(ArgumentError("File-based detectfit requires path or paths in config"))
     sources = _resolve_file_sources(cfg)
 
@@ -557,14 +564,61 @@ function detectfit(
     n_datasets_val = length(sources)
 
     v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg)) [file-based]" n_datasets = n_datasets_val psf_model = typeof(cfg.fitter.psf_model)
+    problem = own_calibration ? "" : _calibration_problem(camera, sources)
+    isempty(problem) || @warn "detectfit: $problem"
 
     # Lazy per-dataset load: the generator loads one stack at a time as the core
     # iterates, so only a single dataset is resident in memory at once.
     image_stacks = (_load_source(source, v) for source in sources)
     return _detectfit_core(
         image_stacks, camera, cfg; outdir = outdir, dir = dir, v = v, checkpoint = checkpoint,
-        n_datasets_val = n_datasets_val, selected_indices = selected_indices, from_file = true
+        n_datasets_val = n_datasets_val, selected_indices = selected_indices, from_file = true,
+        camera_of = own_calibration ? _file_cameras(cfg, sources, camera) : nothing
     )
+end
+
+# The camera of each source, built from the calibration in its own file. Only the last one is kept: the maps of many
+# files with a large sensor would fill the memory.
+function _file_cameras(cfg::DetectFitConfig, sources, first_camera)
+    path, camera = first(sources).path, first_camera
+    return function (ds)
+        if sources[ds].path != path
+            path, camera = sources[ds].path, _camera_from_file(cfg, sources[ds].path)
+            _field_bounds_px(camera) == _field_bounds_px(first_camera) || throw(
+                ArgumentError(
+                    "DetectFitConfig.paths: the images of $path are $(join(_field_bounds_px(camera), " x ")) pixels (height x width), those of the first file " *
+                        "$(join(_field_bounds_px(first_camera), " x ")). Datasets of one analysis share a field; analyze these files on their own."
+                )
+            )
+        end
+        return camera
+    end
+end
+_field_bounds_px(camera) = (length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1)
+
+# How far the median gain (as a share) and offset (in counts) of a file's calibration may lie from the camera's before
+# the difference is worth a warning. Choices.
+const _SAME_GAIN = 0.02
+const _SAME_OFFSET = 5.0
+
+# What to say when a camera is used for files that hold another calibration; empty when they agree or hold none.
+function _calibration_problem(camera, sources)
+    _takes_photons(camera) && return ""      # _counts_problem speaks about these
+    gain, offset = median(camera.gain), median(camera.offset)
+    differ = String[]
+    for path in unique(s.path for s in sources if s.format === :mic)
+        load_mic_h5_info(path).has_calibration || continue
+        own = SMLMio.load_mic_h5_calibration_for_scmos(path)
+        own_gain, own_offset = median(own.gain), median(own.offset)
+        abs(gain / own_gain - 1) <= _SAME_GAIN && abs(offset - own_offset) <= _SAME_OFFSET && continue
+        r(x) = round(x, sigdigits = 3)
+        push!(differ, "$(basename(path)) has gain $(r(own_gain)) and offset $(r(own_offset)), which makes the photons $(r(gain / own_gain)) times as many as with its own")
+    end
+    isempty(differ) && return ""
+    more = length(differ) > 3 ? "; and $(length(differ) - 3) more files" : ""
+    return "the camera (median gain $(round(gain, sigdigits = 3)) electrons per count, offset $(round(offset, sigdigits = 3)) counts) does not have the calibration that the files hold: " *
+        "$(join(first(differ, 3), "; "))$more. To fit each file with its own calibration, leave the camera out and call " *
+        "analyze(DetectFitConfig(paths = ..., pixel_size = ..., qe = ...)) by itself."
 end
 
 # ============================================================
@@ -584,11 +638,9 @@ it to `AnalysisConfig(...; camera=...)` instead.
 """
 function _inject_camera(cfg::DetectFitConfig, camera::SMLMCore.AbstractCamera)
     if cfg.camera !== nothing
-        same = cfg.camera === camera || (
-            cfg.camera.pixel_edges_x == camera.pixel_edges_x && cfg.camera.pixel_edges_y == camera.pixel_edges_y
-        )
-        same || @warn "DetectFitConfig has its own camera, whose pixels differ from AnalysisConfig's; the fit uses " *
-            "DetectFitConfig's, and the run's config.toml records AnalysisConfig's"
+        differ = _camera_differences(cfg.camera, camera)
+        isempty(differ) || @warn "DetectFitConfig has its own camera, which differs from AnalysisConfig's in $(join(differ, ", ", " and ")). The fit uses " *
+            "DetectFitConfig's, which the detection step's config.toml records; the run's config.toml records AnalysisConfig's"
         return cfg
     end
     if cfg.pixel_size !== nothing || cfg.qe != 1.0
@@ -605,23 +657,33 @@ function _inject_camera(cfg::DetectFitConfig, camera::SMLMCore.AbstractCamera)
     return DetectFitConfig(; camera = camera, [f => getfield(cfg, f) for f in fieldnames(DetectFitConfig) if f != :camera]...)
 end
 
+# What two cameras differ in, in words; empty when a fit gives the same with both.
+function _camera_differences(a, b)
+    a === b && return String[]
+    value(camera, f) = hasproperty(camera, f) ? getproperty(camera, f) : nothing
+    names = (:pixel_edges_x => "pixels", :pixel_edges_y => "pixels", :offset => "offset", :gain => "gain", :readnoise => "read noise", :qe => "quantum efficiency")
+    return unique(name for (f, name) in names if value(a, f) != value(b, f))
+end
+
 """
     _auto_camera(cfg::DetectFitConfig) -> AbstractCamera
 
-Resolve camera from DetectFitConfig. Uses cfg.camera if set, otherwise auto-builds
-from MIC H5 calibration when pixel_size is provided.
+Resolve camera from DetectFitConfig. Uses cfg.camera if set, otherwise builds it, when
+pixel_size is provided, from the calibration in the MIC H5 file of the first selected dataset.
 """
 function _auto_camera(cfg::DetectFitConfig)
     cfg.camera !== nothing && return cfg.camera
-    if cfg.pixel_size !== nothing
-        h5_path = cfg.path !== nothing ? cfg.path :
-            cfg.paths !== nothing ? cfg.paths[1] :
-            throw(ArgumentError("Auto-camera requires path or paths in DetectFitConfig"))
-        format = cfg.h5_format == :auto ? detect_h5_format(h5_path) : cfg.h5_format
-        format == :mic || throw(ArgumentError("Auto-camera from H5 only supported for :mic format, got :$format"))
-        return build_camera_from_mic_h5(h5_path; pixel_size = cfg.pixel_size, qe = cfg.qe)
-    end
-    throw(ArgumentError("DetectFitConfig requires camera or pixel_size for auto-camera from MIC H5"))
+    cfg.pixel_size === nothing && throw(ArgumentError("DetectFitConfig requires camera or pixel_size for auto-camera from MIC H5"))
+    cfg.path === nothing && cfg.paths === nothing && throw(ArgumentError("Auto-camera requires path or paths in DetectFitConfig"))
+    cfg.path === nothing || return _camera_from_file(cfg, cfg.path)
+    chosen = cfg.datasets === nothing || isempty(cfg.datasets) ? 1 : first(cfg.datasets)
+    return _camera_from_file(cfg, get(cfg.paths, chosen, first(cfg.paths)))     # a dataset out of range has its own error later
+end
+
+function _camera_from_file(cfg::DetectFitConfig, path)
+    format = cfg.h5_format == :auto ? detect_h5_format(path) : cfg.h5_format
+    format == :mic || throw(ArgumentError("Auto-camera from H5 only supported for :mic format, got :$format"))
+    return build_camera_from_mic_h5(path; pixel_size = cfg.pixel_size, qe = cfg.qe)
 end
 
 # ============================================================
@@ -648,6 +710,10 @@ function analyze(
         checkpoint::Int = Checkpoint.EXPENSIVE
     )
     camera = _auto_camera(cfg)
+    if cfg.camera === nothing && cfg.paths !== nothing
+        problem = _calibration_problem(camera, [(path = p, format = :mic) for p in cfg.paths])
+        isempty(problem) || @warn "detectfit: $problem"
+    end
     t = @elapsed (smld, detect_info) = detectfit(
         data, camera, cfg;
         outdir = outdir, step_number = step_number, verbose = verbose, checkpoint = checkpoint
@@ -685,8 +751,8 @@ function analyze(
         checkpoint::Int = Checkpoint.EXPENSIVE
     )
     camera = _auto_camera(cfg)
-    t = @elapsed (smld, detect_info) = detectfit(
-        camera, cfg;
+    t = @elapsed (smld, detect_info) = _detectfit_files(
+        camera, cfg, cfg.camera === nothing;
         outdir = outdir, step_number = step_number, verbose = verbose, checkpoint = checkpoint
     )
     return (smld, StepInfo(step_number, cfg, t, _step_summary(detect_info); info = detect_info))
@@ -840,10 +906,16 @@ function _save_detectfit_outputs!(
         dir, outdir, smld, camera, cfg, v, t, n_rois, n_fits,
         n_datasets, n_frames_per_dataset,
         sample_images, sample_roi_batch, sample_original_frames,
-        detect_info
+        detect_info; own_calibration::Bool = false
     )
     mkpath(dir)
+    # The filter draws its boxes on these images: those of an earlier run must not stay when this one saves none.
+    outdir === nothing || rm(joinpath(cache_dir(outdir), _SAMPLE_CACHE); force = true)
     _save_config!(dir, cfg)
+    open(joinpath(dir, "config.toml"), "a") do io
+        own_calibration && cfg.paths !== nothing && println(io, "\n# The first file's; each file was fitted with the calibration it holds.")
+        _write_camera!(io, camera)
+    end
 
     # Write DetectFit totals, then append upstream per-dataset info sections.
     _save_info!(dir, detect_info)
@@ -876,6 +948,8 @@ function _save_detectfit_outputs!(
         _save_loc_per_frame(dir, smld; title = "Localizations per Frame (raw fits)")
     end
 end
+
+const _SAMPLE_CACHE = "detectfit_samples.jld2"
 
 function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, width_stats = nothing)
     emitters = smld.emitters
@@ -954,7 +1028,7 @@ Decomposes ROIBatch into plain arrays (avoids camera serialization issues with J
 """
 function _save_detectfit_sample_cache(outdir, smld, sample_images, sample_roi_batch, sample_original_frames)
     return save_cache(
-        outdir, "detectfit_samples.jld2";
+        outdir, _SAMPLE_CACHE;
         sample_images = sample_images,
         sample_roi_data = sample_roi_batch.data,
         sample_roi_x = sample_roi_batch.x_corners,

@@ -189,6 +189,9 @@ end
     samples(stacks) = mktempdir() do dir
         smld, _ = analyze(stacks, cfg; outdir = dir, verbose = Verbosity.STANDARD)
         frames = SMLMAnalysis.load_cache(dir, "detectfit_samples.jld2")["sample_original_frames"]
+        # A later run into the folder that saves no samples takes these away: its filter would draw on them.
+        analyze(stacks, cfg; outdir = dir, verbose = Verbosity.SILENT)
+        @test SMLMAnalysis.load_cache(dir, "detectfit_samples.jld2") === nothing
         return smld, frames
     end
     # 20 datasets of 2 frames: the samples used to stop at dataset 12 (frame 23).
@@ -211,8 +214,14 @@ end
     cam, other = IdealCamera(40, 32, 0.1), IdealCamera(40, 32, 0.2)
     # Photons, so not the unsigned integers of a camera, which warn with an IdealCamera.
     run(step_cam) = analyze([Float32.(_field_stack(12))], AnalysisConfig(cfg(step_cam); camera = cam, verbose = Verbosity.SILENT))
-    @test_logs (:warn, r"pixels differ from AnalysisConfig") match_mode = :any run(other)
+    @test_logs (:warn, r"differs from AnalysisConfig's in pixels") match_mode = :any run(other)
     @test_logs min_level = Logging.Warn run(IdealCamera(40, 32, 0.1))
+    # Cameras with the same pixels but another gain give other photon numbers.
+    scmos(gain) = SMLMAnalysis.SCMOSCamera(40, 32, 0.1, 1.5; offset = 0.0, gain = gain, qe = 1.0)
+    @test SMLMAnalysis._camera_differences(scmos(2.0), scmos(2.0)) == []
+    @test SMLMAnalysis._camera_differences(scmos(2.0), scmos(1.0)) == ["gain"]
+    @test SMLMAnalysis._camera_differences(scmos(2.0), IdealCamera(40, 32, 0.2)) == ["pixels", "offset", "gain", "read noise", "quantum efficiency"]
+    @test_logs (:warn, r"differs from AnalysisConfig's in gain\. The fit uses DetectFitConfig's") match_mode = :any SMLMAnalysis._inject_camera(cfg(scmos(2.0)), scmos(1.0))
 end
 
 @testset "DetectFit warns when images replace a file source" begin

@@ -360,6 +360,33 @@ function _warn_stale_step_dirs(outdir::String, steps::Vector{SMLMCore.AbstractSM
     return @warn "outdir already contains step directories this run does not produce (not deleted)" outdir stale = sort(stale)
 end
 
+# The files in the folders of this run's steps, with what changes when a file is written again.
+function _step_files(outdir::String, steps)
+    files = Dict{String, Tuple{Float64, Int, UInt64}}()
+    for (i, cfg) in enumerate(steps)
+        dir = joinpath(outdir, lpad(i, 2, '0') * "_" * step_name(cfg))
+        isdir(dir) || continue
+        for (root, _, names) in walkdir(dir), name in names
+            s = stat(joinpath(root, name))
+            files[relpath(joinpath(root, name), outdir)] = (s.mtime, s.size, s.inode)
+        end
+    end
+    return files
+end
+
+# Which of the files that lay in the step folders `before` the run it did not write, localizations first; warns when
+# there are any. An earlier run with a higher `checkpoint` or `verbose` leaves such files. Nothing is deleted.
+function _warn_leftover_files(outdir::String, steps, before)
+    isempty(before) && return String[]
+    after = _step_files(outdir, steps)
+    left = sort!([f for (f, s) in before if get(after, f, nothing) == s]; by = f -> (!startswith(basename(f), "smld"), f))
+    isempty(left) && return left
+    shown = join(first(left, 5), ", ") * (length(left) > 5 ? " and $(length(left) - 5) more" : "")
+    @warn "outdir holds files in this run's step folders that this run did not write (not deleted). They are from an earlier run " *
+        "and may not belong to its results: $shown. Give each run a folder of its own, or delete them." outdir
+    return left
+end
+
 # ============================================================
 # Pipeline loop (pure dispatch, no isa routing)
 # ============================================================
@@ -389,6 +416,7 @@ function _run_pipeline(
     _validate_checkpoint(cp_level)
 
     t_start = time_ns()
+    files_before = outdir === nothing ? nothing : _step_files(outdir, steps)
     if outdir !== nothing
         mkpath(outdir)
         _warn_stale_step_dirs(outdir, steps)
@@ -404,6 +432,7 @@ function _run_pipeline(
     step_infos = StepInfo[]
     state = initial_state
     last_smld = nothing
+    leftover = String[]
 
     _with_log_file(outdir) do
         for (i, cfg) in enumerate(steps)
@@ -443,6 +472,7 @@ function _run_pipeline(
                 last_smld = state
             end
         end
+        outdir === nothing || (leftover = _warn_leftover_files(outdir, steps, files_before))
     end
 
     # Build result
@@ -464,7 +494,7 @@ function _run_pipeline(
     info = AnalysisInfo(elapsed_s, step_infos)
 
     if outdir !== nothing
-        _write_summary(outdir, step_infos, last_smld)
+        _write_summary(outdir, step_infos, last_smld, leftover)
     end
 
     v >= Verbosity.PROGRESS && @info "Pipeline complete: $(length(last_smld.emitters)) localizations ($(round(elapsed_s, digits = 2))s)"
@@ -519,7 +549,7 @@ end
 
 Write a compact `[camera]` provenance block: type, pixel grid dimensions, and
 pixel size derived from the edge vectors (rather than dumping the full edges).
-sCMOS calibration fields are written as scalars, or summarized by shape if maps.
+sCMOS calibration fields are written as scalars, or as the shape and the median if maps.
 """
 function _write_camera!(io::IO, cam::SMLMCore.AbstractCamera)
     println(io, "\n[camera]")
@@ -539,6 +569,7 @@ function _write_camera!(io::IO, cam::SMLMCore.AbstractCamera)
             println(io, "$f = $v")
         elseif v isa AbstractMatrix
             println(io, "$f = \"matrix($(size(v, 1))x$(size(v, 2)))\"")
+            println(io, "$(f)_median = $(_toml_value(median(v)))")
         end
     end
     return
@@ -548,7 +579,7 @@ end
 # Pipeline summary
 # ============================================================
 
-function _write_summary(outdir::String, step_infos::Vector{StepInfo}, smld)
+function _write_summary(outdir::String, step_infos::Vector{StepInfo}, smld, leftover = String[])
     filepath = joinpath(outdir, "summary.md")
     return open(filepath, "w") do io
         println(io, "# Analysis Summary\n")
@@ -586,6 +617,12 @@ function _write_summary(outdir::String, step_infos::Vector{StepInfo}, smld)
         if smld !== nothing
             println(io, "")
             println(io, "**Final**: $(length(smld.emitters)) localizations")
+        end
+
+        if !isempty(leftover)
+            println(io, "\n## Files of an earlier run\n")
+            println(io, "This run did not write these files, which lay in its step folders before. They may not belong to its results.\n")
+            foreach(f -> println(io, "- `$f`"), leftover)
         end
     end
 end

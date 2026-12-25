@@ -32,6 +32,10 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - The drift log no longer calls every large shift between chunks accumulated drift: a chunk with few localizations can be laid on the wrong structure.
 - The messages for a TIFF opened with TiffImages say how to get its counts, both for its gray pixels
   and for the fractions from 0 to 1 they turn into.
+- DetectFit warns when the camera's gain or offset is not that of the calibration in a MIC file it is used for. The detection step's `config.toml` records the camera of the fit, and a
+  camera with calibration maps is recorded with their medians.
+- A run into a folder that holds files of an earlier run names those that it did not write again, in a warning and in `summary.md`. They stayed there without a word, such as the localizations
+  of a run with `Checkpoint.ALL` beside the reports of a later run without it.
 
 ### Changed
 
@@ -97,6 +101,10 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Fixed
 
+- `analyze(DetectFitConfig(paths = ..., pixel_size = ...))` fits each MIC file with its own calibration. It used that of the first file for all, also when `datasets` left
+  that file out, so photon numbers were wrong by the ratio of the gains.
+- A camera on `DetectFitConfig` that differs from the pipeline's in gain, offset, read noise or quantum efficiency gives a warning; only different pixels did.
+- The filter no longer draws its boxes on the images of an earlier run in the same folder when the detection step saved none.
 - The README, the tutorial and the data-loading example use an `SCMOSCamera` for the counts of a camera; they used an
   `IdealCamera`, which takes them for photons. They show how to load a TIFF.
 - The drift report no longer gives the residual correlation, nor the figure its bars. It sees only a trend linear in

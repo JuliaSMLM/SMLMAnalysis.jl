@@ -497,3 +497,32 @@ end
         end
     end
 end
+
+@testset "a second run into the same folder names the files it did not write" begin
+    cam = IdealCamera(16, 16, 0.1)
+    emitters = [SMLMAnalysis.Emitter2DFit{Float64}(0.8, 0.8, 100.0 * i, 5.0, 0.01, 0.01, 10.0, 1.0; frame = i) for i in 1:10]
+    smld = SMLMAnalysis.BasicSMLD(emitters, cam, 10, 1, Dict{String, Any}())
+    mktempdir() do dir
+        run(least, checkpoint, verbose = Verbosity.STANDARD) = SMLMAnalysis._run_pipeline(
+            smld, SMLMAnalysis.AbstractSMLMConfig[FilterConfig(photons = (least, Inf))], cam, dir, verbose, checkpoint
+        )
+        summary() = read(joinpath(dir, "summary.md"), String)
+        @test_logs min_level = Logging.Warn run(0.0, Checkpoint.ALL)
+        @test !occursin("earlier run", summary())
+        # The same again writes every file again.
+        @test_logs min_level = Logging.Warn run(0.0, Checkpoint.ALL)
+        # A stricter filter that saves no localizations: those of the first run stay, and it says so.
+        result, _ = @test_logs min_level = Logging.Warn (:warn, r"did not write \(not deleted\).*: 01_filter.smld_filtered\.h5\.") run(550.0, Checkpoint.EXPENSIVE)
+        file = joinpath("01_filter", "smld_filtered.h5")
+        @test length(result.smld.emitters) == 5
+        @test length(load_smld(joinpath(dir, file)).emitters) == 10
+        @test occursin("## Files of an earlier run", summary()) && occursin("- `$file`", summary())
+        @test occursin("smld_filtered.h5", read(joinpath(dir, "log.txt"), String))
+        # Less output leaves the figures too; the localizations are named first.
+        @test_logs min_level = Logging.Warn (:warn, r"01_filter.smld_filtered\.h5, 01_filter.*fit_quality\.png") run(550.0, Checkpoint.EXPENSIVE, Verbosity.SILENT)
+        # Files outside the folders of this run's steps are not its business.
+        rm(joinpath(dir, "01_filter"); recursive = true)
+        write(joinpath(dir, "notes.txt"), "mine")
+        @test_logs min_level = Logging.Warn run(550.0, Checkpoint.EXPENSIVE)
+    end
+end

@@ -85,6 +85,19 @@ camera options:
 
 With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold; see [Detection threshold](@ref).
 
+**Which calibration a file gets.** With `pixel_size` and no camera, each file of `paths` is fitted with the calibration it holds, and the result carries the camera of the first
+one selected; all files must have the same number of pixels. With a camera, as in every pipeline, that camera counts for all files. Detection then compares it with the
+calibrations in the MIC files, and warns when a gain differs by more than 2 % or an offset by more than 5 counts, because the photon numbers are off by the ratio of the gains.
+Files with different calibrations can be fitted by themselves first:
+
+```julia
+(smld, info) = analyze(DetectFitConfig(paths = ["d1.h5", "d2.h5"], pixel_size = 0.1, qe = 0.8,
+                                       boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))      # and the other steps
+```
+
+A camera on the `DetectFitConfig` of a pipeline wins over the pipeline's; detection warns when they differ. The step's `config.toml` records the camera of the fit.
+
 Choose either `path` or `paths`. `dataset_frames` requires `path` to split one
 file. These conflicting combinations raise `ArgumentError` at construction.
 
