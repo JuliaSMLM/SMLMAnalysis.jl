@@ -12,7 +12,7 @@ localization. It is selected by a `DriftConfig` and backed by
 corrects drift **fiducial-free** — no beads required.
 
 ```julia
-analyze(smld, DriftConfig(degree = 2))   # → (corrected_smld, StepInfo)
+analyze(smld, DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500))   # → (corrected_smld, StepInfo)
 ```
 
 ## When to use / prerequisites
@@ -51,14 +51,13 @@ SMLMDriftCorrection documentation.
 `dataset_mode` chooses how the datasets within an SMLD relate (see
 [Multi-Dataset](@ref "Multi-Dataset Acquisitions")):
 
-- **`:continuous`** — one long, uninterrupted movie. For long acquisitions
-  (≳4000 frames) split the fit into chunks (`chunk_frames`) or use a single
-  higher-degree polynomial for shorter ones. With SMLMDriftCorrection 0.2.10, chunks need
+- **`:continuous`** — one long, uninterrupted movie. Split a long acquisition
+  into chunks (`chunk_frames`), see [Choosing degree and chunks](@ref). With SMLMDriftCorrection 0.2.10, chunks need
   [frame connection](@ref "Frame Connection") first: they throw on single fits, whose type
   carries a PSF width or p-value.
 
   ```julia
-  DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 4000)
+  DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500)
   ```
 
 - **`:registered`** — multiple independent acquisitions of the same field of view
@@ -80,7 +79,7 @@ config" idiom). The fields you set most often:
 | `degree` | `2`–`5` | polynomial degree of the drift trajectory; higher = more flexible |
 | `dataset_mode` | `:registered` | `:continuous` (one movie) or `:registered` (independent, overlapping acquisitions) |
 | `quality` | `:singlepass` | `:singlepass` (fast) or `:iterative` (refines to convergence) |
-| `chunk_frames` | `0` | for continuous mode, frames per chunk (≈4000 is reasonable); `0` = single polynomial |
+| `chunk_frames` | `0` | for continuous mode, frames per chunk; `0` = one polynomial over the whole movie |
 | `n_chunks` | `0` | alternative to `chunk_frames`: fixed number of chunks |
 | `auto_roi` | `false` | estimate drift from a dense ROI subset (faster, stronger signal) |
 
@@ -88,14 +87,36 @@ See the SMLMDriftCorrection documentation for the complete field list and
 defaults.
 
 ```julia
-# Continuous 8000-frame acquisition, chunked
+# One movie of 10,000 frames, in 4 chunks
 (corrected, info) = analyze(smld,
-    DriftConfig(degree = 3, dataset_mode = :continuous,
-                chunk_frames = 4000, auto_roi = true))
+    DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500))
 
 drift = info.info.model                       # the fitted drift model
 SMLMAnalysis.SMLMDriftCorrection.drift_trajectory(drift)   # sampled trajectory (µm)
 ```
+
+## Choosing degree and chunks
+
+For one long movie of unknown drift, connect frames first, then start with
+
+```julia
+DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500)
+```
+
+if that leaves at least 500 localizations per chunk. In eight simulated movies of 10,000 frames, with 2,100 to 6,800 localizations, it left 0.3 to
+1.6 nm (rms) of a straight drift, of waves, and where there was no drift. Of random walks it left 14 to 16 nm, and no setting tried left less than 11.
+
+- **One polynomial of degree 2 over a long movie is too stiff.** In a simulated movie of 10,000 frames it left 24 nm in x and 30 nm in y. `converged` was `true`: it says
+  that the fit ended, not that the drift is gone.
+- **With fewer localizations, use no chunks.** With 600 to 1,000 in a movie of 10,000 frames, chunks of 2,500 ended more than 100 nm off in 14 of 18 fits; one
+  polynomial over the whole movie was at most 43 nm off.
+
+**Trying several settings.** With at least 2,000 localizations after frame connection, the setting with the lowest `entropy` is within 1 nm of the best one you try,
+whatever the degrees and chunks; with fewer, the entropy favors settings that follow noise, so take a stiff setting and do not choose by entropy. Compare
+runs on the same localizations with the same `maxn` only.
+
+These numbers are from simulated movies corrected with SMLMDriftCorrection 0.2.11, whose entropy counts each localization's own term. Movies with random walks were not
+among those behind the rule for the entropy.
 
 ## Output & interpretation
 
@@ -107,7 +128,7 @@ The step's `StepInfo.summary` reports the headline numbers:
 | `max_intershift_nm` | largest shift between datasets, or between chunks when a dataset is split (nm) |
 | `dataset_mode`, `quality` | the mode/quality actually used |
 | `converged`, `iterations` | for `:iterative` quality |
-| `entropy`, `backend` | final entropy, and compute backend. The entropy compares runs on the same data only where `degree`, the chunks and `maxn` are the same, such as two `quality` settings: a higher degree lowers it nearly always, also when it follows noise and the correction gets worse |
+| `entropy`, `backend` | final entropy, and compute backend. For comparing settings with it see [Choosing degree and chunks](@ref) |
 
 `max_drift_nm` is measured from a reference frame that depends on `dataset_mode`.
 In `:continuous` it is the acquisition's first frame, so the shifts between chunks

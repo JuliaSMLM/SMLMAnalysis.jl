@@ -26,7 +26,7 @@ config = AnalysisConfig(
                         fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
         FilterConfig(photons = (500.0, Inf)),
         FrameConnectConfig(max_frame_gap = 5),
-        DriftConfig(degree = 2),
+        DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500),
         RenderConfig(zoom = 20),
     ],
     outdir = "output/",

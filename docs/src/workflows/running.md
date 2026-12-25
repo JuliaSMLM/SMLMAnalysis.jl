@@ -29,7 +29,7 @@ config = AnalysisConfig(
                         fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
         FilterConfig(photons = (500.0, Inf)),
         FrameConnectConfig(max_frame_gap = 5),
-        DriftConfig(degree = 2),
+        DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500),
         RenderConfig(zoom = 20, colormap = :inferno),
     ],
     outdir = "output/",
@@ -55,7 +55,8 @@ takes the `smld`:
 @show length(smld.emitters)             # decide the photon cut from this
 
 (smld, info) = analyze(smld, FilterConfig(photons = (500.0, Inf)))
-(smld, info) = analyze(smld, DriftConfig(degree = 2))
+(smld, info) = analyze(smld, FrameConnectConfig(max_frame_gap = 5))
+(smld, info) = analyze(smld, DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500))
 (smld, info) = analyze(smld, RenderConfig(zoom = 20); outdir = "output/")   # writes the image
 ```
 
@@ -77,7 +78,8 @@ The varargs form is handy for short, throwaway runs:
 (result, info) = analyze(image_stacks,
     DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
     FilterConfig(photons = (500.0, Inf)),
-    DriftConfig(degree = 2);
+    FrameConnectConfig(max_frame_gap = 5),
+    DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500);
     camera = cam, outdir = "output/")
 ```
 

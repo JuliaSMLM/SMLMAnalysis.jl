@@ -58,7 +58,6 @@ config_clusters = AnalysisConfig(
         ),
         FilterConfig(
             photons = (500.0, Inf),
-            precision = (0.0, 0.007),
             pvalue = (1.0e-3, 1.0),
         ),
         FrameConnectConfig(max_frame_gap = 5, calibration = CalibrationConfig()),
@@ -80,7 +79,6 @@ config_lines = AnalysisConfig(
         ),
         FilterConfig(
             photons = (500.0, Inf),
-            precision = (0.0, 0.007),
             pvalue = (1.0e-3, 1.0),
         ),
         FrameConnectConfig(max_frame_gap = 5, calibration = CalibrationConfig()),

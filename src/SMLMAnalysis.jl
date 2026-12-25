@@ -19,7 +19,7 @@ config = AnalysisConfig(
             fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
         FilterConfig(photons=(500.0, Inf)),
         FrameConnectConfig(max_frame_gap=5),
-        DriftConfig(degree=2, dataset_mode=:registered),
+        DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
     ],
     outdir = "output/",
@@ -31,7 +31,7 @@ config = AnalysisConfig(
     camera=cam, boxer=BoxerConfig(boxsize=9, psf_sigma=0.130)))
 (smld, info) = analyze(smld, FilterConfig(photons=(500.0, Inf)))
 (smld, info) = analyze(smld, FrameConnectConfig(max_frame_gap=5))
-(smld, info) = analyze(smld, DriftConfig(degree=2))
+(smld, info) = analyze(smld, DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500))
 # RenderConfig is a pass-through step: it returns (smld, StepInfo) and writes the
 # image to outdir. For the image in-memory, call SMLMRender.render(smld, cfg) directly.
 (smld, info) = analyze(smld, RenderConfig(zoom=20, colormap=:inferno); outdir="output/")

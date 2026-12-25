@@ -183,7 +183,8 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(boxer=BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
         FilterConfig(photons=(500.0, Inf)),
-        DriftConfig(degree=2),
+        FrameConnectConfig(max_frame_gap=5),
+        DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
     ],
     outdir = "output/",
@@ -220,7 +221,8 @@ Convenience varargs form. Builds AnalysisConfig from positional step configs and
 (result, info) = analyze(image_stacks,
     DetectFitConfig(boxer=BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
     FilterConfig(photons=(500.0, Inf)),
-    DriftConfig(degree=2);
+    FrameConnectConfig(max_frame_gap=5),
+    DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500);
     camera=cam, outdir="output/")
 ```
 """

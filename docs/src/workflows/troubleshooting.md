@@ -76,7 +76,7 @@ produces large spurious inter-dataset shifts.
 
 **Fix.** Match the mode to how the data was acquired — `:continuous` for one long
 movie (e.g. `DriftConfig(degree = 3, dataset_mode = :continuous,
-chunk_frames = 4000)` for long runs), `:registered` for multiple overlapping
+chunk_frames = 2500)`), `:registered` for multiple overlapping
 acquisitions of the same field. See [Drift Correction](@ref). Note that
 per-dataset frame numbering is by design (required by the Legendre
 normalization), not a bug.

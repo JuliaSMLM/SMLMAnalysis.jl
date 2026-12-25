@@ -65,9 +65,10 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(boxer=BoxerConfig(boxsize=9, psf_sigma=0.130),
             fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
-        FilterConfig(photons=(500.0, Inf), precision=(0.0, 0.007)),
+        FilterConfig(photons=(500.0, Inf)),
         FrameConnectConfig(max_frame_gap=5),
-        DriftConfig(degree=2, dataset_mode=:registered),
+        # one long movie; see "Drift Correction" in the documentation for other data
+        DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
     ],
     outdir = "output/",
@@ -179,7 +180,7 @@ cam = SCMOSCamera(512, 512, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
     camera=cam, boxer=BoxerConfig(boxsize=9, psf_sigma=0.130)))
 (smld, _) = analyze(smld, FilterConfig(photons=(500.0, Inf)))
 (smld, _) = analyze(smld, FrameConnectConfig(max_frame_gap=5))
-(smld, _) = analyze(smld, DriftConfig(degree=2))
+(smld, _) = analyze(smld, DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500))
 (smld, _) = analyze(smld, RenderConfig(zoom=20, colormap=:inferno))  # writes an image when an outdir is set; use SMLMRender.render(smld, cfg) for the image in memory
 
 # Save/load intermediate results
@@ -196,7 +197,7 @@ After `DetectFitConfig` (which produces localizations from images), steps can be
 steps = [DetectFitConfig(boxer=BoxerConfig(boxsize = 9, psf_sigma = 0.135)), RenderConfig(zoom=20)]
 
 # Multiple renders at different scales
-steps = [DetectFitConfig(...), DriftConfig(degree=2),
+steps = [DetectFitConfig(...), DriftConfig(...),
          RenderConfig(zoom=10, colormap=:viridis),
          RenderConfig(zoom=20, colormap=:inferno)]
 
@@ -204,8 +205,8 @@ steps = [DetectFitConfig(...), DriftConfig(degree=2),
 steps = [DetectFitConfig(...),
          FilterConfig(photons=(500.0, Inf)),
          FrameConnectConfig(max_frame_gap=5),
-         FilterConfig(precision=(0.0, 0.005)),
-         DriftConfig(degree=2),
+         FilterConfig(photons=(1000.0, Inf)),
+         DriftConfig(...),
          RenderConfig(zoom=20)]
 ```
 

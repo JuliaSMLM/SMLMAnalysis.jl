@@ -42,7 +42,7 @@ steps = [
                     fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
     FilterConfig(photons = (500.0, Inf)),     # cut weak / spurious fits
     FrameConnectConfig(max_frame_gap = 5),     # link repeated blinks
-    DriftConfig(degree = 2),                   # remove drift
+    DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500),  # remove the drift of one long movie
     RenderConfig(zoom = 20, colormap = :inferno),
 ]
 ```

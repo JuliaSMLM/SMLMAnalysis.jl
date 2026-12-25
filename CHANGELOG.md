@@ -103,6 +103,12 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - The intensity filter's page no longer calls its estimate of the share of doubles unbiased, nor says to drop the
   filter when it is near zero. It gives the shares of doubles and of single molecules that the filter removes, and
   says to put the width filter, `FilterConfig(psf_sigma = :single)`, before it.
+- The quick start, the tutorial and the examples no longer set `precision = (0.0, 0.007)`. It removed every molecule near the
+  edge of the image, where only part of a spot is seen and the position is less certain. The filter's page explains this, and how
+  to drop beads.
+- The guide corrects the drift of one long movie with `degree = 3` in chunks of 2500 frames; `degree = 2` over the whole movie left
+  tens of nanometers. The drift page says how many localizations chunks need, and when the entropy can choose between
+  settings.
 - The photobleaching fit in the DetectFit `stats.md` and on the localizations-per-frame plots counts frames without a localization as zero, and its offset and amplitude are reported to three digits, not whole numbers. It left them out, so sparse data seemed to level off near one localization per frame: the fit gave a false offset, and a decay rate that was too high.
 - Drift correction reports the acquisition's own dataset count when `chunk_frames` or `n_chunks` splits a `:continuous` dataset; `stats.md` and the step summary counted each chunk as a dataset. Reports and plots say "chunk" for `chunk_frames` as they did for `n_chunks`.
 - Drift correction warns when `chunk_frames` or `n_chunks` is set with `dataset_mode = :registered` (the default), where they have no effect.

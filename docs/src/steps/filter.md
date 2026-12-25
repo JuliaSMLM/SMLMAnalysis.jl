@@ -55,8 +55,8 @@ pay only for the criteria you set.
 - `precision` — lateral localization precision in microns, tested as
   `max(σ_x, σ_y)`. These σ are the *exact* CRLB fit uncertainties from the MLE
   Fisher information (Smith et al. 2010; Huang et al. 2013 for sCMOS), not an
-  analytical approximation; a precision ceiling is the most direct way to bound
-  reconstruction resolution.
+  analytical approximation. A ceiling on it bounds the resolution of the reconstruction, and removes the
+  molecules at the edge of the image first (see [Precision limits and the edge of the image](@ref)).
 - `pvalue` — goodness-of-fit p-value from the fit's log-likelihood-ratio statistic
   (Huang et al. 2011); a floor rejects fits whose residuals are inconsistent with
   the PSF model (often multi-emitter or contaminated ROIs).
@@ -82,7 +82,7 @@ disable; `psf_sigma` also accepts the symbols `:auto` and `:single`, or one widt
 | field | typical | meaning |
 |---|---|---|
 | `photons` | `(500.0, Inf)` | photon-count window; floor removes dim fits |
-| `precision` | `(0.0, 0.007)` | lateral precision `max(σ_x, σ_y)` window, µm (≤7 nm here) |
+| `precision` | `nothing` | lateral precision `max(σ_x, σ_y)` window, µm; `(0.0, 0.015)` keeps 15 nm and better. Read [Precision limits and the edge of the image](@ref) first |
 | `pvalue` | `(1e-3, 1.0)` | goodness-of-fit p-value window; floor rejects bad fits |
 | `psf_sigma` | `:auto` | PSF-width window, µm; `:auto` for mode ± 10 %; `:single` for widths up to that of a single molecule |
 | `z` | `(-0.4, 0.4)` | axial-position window, µm (3D only; no-op on 2D) |
@@ -101,8 +101,7 @@ See the [API Reference](@ref) for the complete field list.
 # …then a tighter pass after frame connection
 (smld, _) = analyze(smld, FrameConnectConfig(max_frame_gap = 5))
 (smld, info) = analyze(smld, FilterConfig(
-    photons   = (1000.0, Inf),
-    precision = (0.0, 0.007),     # ≤ 7 nm lateral
+    photons = (1000.0, Inf),
 ))
 
 info.info.n_after / info.info.n_before    # acceptance fraction
@@ -125,6 +124,37 @@ than the fits can achieve, or a photon floor above the median). For 3D data a
 spike at the edge of the `z` panel signals grid-railed degenerate fits that the
 `z` window should remove. The per-criterion `detailed_stats.md` (DETAILED
 verbosity) shows which single criterion is responsible for most of the loss.
+
+## Precision limits and the edge of the image
+
+A limit on `precision` removes the molecules at the edge of the image before any others. Only part of the light of such a molecule
+falls on the image, so the fit knows its position across the edge less well, and says so. In simulated movies the reported precision
+agrees with the true scatter there; it is this much larger than in the middle, whatever the brightness:
+
+| Distance from the edge, for a PSF width of 0.13 µm | 0.3 µm | 0.2 µm | 0.15 µm | 0.1 µm | 0.05 µm | 0.025 µm |
+|---|---|---|---|---|---|---|
+| Reported precision, times that in the middle | 1.0 | 1.2 | 1.4 | 1.7 | 2.3 | 2.8 |
+
+With `precision = (0.0, 0.007)`, molecules of 1800 detected photons (3.8 nm in the middle) are lost within 0.08 µm of the edge, and those of 720
+(6.8 nm) within 0.2 µm.
+
+- **To count molecules, or measure their density or neighbors,** set no limit on `precision`; drop dim fits with `photons`. Later steps use the
+  uncertainty of each localization.
+- **For a picture** a limit does little harm. Choose it from the precision histogram in `fit_quality.png`, at three times its peak or more, which
+  keeps the edge.
+
+## Beads
+
+A bead used as a marker is on in every frame, and later steps would take it for a structure. Drop it here, before [frame connection](@ref "Frame Connection"), with an upper
+limit on `photons` above the brightest molecules in `fit_quality.png`:
+
+```julia
+FilterConfig(photons = (500.0, 50_000.0))
+```
+
+An upper limit on `track_length` in frame connection does not remove a bright bead reliably. Its position moves by more than its small reported error from frame to frame, so it comes out as many short
+tracks. In a simulation a bead with a reported error of 0.5 nm that moved by 1.5 nm became 39 tracks in 800 frames, 34 of them of 50 localizations or fewer. A bead that is no brighter than
+the brightest molecules passes both limits; leave its place out of the analysis.
 
 ## Two molecules fitted as one
 
