@@ -61,17 +61,16 @@ config = AnalysisConfig(
     camera = camera,
     steps = [
         DetectFitConfig(
-            boxer = BoxerConfig(boxsize = 7, min_photons = 500.0, psf_sigma = psf_sigma),
+            boxer = BoxerConfig(boxsize = 7, min_photons = 120.0, psf_sigma = psf_sigma),
             fitter = GaussMLEConfig(psf_model = GaussianXYNBS()),
         ),
         FilterConfig(
-            photons = (500.0, Inf),
-            precision = (0.0, 0.007),
-            pvalue = (1.0e-3, 1.0)
+            psf_sigma = :single,           # drops fits of two molecules, by their width
+            precision = (0.0, 0.05)        # and failed fits
         ),
         FrameConnectConfig(max_frame_gap = 5, calibration = CalibrationConfig()),
         DriftConfig(degree = 2),
-        DensityFilterConfig(n_sigma = 2.0, min_neighbors = :auto),
+        DensityFilterConfig(n_sigma = 2.0, min_neighbors = 1),
         RenderConfig(zoom = 20, colormap = :inferno, scalebar = true),
         RenderConfig(strategy = HistogramRender(), zoom = 10, colormap = :turbo, color_by = :absolute_frame, clip_percentile = nothing, scalebar = true),
         RenderConfig(strategy = CircleRender(), zoom = 50, colormap = :turbo, color_by = :absolute_frame, scalebar = true),

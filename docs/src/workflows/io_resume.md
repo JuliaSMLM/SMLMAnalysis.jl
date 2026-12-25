@@ -70,7 +70,7 @@ Checkpoints are versioned HDF5 files written by `save_smld`, so reload one with
 
 ```julia
 smld = load_smld("output/01_detectfit/smld_raw.h5")   # full BasicSMLD
-(smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf)))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))
 ```
 
 The default `EXPENSIVE` level guarantees no costly step ever runs producing only
@@ -147,7 +147,7 @@ cam = build_camera_from_mic_h5("experiment.h5"; pixel_size = 0.1, qe = 0.9)
 config = AnalysisConfig(
     camera = cam,
     steps  = [DetectFitConfig(path = "experiment.h5", h5_format = :mic,
-                              boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135)), RenderConfig(zoom = 20)],
+                              boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)), RenderConfig(zoom = 20)],
 )
 (result, info) = analyze(config)   # no in-memory data argument needed
 ```

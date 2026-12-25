@@ -9,7 +9,7 @@ Quality-based filtering of localizations. All criteria use `(min, max)` tuples.
 
 # Keywords
 - `photons`: Photon count range, e.g. `(500.0, Inf)`
-- `precision`: Lateral localization precision range in microns, `max(σ_x, σ_y)`, e.g. `(0.0, 0.007)`
+- `precision`: Lateral localization precision range in microns, `max(σ_x, σ_y)`, e.g. `(0.0, 0.05)`, which drops failed fits
 - `pvalue`: Goodness-of-fit p-value range, e.g. `(1e-3, 1.0)`. Warns and has no
   effect on emitters without p-values (frame-connected, BaGoL, or other output).
 - `psf_sigma`: PSF width filter. `:single` drops fits wider than a single molecule, which are

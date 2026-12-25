@@ -26,8 +26,8 @@ the grouped emitters. It is normally the last analysis step.
 BaGoL makes two assumptions, both of which dictate preprocessing:
 
 - **Each localization is a real observation of a single emitter.** Run BaGoL on
-  cleaned localizations — apply a [Quality Filter](@ref) and an
-  [Intensity Filter](@ref) first to drop spurious detections and multi-emitter
+  cleaned localizations — apply `FilterConfig(psf_sigma = :single, precision = (0.0, 0.05))` and then an
+  [Intensity Filter](@ref) first ([Use the width first](@ref)) to drop multi-emitter
   fits (where one localization stands for two or more emitters), which BaGoL
   cannot model.
 - **The reported precision `σ` is correct.** BaGoL groups by each localization's

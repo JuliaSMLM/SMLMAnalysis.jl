@@ -78,7 +78,7 @@ image_stacks = [stack1, stack2, stack3, stack4]   # 4 datasets
 
 # Step-by-step is the same input:
 (smld, info) = analyze(image_stacks,
-    DetectFitConfig(camera = cam, boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135)))
+    DetectFitConfig(camera = cam, boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)))
 ```
 
 A single 3D array is wrapped automatically into a one-dataset set, so
@@ -94,14 +94,15 @@ formats, give explicit `dataset_frames` ranges:
 # MIC blocks become datasets automatically
 config = AnalysisConfig(camera = cam, steps = [
     DetectFitConfig(path = "data.h5", h5_format = :mic,
-                    boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
+                    boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
     RenderConfig(zoom = 20),
 ])
 (result, info) = analyze(config)          # no data argument — loaded from file
 
 # Or split one stack into explicit per-dataset frame ranges
 DetectFitConfig(path = "movie.h5",
-                dataset_frames = [1:2000, 2001:4000, 4001:6000])
+                dataset_frames = [1:2000, 2001:4000, 4001:6000],
+                boxer = BoxerConfig(...))
 ```
 
 `h5_format` accepts `:auto` (default), `:smart`, or `:mic`. Each source is loaded,
@@ -113,7 +114,7 @@ Give a `paths` vector to treat each file as its own dataset:
 
 ```julia
 DetectFitConfig(paths = ["d1.h5", "d2.h5", "d3.h5", "d4.h5"],
-                boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135))
+                boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200))
 ```
 
 ### Selecting a subset of datasets
@@ -123,7 +124,7 @@ blocks. It applies uniformly across all three modes, and the selected blocks are
 reindexed to a contiguous `1:length(datasets)` in the output:
 
 ```julia
-DetectFitConfig(path = "data.h5", h5_format = :mic, datasets = [1, 2, 5])
+DetectFitConfig(path = "data.h5", h5_format = :mic, datasets = [1, 2, 5], boxer = BoxerConfig(...))
 ```
 
 The original source indices are preserved in `DetectFitInfo.selected_source_indices`.

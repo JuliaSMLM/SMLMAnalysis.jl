@@ -195,7 +195,7 @@ DetectFitConfig(;
 )
 ```
 
-**BoxerConfig** key fields: `boxsize` (Int, default 7), `psf_sigma` (Float64, microns), `min_photons` (Float64, default 500: photons of a noise-free spot centered on a pixel that is just detected), `overlap` (Float64), `backend` (Symbol), `sigma_small`/`sigma_large` (advanced).
+**BoxerConfig** key fields: `boxsize` (Int, default 7), `psf_sigma` (Float64, microns), `min_photons` (Float64, default 500: photons of a noise-free spot centered on a pixel that is just detected. Too high for most movies: set the value that the step's `stats.md` gives, 5 times the noise), `overlap` (Float64), `backend` (Symbol), `sigma_small`/`sigma_large` (advanced).
 
 **GaussMLEConfig** key fields: `psf_model` (PSFModel), `iterations` (Int), `backend` (Symbol), `constraints` (ParameterConstraints), `batch_size` (Int).
 
@@ -214,7 +214,7 @@ empty `FilterConfig()` passes everything through.
 ```julia
 FilterConfig(;
     photons=nothing,          # (min, max) photon range, e.g. (500.0, Inf)
-    precision=nothing,        # (min, max) lateral precision max(σ_x, σ_y), µm, e.g. (0.0, 0.007)
+    precision=nothing,        # (min, max) lateral precision max(σ_x, σ_y), µm, e.g. (0.0, 0.05), which drops failed fits
     pvalue=nothing,           # (min, max) goodness-of-fit p-value range, e.g. (1e-3, 1.0)
     psf_sigma=nothing,        # (min, max) PSF sigma range (µm), :auto for mode ± 10 %, or :single
                               #   (up to a single molecule's width: drops two molecules fitted as one);
@@ -277,7 +277,7 @@ Filter by local neighbor density.
 ```julia
 DensityFilterConfig(;
     n_sigma=2.0,              # Neighbor search radius (sigma units)
-    min_neighbors=:auto,      # :auto uses valley method
+    min_neighbors=:auto,      # set 1 after frame connection, 3 before; :auto (valley method) can drop most molecules
 )
 ```
 

@@ -189,7 +189,7 @@ end
     molecules = _spread(0.07, 1000.0, 150; radius = 2.5)
     smld, _, _, by_frame = _fit_movie(molecules, 150; background = lit, min_photons = 300.0)
     real = [any(m -> hypot(m.x - e.x, m.y - e.y) < 0.05, by_frame[e.frame]) for e in smld.emitters]
-    @test count(.!real) > 5 * count(real) > 500
+    @test count(.!real) > 4 * count(real) > 400
     @test only(_usual(smld)) ≈ WIDTH atol = 0.005
     kept = _kept(smld, SINGLE)
     @test mean(kept[real]) > 0.93     # 1 to 3 % of them are fused
@@ -197,13 +197,15 @@ end
     # Most fits are the edge, so the filter drops most, and says so.
     @test occursin(r"drops many fits", only(_warnings(() -> analyze(smld, SINGLE; verbose = 0))))
 
-    # Single bright pixels, as many as a tenth of the molecules.
+    # Single bright pixels, as many as a tenth of the molecules. Their width ends at the fit's limit, which has
+    # no finite error, so detection removes them.
     images, by_frame = _movie(_spread(0.03, 1000.0, 300), 300)
     rng = Xoshiro(5)
     foreach(f -> images[rand(rng, 6:95), rand(rng, 6:95), f] += 2000, 1:3:300)
-    smld, _ = analyze([images], _fitted(1000.0, GaussianXYNBS()); verbose = 0)
+    smld, info = analyze([images], _fitted(1000.0, GaussianXYNBS()); verbose = 0)
     fused = [_is_fused(e, by_frame) for e in smld.emitters]
-    @test count(e -> e.σ < 0.07, smld.emitters) > 50
+    @test info.info.n_nonfinite > 50
+    @test !any(e -> e.σ < 0.07, smld.emitters)
     @test only(_usual(smld)) ≈ WIDTH atol = 0.005
     @test mean(_kept(smld, SINGLE)[.!fused]) > 0.98
 

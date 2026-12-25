@@ -23,8 +23,8 @@ an existing `smld`, so dispatching one on a raw image stack finds no method.
 
 ```julia
 steps = [
-    DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130)),
-    FilterConfig(photons = (500.0, Inf)),   # now receives a BasicSMLD
+    DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200)),
+    FilterConfig(psf_sigma = :single),   # now receives a BasicSMLD
     RenderConfig(zoom = 20),
 ]
 ```
@@ -58,8 +58,8 @@ what happens to the fits: large `n_nonfinite` or `n_out_of_field` against `n_fit
 or a filter step whose `FilterInfo.n_after` is far below `n_before`.
 
 **Fix.** Tune `boxsize` and `psf_sigma` to your pixel size and PSF, then the detection
-threshold `min_photons`: raise it when boxes land on noise, lower it when dim molecules are
-missed. (`minval` has no effect once `psf_sigma` is set.) Choose a
+threshold `min_photons`. Its default of 500 loses dim molecules in most movies; [Detection threshold](@ref) says how
+to set it from the background. (`minval` has no effect once `psf_sigma` is set.) Choose a
 `fitter` PSF model that matches (`GaussianXYNBS` for free width, `AstigmaticXYZNB`
 for 3D); inspect the overlay figure after each adjustment. See
 [Detection & Fitting](@ref "Detection & Fitting").
@@ -76,7 +76,7 @@ produces large spurious inter-dataset shifts.
 
 **Fix.** Match the mode to how the data was acquired — `:continuous` for one long
 movie (e.g. `DriftConfig(degree = 3, dataset_mode = :continuous,
-chunk_frames = 4000)` for long runs), `:registered` for multiple overlapping
+chunk_frames = 2500)`), `:registered` for multiple overlapping
 acquisitions of the same field. See [Drift Correction](@ref). Note that
 per-dataset frame numbering is by design (required by the Legendre
 normalization), not a bug.
@@ -90,10 +90,15 @@ reconstruction that looks denser/blurrier than expected.
 the fit returns a single localization with a corrupted position and an inflated
 photon count. Separately, frame connection can over- or under-link in dense data.
 
-**Fix.** Add an [Intensity Filter](@ref) (e.g.
-`IntensityFilterConfig(cutoff = 0.01, field_mode = :gaussian)`) to reject
-multi-emitter events with its Poisson upper-tail test, and
-`FilterConfig(psf_sigma = :single)` to drop fits wider than one molecule. The detection report
+**Fix.** Drop fits wider than one molecule with `FilterConfig(psf_sigma = :single)`, then those too bright for one with
+an [Intensity Filter](@ref), in this order ([Use the width first](@ref)):
+
+```julia
+FilterConfig(psf_sigma = :single)
+IntensityFilterConfig(rate_percentile = 0.85)
+```
+
+The detection report
 states how crowded the data is, as active molecules per µm² per frame. For [Frame Connection](@ref), tune `max_frame_gap`:
 too large over-links distinct emitters into one track, too small fragments one
 emitter into many. A `compression` near 1 in the summary means almost nothing
@@ -114,7 +119,7 @@ passing all images in memory:
 ```julia
 # MIC blocks auto-detected as datasets, loaded block by block
 DetectFitConfig(path = "data.h5", h5_format = :mic,
-                boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135))
+                boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200))
 ```
 
 See [Multi-Dataset](@ref "Multi-Dataset Acquisitions").

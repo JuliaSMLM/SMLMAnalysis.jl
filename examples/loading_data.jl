@@ -53,10 +53,10 @@ if isfile(MIC_FILE)
         steps = [
             DetectFitConfig(
                 path = MIC_FILE, h5_format = :mic,
-                boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13),
+                boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.13, min_photons = 120.0),
                 fitter = GaussMLEConfig(psf_model = GaussianXYNBS())
             ),
-            FilterConfig(photons = (500.0, Inf)),
+            FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
             RenderConfig(zoom = 20, colormap = :inferno),
         ],
         outdir = joinpath(@__DIR__, "output", "loading_data_mic"),
@@ -133,10 +133,10 @@ config = AnalysisConfig(
     camera = sim_cam,
     steps = [
         DetectFitConfig(
-            boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.13),
+            boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.13, min_photons = 120.0),
             fitter = GaussMLEConfig(psf_model = GaussianXYNBS())
         ),
-        FilterConfig(photons = (500.0, Inf)),
+        FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
         RenderConfig(zoom = 10, colormap = :inferno),
     ],
     outdir = joinpath(@__DIR__, "output", "loading_data_sim"),
