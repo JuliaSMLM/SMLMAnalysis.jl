@@ -4,6 +4,9 @@ This walkthrough runs a complete SMLM analysis pipeline on simulated data, showi
 
 ## Setup
 
+!!! note "These pages describe the coming version 0.2.1"
+    The registered version, 0.2.0, does not know the filter `psf_sigma = :single` that the examples use. [Installation & Setup](@ref) says how to install the coming one.
+
 ```julia
 using Pkg
 Pkg.add(["SMLMAnalysis", "SMLMSim"])   # SMLMSim for simulated data

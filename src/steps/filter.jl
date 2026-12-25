@@ -909,7 +909,7 @@ Load detectfit sample cache and generate fit_overlay.png with FilterConfig thres
 Gracefully skips if cache is missing (e.g., standalone filter without prior detectfit).
 """
 function _save_fit_overlay_from_cache(dir, outdir, smld_raw, cfg::FilterConfig)
-    cache = load_cache(outdir, "detectfit_samples.jld2")
+    cache = load_cache(outdir, _SAMPLE_CACHE)
     cache === nothing && return
 
     # Reconstruct ROIBatch from cached components using smld_raw's camera

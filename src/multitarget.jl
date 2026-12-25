@@ -55,9 +55,6 @@ info.channels[:actin]       # Per-channel AnalysisInfo
 ```
 """
 function analyze(channels::Vector{<:Tuple}, config::MultiTargetConfig)
-    t_start = time_ns()
-    v = config.verbose
-
     # Validate inputs
     n = length(channels)
     length(config.labels) == n || throw(ArgumentError("Number of labels ($(length(config.labels))) must match number of channels ($n)"))
@@ -65,6 +62,33 @@ function analyze(channels::Vector{<:Tuple}, config::MultiTargetConfig)
     length(unique(config.labels)) == n || throw(ArgumentError("Channel labels must be unique: $(config.labels)"))
 
     mkpath(config.outdir)
+    found() = _or_default(() -> _channel_files(config), _FoundFiles())
+    before = found()
+    return try
+        _analyze_channels(channels, config)
+    finally
+        _warn_leftover_files(config.outdir, before, found())
+    end
+end
+
+# The files of an earlier run that a run for these channels may meet: the localizations by channel, and those in the step
+# folders of the composite and of channels it does not have. Its own channels are looked after by their pipelines.
+function _channel_files(config::MultiTargetConfig)
+    entries = readdir(config.outdir)
+    folders = [joinpath(config.outdir, e) for e in entries if isdir(joinpath(config.outdir, e)) && !(e in string.(config.labels))]
+    files = _step_files(config.outdir, folders)
+    for e in entries
+        startswith(e, "smld_") && endswith(e, ".h5") || continue
+        s = stat(joinpath(config.outdir, e))
+        files[e] = (s.mtime, s.size)
+    end
+    return files
+end
+
+function _analyze_channels(channels, config::MultiTargetConfig)
+    t_start = time_ns()
+    v = config.verbose
+    n = length(channels)
 
     v >= Verbosity.PROGRESS && @info "Multi-target analysis: $(n) channels $(config.labels)"
 

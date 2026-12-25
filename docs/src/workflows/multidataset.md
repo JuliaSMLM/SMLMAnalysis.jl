@@ -117,6 +117,9 @@ DetectFitConfig(paths = ["d1.h5", "d2.h5", "d3.h5", "d4.h5"],
                 boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200))
 ```
 
+In a pipeline the one camera counts for every file. For MIC files recorded with different camera calibrations, see
+[Detection & Fitting](@ref).
+
 ### Selecting a subset of datasets
 
 `datasets` picks a subset of the resolved sources — useful for re-running a few

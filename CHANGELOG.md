@@ -16,7 +16,8 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   molecules per µm² per frame it removes about three quarters of such fits and at most 1.1 % of the
   others, where a cut on the p-value takes 17 % of the good fits at 0.3. The filter warns, in the
   log and in its `stats.md`, when the width is not found, when a given width is far from the detection
-  setting, and when it drops more than a quarter of a dataset or of a tenth of its frames. Off by default; the filter
+  setting, and when it drops more than a quarter of a dataset or of a tenth of its frames. A dataset without a usual width is kept whole,
+  also when only one of the widths along x and y is missing. Off by default; the filter
   guide gives its limits.
 - The detection report (`stats.md`, `DetectFitInfo.width_stats`) gives the usual width, the share of
   fits `psf_sigma = :single` would remove, the density of active molecules at the start, middle and
@@ -32,6 +33,11 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - The drift log no longer calls every large shift between chunks accumulated drift: a chunk with few localizations can be laid on the wrong structure.
 - The messages for a TIFF opened with TiffImages say how to get its counts, both for its gray pixels
   and for the fractions from 0 to 1 they turn into.
+- DetectFit warns when the camera's gain or offset is not that of the calibration in a MIC file it is used for. The detection step's `config.toml` records the camera of the fit, and a
+  camera with calibration maps is recorded with their medians.
+- A pipeline into a folder that an earlier run used names the files in the step folders that it did not write, in a warning and in `summary.md`. They stayed there without a word, such as the
+  localizations of a run with `Checkpoint.ALL` beside the reports of a later run without it. A run for several channels gives the warning too. `summary.md` says from the start that the run has not
+  finished, so that after a failure the summary of an earlier run does not stand for it.
 
 ### Changed
 
@@ -97,6 +103,11 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Fixed
 
+- `analyze(DetectFitConfig(paths = ..., pixel_size = ...))` fits each MIC file with its own calibration. It used that of the first file for all, also when `datasets` left
+  that file out, so photon numbers were wrong by the ratio of the gains. A file without a usable calibration is still fitted with that of the first file selected, now with a warning. The gain,
+  offset and read noise of each dataset are recorded.
+- A camera on `DetectFitConfig` that differs from the pipeline's in gain, offset, read noise or quantum efficiency gives a warning; only different pixels did.
+- The filter no longer draws its boxes on the images of an earlier run in the same folder when the detection step saved none.
 - The half-life of the localizations per frame, in the detection report and the figure, is fitted to the counts themselves. It was fitted to counts smoothed over 101 frames, or a fifth of a
   short movie, which made a fast decay too slow with a good R²: in simulated movies 2.9 times at a half-life of 10 frames, 1.2 times at 50, 2 % at 200.
 - The frame connection figure `drift_jitter.png` no longer has its panel "Cumulative Drift from Linked Emitters". It added up the localization errors of every frame, so it wandered off by hundreds of
