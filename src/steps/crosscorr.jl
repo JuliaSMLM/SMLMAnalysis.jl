@@ -10,11 +10,9 @@ KDTree range queries with Ripley's isotropic edge correction.
 - g(r) = 1: random (CSR)
 - g(r) < 1: exclusion / anti-correlation
 
-Each channel's density normalizes against its OWN camera's whole pixel-edge FOV area
-(`(x_max-x_min)*(y_max-y_min)`), not the localizations' actual spatial extent. When the
-sample occupies only part of the FOV (e.g. a small cell in a large field), the true local
-density is higher than this FOV-wide estimate, so even CSR data confined to that
-sub-region will read g(r) > 1 rather than tending to 1.
+The density of channel B is taken over its camera's whole field, not over the part the sample fills. When the
+sample occupies only part of the field (e.g. a small cell in a large one), the true local density is higher, so even
+unrelated channels confined to that part read g(r) > 1.
 """
 
 """
@@ -85,7 +83,7 @@ function crosscorr_step(
     end
 
     v >= Verbosity.PROGRESS && any(>(0), left_out) &&
-        @info "  localizations outside the camera field left out: $(left_out[1]) in $label_a, $(left_out[2]) in $label_b"
+        @info "  localizations outside the field that both cameras see left out: $(left_out[1]) in $label_a, $(left_out[2]) in $label_b"
     v >= Verbosity.PROGRESS && @info "  -> g(r) computed: $(length(r)) bins, peak=$(round(maximum(g; init = 0.0), digits = 2)) ($(round(t, digits = 2))s)"
 
     info = CrossCorrInfo(r, g, n_a, n_b, area, cfg.r_max, cfg.dr, label_a, label_b, t)
@@ -131,20 +129,20 @@ Compute pair cross-correlation g(r) between two SMLDs using KDTree + Ripley's ed
 `n_a` and `n_b` are the localizations used.
 """
 function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSMLD, cfg::CrossCorrConfig)
-    # The edge correction holds only inside the camera's field, and drift correction or
-    # alignment can move some localizations outside it.
-    em_a, em_b = cfg.edge_correction ? (_in_field(smld_a), _in_field(smld_b)) : (smld_a.emitters, smld_b.emitters)
+    # A pair is seen only where channel B's camera looks. So the localizations of A count only inside B's field, and the
+    # share of each circle that can hold a B is that of B's field. The edge correction also needs every localization inside
+    # its own field, and drift correction or alignment can move some outside it.
+    bounds_a, bounds_b = _field_bounds(smld_a.camera), _field_bounds(smld_b.camera)
+    same_field = all(isapprox.(bounds_a, bounds_b; atol = 1.0e-6))
+    em_a, em_b = smld_a.emitters, smld_b.emitters
+    if cfg.edge_correction
+        em_a, em_b = _in_bounds(em_a, bounds_a), _in_bounds(em_b, bounds_b)
+    end
+    same_field || (em_a = _in_bounds(em_a, bounds_b))
     n_a = length(em_a)
     n_b = length(em_b)
-
-    # FOV bounds from camera (use channel A's camera; should be the same)
-    cam = smld_a.camera
-    x_min = first(cam.pixel_edges_x)
-    x_max = last(cam.pixel_edges_x)
-    y_min = first(cam.pixel_edges_y)
-    y_max = last(cam.pixel_edges_y)
+    x_min, x_max, y_min, y_max = bounds_b
     area = (x_max - x_min) * (y_max - y_min)
-    bounds = (x_min, x_max, y_min, y_max)
 
     # Bin edges — use dr as the step so the pair-counting width (floor(dist/dr)),
     # the annulus areas, and the r_centers all share one width. When r_max is not
@@ -159,24 +157,6 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
         return (collect(r_centers), ones(n_bins), area, n_a, n_b)
     end
 
-    # Channel B density uses channel B's OWN FOV (its camera may differ from A's).
-    cam_b = smld_b.camera
-    xb_min = first(cam_b.pixel_edges_x)
-    xb_max = last(cam_b.pixel_edges_x)
-    yb_min = first(cam_b.pixel_edges_y)
-    yb_max = last(cam_b.pixel_edges_y)
-    area_b = (xb_max - xb_min) * (yb_max - yb_min)
-
-    # Ripley edge weights are computed against channel A's bounds (the A points are the
-    # query centers). This correction assumes A and B share a FOV; full different-FOV
-    # support (correlating over the A∩B intersection region) is a future enhancement.
-    if !(
-            isapprox(x_min, xb_min; atol = 1.0e-6) && isapprox(x_max, xb_max; atol = 1.0e-6) &&
-                isapprox(y_min, yb_min; atol = 1.0e-6) && isapprox(y_max, yb_max; atol = 1.0e-6)
-        )
-        @warn "CrossCorr: channels A and B have different FOVs; edge correction assumes a shared FOV (intersection-region support is a future enhancement)." bounds_a = bounds bounds_b = (xb_min, xb_max, yb_min, yb_max)
-    end
-
     # Build KDTree from channel B
     coords_b = zeros(2, n_b)
     for i in 1:n_b
@@ -187,7 +167,7 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
 
     # Accumulate weighted pair counts per bin
     counts = zeros(Float64, n_bins)
-    density_b = n_b / area_b
+    density_b = n_b / area
 
     point = zeros(2)   # reused query buffer — avoids a per-emitter [xa, ya] allocation
     for i in 1:n_a
@@ -206,7 +186,7 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
             bin > n_bins && continue
 
             if cfg.edge_correction
-                w = _ripley_edge_weight(xa, ya, dist, bounds)
+                w = _ripley_edge_weight(xa, ya, dist, bounds_b)
                 counts[bin] += 1.0 / w
             else
                 counts[bin] += 1.0
@@ -227,12 +207,11 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
     return (collect(r_centers), g, area, n_a, n_b)
 end
 
-# The localizations inside the camera's field, edges included.
-function _in_field(smld::SMLMCore.BasicSMLD)
-    x_min, x_max = extrema(smld.camera.pixel_edges_x)
-    y_min, y_max = extrema(smld.camera.pixel_edges_y)
-    return filter(e -> x_min <= e.x <= x_max && y_min <= e.y <= y_max, smld.emitters)
-end
+# (x_min, x_max, y_min, y_max) of a camera's field.
+_field_bounds(camera) = (extrema(camera.pixel_edges_x)..., extrema(camera.pixel_edges_y)...)
+
+# The localizations inside a field, its edges included.
+_in_bounds(emitters, (x_min, x_max, y_min, y_max)) = filter(e -> x_min <= e.x <= x_max && y_min <= e.y <= y_max, emitters)
 
 """
     _ripley_edge_weight(x, y, r, bounds) -> Float64
@@ -318,7 +297,7 @@ function _write_crosscorr_stats(dir::String, cfg::CrossCorrConfig, info::CrossCo
         println(io, "## Summary")
         println(io, "- **Channel A**: $(info.channel_a) ($(info.n_a) localizations used, $(left_out[1]) outside the camera field left out)")
         println(io, "- **Channel B**: $(info.channel_b) ($(info.n_b) localizations used, $(left_out[2]) outside the camera field left out)")
-        println(io, "- **FOV area**: $(round(info.area, digits = 2)) μm²")
+        println(io, "- **Field of channel B's camera**: $(round(info.area, digits = 2)) μm²")
         println(io, "- **r_max**: $(cfg.r_max) μm")
         println(io, "- **dr**: $(cfg.dr) μm")
         println(io, "- **Edge correction**: $(cfg.edge_correction ? "Ripley's isotropic" : "none")")
