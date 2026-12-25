@@ -436,11 +436,11 @@ function _detectfit_core(
         sample_roi_batch = nothing
         sample_original_frames = nothing
         if !isempty(sample_image_slices)
-            sample_images = cat(sample_image_slices..., dims = 3)
+            sample_images = stack(sample_image_slices)
             sample_original_frames = sample_abs_frames
             if !isempty(sample_roi_data)
                 sample_roi_batch = ROIBatch(
-                    cat(sample_roi_data..., dims = 3),
+                    stack(sample_roi_data),      # cat(boxes...) overflows the stack from some thousands of boxes on
                     sample_roi_x, sample_roi_y, sample_roi_frames, camera
                 )
             end

@@ -107,6 +107,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   that file out, so photon numbers were wrong by the ratio of the gains. A file without a usable calibration is still fitted with that of the first file selected, now with a warning. The gain,
   offset and read noise of each dataset are recorded.
 - A camera on `DetectFitConfig` that differs from the pipeline's in gain, offset, read noise or quantum efficiency gives a warning; only different pixels did.
+- DetectFit with an output folder no longer hangs, after all the fitting, on a movie with more than about a thousand spots in a frame. The figures with the detected boxes take a second or two for them, not minutes.
 - The filter no longer draws its boxes on the images of an earlier run in the same folder when the detection step saved none.
 - The README, the tutorial and the data-loading example use an `SCMOSCamera` for the counts of a camera; they used an
   `IdealCamera`, which takes them for photons. They show how to load a TIFF.
