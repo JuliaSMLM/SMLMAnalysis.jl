@@ -108,7 +108,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - The intensity filter counts the share of localizations above its tail threshold; it read it from a histogram, up to a bin off. `p2_method = :tail` changes with it, by about as much.
 - `WidthStats.usual_width` has an entry for a dataset without fits, as documented. The filter's overlay uses the pixel size along y for y.
 - The p-value panel of `fit_quality.png` reaches down to 0.0001 at least, gives the share below 0.001, and names its red curve.
-- Documentation: the tutorial's calibration example ran on a variable that did not exist yet, and its second filter left out the limit on failed fits; the filter guide's cut at the image edge removed everything
+- Documentation: the Voronoi clustering is no longer called SR-Tesseler. It takes each localization's own cell, SR-Tesseler the cell with its neighbors, and the clusters differ. The tutorial's calibration example ran on a variable that did not exist yet, and its second filter left out the limit on failed fits; the filter guide's cut at the image edge removed everything
   on a cropped camera.
 - The README, the tutorial and the data-loading example use an `SCMOSCamera` for the counts of a camera; they used an
   `IdealCamera`, which takes them for photons. They show how to load a TIFF.

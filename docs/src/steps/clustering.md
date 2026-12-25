@@ -68,8 +68,8 @@ colors by them only when asked (`color_by = :id, categorical = true`). Statistic
 `SMLMClustering.cluster_statistics`, which is read-only — `HopkinsConfig` returns
 a clustering-tendency scalar `H`, Voronoi density returns per-emitter densities.
 
-The backends span density methods (DBSCAN, HDBSCAN), tessellation density (Voronoi
-/ SR-Tesseler), and agglomerative linkage (Hierarchical). The algorithm math, the
+The backends span density methods (DBSCAN, HDBSCAN), tessellation density
+(Voronoi), and agglomerative linkage (Hierarchical). The algorithm math, the
 full backend catalog, and per-backend tuning live in the
 [SMLMClustering documentation](https://github.com/JuliaSMLM/SMLMClustering.jl) —
 this page is the pipeline-integration view, not a re-documentation of it.
@@ -88,7 +88,7 @@ Backend selector and the field you tune first:
 |---|---|---|
 | `DBSCANConfig` | density `ε`-neighborhood | `eps_nm` (neighborhood radius), `min_points` |
 | `HDBSCANConfig` | hierarchical density | `min_points` (core-distance *k*), `min_cluster_size` |
-| `VoronoiConfig` | tessellation density (SR-Tesseler) | `density_factor`, `min_points` |
+| `VoronoiConfig` | tessellation density: the area of each localization's own Voronoi cell. The idea is that of SR-Tesseler, whose rule takes a cell with its neighbors and gives other clusters | `density_factor`, `min_points` |
 | `HierarchicalConfig` | agglomerative linkage | `cut_threshold` *or* `n_clusters`, `linkage` |
 | `HopkinsConfig` | statistic (tendency `H`) | `n_samples`, `random_repeats`, `seed` |
 | `VoronoiDensityConfig` | statistic (per-emitter density) | — (uses `use_3d` / `per_dataset` only) |

@@ -72,7 +72,7 @@ reference and links to the upstream documentation for algorithm details.
 | Frame connection | Spatiotemporal LAP clustering of repeated blinks | Schodt & Lidke, *Front. Bioinform.* (2021) |
 | Drift correction | Fiducial-free entropy minimization (Legendre basis) | Cnossen et al., *Opt. Express* **29**, 27961 (2021); Wester et al., *Sci. Rep.* **11**, 23672 (2021) |
 | Bayesian grouping | Collapsed reversible-jump MCMC grouping | Fazel et al., *Nat. Commun.* **13**, 7152 (2022) |
-| Clustering | DBSCAN; HDBSCAN; Voronoi (SR-Tesseler); Hopkins tendency | Ester et al., *KDD-96* (1996); Campello et al., *PAKDD* (2013); Levet et al., *Nat. Methods* **12**, 1065 (2015); Hopkins & Skellam, *Ann. Bot.* **18**, 213 (1954) |
+| Clustering | DBSCAN; HDBSCAN; Voronoi (after the idea of SR-Tesseler, with another rule); Hopkins tendency | Ester et al., *KDD-96* (1996); Campello et al., *PAKDD* (2013); Levet et al., *Nat. Methods* **12**, 1065 (2015); Hopkins & Skellam, *Ann. Bot.* **18**, 213 (1954) |
 | Cross-correlation | Pair-correlation *g(r)* between channels | Sengupta et al., *Nat. Methods* **8**, 969 (2011); Veatch et al., *PLoS ONE* **7**, e31457 (2012) |
 
 The native SMLMAnalysis steps — [Quality Filter](@ref), [Intensity Filter](@ref),
