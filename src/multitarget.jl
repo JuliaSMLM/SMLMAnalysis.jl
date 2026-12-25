@@ -169,8 +169,8 @@ end
 """
     _write_composite_readme!(composite_dir, config, smlds, step_infos)
 
-Write a README.md in the composite directory documenting the color scheme,
-channel labels, multi-target steps, and per-channel localization counts.
+Write a README.md in the composite directory documenting the channel labels, the
+multi-target steps with the colors of each composite, and per-channel localization counts.
 """
 function _write_composite_readme!(
         composite_dir::String, config::MultiTargetConfig,
@@ -181,14 +181,12 @@ function _write_composite_readme!(
     return open(filepath, "w") do io
         println(io, "# Composite Output")
         println(io)
-        println(io, "## Color Scheme")
+        println(io, "## Channels")
         println(io)
-        println(io, "| Channel | Label | Color | Localizations |")
-        println(io, "|---------|-------|-------|---------------|")
+        println(io, "| Channel | Label | Localizations |")
+        println(io, "|---------|-------|---------------|")
         for (i, label) in enumerate(config.labels)
-            color = config.colors[i]
-            n = length(smlds[i].emitters)
-            println(io, "| $i | $label | $color | $n |")
+            println(io, "| $i | $label | $(length(smlds[i].emitters)) |")
         end
         println(io)
 
@@ -197,6 +195,10 @@ function _write_composite_readme!(
         println(io)
         for si in step_infos
             println(io, "- **$(si.number). $(si.name)** ($(round(si.elapsed_s, digits = 2))s)")
+            if si.config isa CompositeRenderConfig       # a step's own colors go before the run's
+                colors = _resolve_colors(si.config, config.colors)
+                println(io, "  - colors: ", join(("$label is $color" for (label, color) in zip(config.labels, colors)), ", "))
+            end
             for (k, v) in si.summary
                 println(io, "  - $k: $v")
             end

@@ -431,7 +431,7 @@ function _bin_residuals(x::AbstractVector, y::AbstractVector; nbins::Int = 0)
     w = (hi - lo) / nbins
     ctr = Float64[]; vv = Float64[]; mm = Float64[]
     for b in 1:nbins
-        l = lo + (b - 1) * w; r = l + w
+        l = lo + (b - 1) * w; r = b == nbins ? hi : l + w     # not l + w: rounding can put that below hi
         idx = b == nbins ? findall(v -> l <= v <= r, x) : findall(v -> l <= v < r, x)
         length(idx) < 5 && continue
         push!(ctr, l + w / 2); push!(vv, var(@view y[idx])); push!(mm, mean(@view y[idx]))

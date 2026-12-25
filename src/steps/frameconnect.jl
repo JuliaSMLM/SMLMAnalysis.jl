@@ -467,37 +467,9 @@ function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
         )
     end
 
-    # Build global sorted arrays for cumulative drift
-    all_gframes = Int[]
-    all_dx = Float64[]
-    all_dy = Float64[]
-    all_σ_dx = Float64[]
-    all_σ_dy = Float64[]
-    for (_, dd) in dataset_data
-        append!(all_gframes, dd.gframes)
-        append!(all_dx, dd.dx)
-        append!(all_dy, dd.dy)
-        append!(all_σ_dx, dd.σ_dx)
-        append!(all_σ_dy, dd.σ_dy)
-    end
-    gperm = sortperm(all_gframes)
-    all_gframes = all_gframes[gperm]
-    all_dx = all_dx[gperm]
-    all_dy = all_dy[gperm]
-    all_σ_dx = all_σ_dx[gperm]
-    all_σ_dy = all_σ_dy[gperm]
-
-    # Cumulative drift and uncertainty
-    cum_dx = cumsum(all_dx)
-    cum_dy = cumsum(all_dy)
-    cum_σ_dx = sqrt.(cumsum(all_σ_dx .^ 2))
-    cum_σ_dy = sqrt.(cumsum(all_σ_dy .^ 2))
-
     colors = [:blue, :red, :green, :orange, :purple, :cyan, :magenta, :brown]
 
-    fig = Figure(size = (900, 700))
-
-    # Top row: jitter
+    fig = Figure(size = (900, 350))
     ax1 = Axis(
         fig[1, 1], xlabel = "Global Frame", ylabel = "DX (nm)",
         title = "Frame-to-Frame X Shift (jitter)"
@@ -510,24 +482,17 @@ function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
     for (di, ds) in enumerate(datasets)
         dd = dataset_data[ds]
         c = colors[mod1(di, length(colors))]
-        lines!(ax1, dd.gframes, dd.dx, color = (c, 0.5), linewidth = 0.5)
-        lines!(ax2, dd.gframes, dd.dy, color = (c, 0.5), linewidth = 0.5)
+        for (ax, d, σ) in ((ax1, dd.dx, dd.σ_dx), (ax2, dd.dy, dd.σ_dy))
+            lines!(ax, dd.gframes, d, color = (c, 0.5), linewidth = 0.5)
+            # What the localization errors alone give: 95 % of the shifts lie within twice their usual σ.
+            for y in (-2 * median(σ), 2 * median(σ))
+                lines!(ax, [first(dd.gframes), last(dd.gframes)], [y, y], color = :black, linewidth = 1.5, label = "± 2 σ of the localization errors")
+            end
+        end
     end
+    axislegend(ax1, position = :rt, framevisible = false, labelsize = 10, unique = true)
     hlines!(ax1, [0], color = :black, linestyle = :dash, linewidth = 0.5)
     hlines!(ax2, [0], color = :black, linestyle = :dash, linewidth = 0.5)
-
-    # Bottom row: cumulative drift with confidence band
-    ax3 = Axis(
-        fig[2, 1:2], xlabel = "Global Frame", ylabel = "Cumulative Drift (nm)",
-        title = "Cumulative Drift from Linked Emitters"
-    )
-
-    band!(ax3, all_gframes, cum_dx .- cum_σ_dx, cum_dx .+ cum_σ_dx, color = (:red, 0.2))
-    lines!(ax3, all_gframes, cum_dx, color = :red, linewidth = 1, label = "X")
-    band!(ax3, all_gframes, cum_dy .- cum_σ_dy, cum_dy .+ cum_σ_dy, color = (:blue, 0.2))
-    lines!(ax3, all_gframes, cum_dy, color = :blue, linewidth = 1, label = "Y")
-    hlines!(ax3, [0], color = :black, linestyle = :dash, linewidth = 0.5)
-    axislegend(ax3, position = :lt)
 
     return save(joinpath(dir, "drift_jitter.png"), fig)
 end

@@ -335,3 +335,32 @@ end
     foreach(e -> e.x += 10, b.emitters)
     @test_logs (:warn, r"no localizations to correlate in channel Ch2") analyze([a, b], cfg; verbose = Verbosity.SILENT)
 end
+
+@testset "the composite's README names the colors each image was drawn with" begin
+    smld(x) = SMLMAnalysis.BasicSMLD([SMLMAnalysis.Emitter2DFit{Float64}(x, 0.5, 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0)], IdealCamera(16, 16, 0.1), 1, 1, Dict{String, Any}())
+    channel(x) = (nothing, AnalysisConfig(_FakeChannelStep(smld(x)); camera = IdealCamera(16, 16, 0.1), verbose = Verbosity.SILENT))
+    mktempdir() do dir
+        config = MultiTargetConfig(
+            labels = [:actin, :tubulin], colors = [:cyan, :magenta], outdir = dir, verbose = Verbosity.SILENT,
+            steps = [CompositeRenderConfig(zoom = 2.0), CompositeRenderConfig(zoom = 4.0, colors = [:magenta, :cyan])]
+        )
+        analyze([channel(0.4), channel(1.2)], config)
+        lines = filter(contains("colors:"), readlines(joinpath(dir, "composite", "README.md")))
+        @test lines == ["  - colors: actin is cyan, tubulin is magenta", "  - colors: actin is magenta, tubulin is cyan"]
+    end
+end
+
+@testset "crosscorr stays within r_max, and at 1 where circles leave a small field" begin
+    at(x, y) = SMLMAnalysis.Emitter2DFit{Float64}(x, y, 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0)
+    smld(emitters, n) = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(n, n, 0.1), 1, 1, Dict{String, Any}())
+    # 0.07 / 0.01 is a little above 7: an eighth bin counted pairs 75 nm apart.
+    r, g, _ = SMLMAnalysis._compute_crosscorr(smld([at(1.0, 1.0)], 20), smld([at(1.075, 1.0)], 20), CrossCorrConfig(r_max = 0.07, dr = 0.01))
+    @test length(r) == 7 && all(iszero, g)
+    @test all(k -> length(SMLMAnalysis._compute_crosscorr(smld([at(1.0, 1.0)], 20), smld([at(1.0, 1.0)], 20), CrossCorrConfig(r_max = k / 100, dr = 0.01))[1]) == k, 1:60)
+    @test length(SMLMAnalysis._compute_crosscorr(smld([at(1.0, 1.0)], 20), smld([at(1.0, 1.0)], 20), CrossCorrConfig(r_max = 0.075, dr = 0.01))[1]) == 8
+    # In a field of 1 µm the circles of the middle have no part inside it beyond 0.71 µm; g fell to 0.72 at 0.98 µm.
+    rng = MersenneTwister(9)
+    points() = smld([at(rand(rng), rand(rng)) for _ in 1:1000], 10)
+    g = mean(SMLMAnalysis._compute_crosscorr(points(), points(), CrossCorrConfig(r_max = 1.0, dr = 0.05))[2] for _ in 1:20)
+    @test all(isapprox.(g, 1; atol = 0.06))
+end

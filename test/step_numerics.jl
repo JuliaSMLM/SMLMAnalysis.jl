@@ -185,6 +185,26 @@ end
     end
 end
 
+@testset "Bleaching fit gives a fast decay its half-life" begin
+    # A fit to the smoothed counts made these 2.9, 1.6 and 1.2 times too long, with R² above 0.9.
+    rng = MersenneTwister(4)
+    for half_life in (10, 25, 50, 200), n in (500, 2000)
+        fits = [SMLMAnalysis._estimate_bleaching_rate([rand(rng, SMLMAnalysis.Poisson(5 + 100 * 2.0^(-t / half_life))) for t in 1:n]) for _ in 1:12]
+        @test all(!isnothing, fits)
+        @test median(f.half_life for f in fits) ≈ half_life rtol = 0.1
+        @test all(f -> f.r_squared > 0.9, fits)
+    end
+end
+
+@testset "the residual figure keeps the last dataset" begin
+    # Rounding put the end of the last bin below the last of 8, 15, 24, … datasets.
+    for n in 2:40
+        dataset = repeat(Float64.(1:n); inner = 200)
+        centers, _, means = SMLMAnalysis._bin_residuals(dataset, [d == n ? 100.0 : 0.0 for d in dataset])
+        @test last(means) == 100.0
+    end
+end
+
 @testset "Bleaching fit counts frames without a localization" begin
     # Poisson counts from 2*exp(-t/2000) with no offset: most frames hold no localization.
     # Leaving the empty frames out gave an offset near 1 and an amplitude near 1.2.

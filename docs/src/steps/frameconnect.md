@@ -43,7 +43,9 @@ analyze(smld, FrameConnectConfig(max_frame_gap = 5))   # → (combined_smld, Ste
   distribution with mean/median and an estimated `k_off`) and `stats.md` are
   added. The combined SMLD is checkpointed to `smld_combined.h5` at
   `Checkpoint.EXPENSIVE`. When calibration is enabled, `uncertainty_calibration.png`,
-  `shift_histogram.png`, and `drift_jitter.png` are also written.
+  `shift_histogram.png`, and `drift_jitter.png` are also written. The last shows the mean
+  shift from each frame to the next beside the range that the localization errors explain;
+  it is not the drift, which [Drift Correction](@ref) measures.
 
 ## Concept
 

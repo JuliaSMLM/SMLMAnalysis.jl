@@ -243,7 +243,9 @@ function _width_stats(smld::BasicSMLD, frames_per_dataset, set_width)
     (set_width === nothing || isempty(_width_fields(emitters))) && return WidthStats()
     rules = _width_rules(emitters, set_width)
     problem = _width_problem(rules, set_width)
-    usual = [mean(x) for x in zip(_measured_widths.(rules)...)]      # the mean of the two axes
+    measured = _measured_widths.(rules)      # by dataset, those without a fit left out
+    usual = fill(NaN, length(frames_per_dataset))
+    usual[sort!(collect(keys(first(rules).rules)))] = [mean(x) for x in zip(measured...)]      # the mean of the two axes
     all(isnan, usual) && return WidthStats(; set_width, usual_width = usual, problem)
     passes = [_passes_width_rules(e, rules) for e in emitters]
 

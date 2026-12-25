@@ -360,9 +360,8 @@ function _quality_panels(emitters, cfg::FilterConfig, set_width = nothing)
     if _has_pvalue(emitters)
         p = Float64[e.pvalue for e in emitters]
         finite_logp = filter(isfinite, _pvalue_to_log10.(p))
-        pval_lo = _window_quantile(finite_logp, 0.02, -1.0)
-        # p-values at (or rounding to) 1 put the 2nd percentile at 0; span one decade instead.
-        pval_lo >= -1.0e-3 && (pval_lo = -1.0)
+        # Down to 0.0001 at least, so that a pile of small p-values is seen beside those of good fits.
+        pval_lo = min(_window_quantile(finite_logp, 0.02, -4.0), -4.0)
         panels[:pvalue] = _histogram_panel(
             (pval_lo, 0.0),
             [
@@ -796,8 +795,13 @@ function _filter_quality_figure(emitters, cfg::FilterConfig, set_width = nothing
         u_hi = min(p.view[2], 0.0)
         if p.view[1] < u_hi
             u = range(p.view[1], u_hi, length = 100)
-            lines!(ax4, u, log(10) .* (10.0 .^ u), color = :red, linewidth = 2, label = "Uniform theory")
+            lines!(ax4, u, log(10) .* (10.0 .^ u), color = :red, linewidth = 2, label = "fits that the model describes")
+            axislegend(ax4, position = :lc, framevisible = false, labelsize = 10)
         end
+        text!(
+            ax4, 0.03, 0.4, text = "below 0.001: $(round(100 * mean(<(1.0e-3), pvalue), sigdigits = 2))% (0.1% expected)",
+            align = (:left, :top), space = :relative, fontsize = 10
+        )
         logp = filter(isfinite, p.series[1].values)
         if !isempty(logp)
             vlines!(ax4, [mean(logp)], color = MEAN_COLOR, linestyle = :solid, linewidth = 1.5)
@@ -949,7 +953,8 @@ function _save_fit_overlay(
 
     # Color each ROI box by matching emitter quality
     fit_colors = Symbol[]
-    pix_size = smld.camera.pixel_edges_x[2] - smld.camera.pixel_edges_x[1]
+    pitch_x = smld.camera.pixel_edges_x[2] - smld.camera.pixel_edges_x[1]
+    pitch_y = smld.camera.pixel_edges_y[2] - smld.camera.pixel_edges_y[1]
     x_origin = smld.camera.pixel_edges_x[1]
     y_origin = smld.camera.pixel_edges_y[1]
 
@@ -964,8 +969,8 @@ function _save_fit_overlay(
         best_dist = Inf
         for (e, af) in sample_emitters
             if af == original_frame
-                ex_px = (e.x - x_origin) / pix_size
-                ey_px = (e.y - y_origin) / pix_size
+                ex_px = (e.x - x_origin) / pitch_x
+                ey_px = (e.y - y_origin) / pitch_y
                 dist = sqrt((ex_px - roi_x)^2 + (ey_px - roi_y)^2)
                 if dist < best_dist
                     best_dist = dist

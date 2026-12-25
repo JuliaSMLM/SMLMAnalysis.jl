@@ -149,7 +149,8 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
     # Bin edges — use dr as the step so the pair-counting width (floor(dist/dr)),
     # the annulus areas, and the r_centers all share one width. When r_max is not
     # an integer multiple of dr the last edge (n_bins*dr) extends just past r_max.
-    n_bins = ceil(Int, cfg.r_max / cfg.dr)
+    ratio = cfg.r_max / cfg.dr
+    n_bins = ratio ≈ round(ratio) ? round(Int, ratio) : ceil(Int, ratio)     # 0.07 / 0.01 is a little above 7
     r_edges = range(0.0, step = cfg.dr, length = n_bins + 1)
     r_centers = [(r_edges[i] + r_edges[i + 1]) / 2 for i in 1:n_bins]
     search_radius = last(r_edges)   # = n_bins*dr, the outer edge of the last bin
@@ -214,18 +215,24 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
         end
     end
 
-    # Normalize: g(r) = counts(r) / (n_A * density_B * annulus_area)
+    # Normalize: g(r) = counts(r) / (n_A * density_B * annulus_area). A localization whose whole circle lies outside the
+    # field can have no partner at that distance, and no edge weight makes up for it, so it does not count there.
+    reach = cfg.edge_correction ? sort!([_farthest_corner(e.x, e.y, bounds) for e in em_a]) : Float64[]
     g = zeros(Float64, n_bins)
     for k in 1:n_bins
         r_inner = r_edges[k]
         r_outer = r_edges[k + 1]
         annulus_area = pi * (r_outer^2 - r_inner^2)
-        expected = n_a * density_b * annulus_area
+        n_reaching = cfg.edge_correction ? n_a - searchsortedlast(reach, r_centers[k]) : n_a
+        expected = n_reaching * density_b * annulus_area
         g[k] = expected > 0 ? counts[k] / expected : 1.0
     end
 
     return (collect(r_centers), g, area, n_a, n_b)
 end
+
+# The largest distance from a point to a place in the field.
+_farthest_corner(x, y, (x_min, x_max, y_min, y_max)) = hypot(max(x - x_min, x_max - x), max(y - y_min, y_max - y))
 
 # The localizations inside the camera's field, edges included.
 function _in_field(smld::SMLMCore.BasicSMLD)

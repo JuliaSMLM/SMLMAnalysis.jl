@@ -238,8 +238,10 @@ end
 """
     _estimate_bleaching_rate(frame_counts, frames = eachindex(frame_counts)) -> NamedTuple or nothing
 
-Fit `N(t) = a + b*exp(-k*t)` to a per-frame localization count vector via
-linearized initial guess + Nelder-Mead refinement.
+Fit `N(t) = a + b*exp(-k*t)` to a per-frame localization count vector by maximum likelihood
+for Poisson counts (Nelder-Mead), from a linearized guess on the smoothed counts. The fit takes
+the counts as they are: a fit to the smoothed ones makes a fast decay come out too slow. Their
+smoothed version is for the figure, and `r_squared` compares it with the model smoothed the same way.
 
 This is the OBSERVED decay rate, not the true k_bleach for GenericFluor:
 bleaching only occurs from the On state, so `k_observed = k_bleach * P_on`,
@@ -257,11 +259,8 @@ function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(
     valid_counts = frame_counts[valid_frames]
 
     window = min(50, length(valid_counts) ÷ 10)
-    if window > 1
-        smoothed = [mean(valid_counts[max(1, i - window):min(end, i + window)]) for i in 1:length(valid_counts)]
-    else
-        smoothed = Float64.(valid_counts)
-    end
+    smooth(v) = window > 1 ? [mean(view(v, max(1, i - window):min(length(v), i + window))) for i in eachindex(v)] : Float64.(v)
+    smoothed = smooth(valid_counts)
 
     # Initial guess from linearized fit
     tail_start = max(1, round(Int, 0.9 * length(smoothed)))
@@ -293,11 +292,13 @@ function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(
     # fits the mean equally well as any physical solution — R² stays high while the fit
     # is meaningless. Inf penalties on negative a or b block that basin.
     t = Float64.(valid_frames)
-    function cost(p)
+    function cost(p)      # the negative log-likelihood, without its constant term
         a, b, k = p
         (k <= 0 || a < 0 || b < 0) && return Inf
-        pred = a .+ b .* exp.(-k .* t)
-        return sum((smoothed .- pred) .^ 2)
+        return sum(zip(t, valid_counts)) do (tᵢ, nᵢ)
+            λ = a + b * exp(-k * tᵢ)
+            nᵢ == 0 ? λ : λ > 0 ? λ - nᵢ * log(λ) : Inf
+        end
     end
 
     result = Optim.optimize(
@@ -317,7 +318,7 @@ function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(
     half_life > 5 * n_window && return nothing
     b_fit < 0.01 * max_val && return nothing
 
-    y_pred = a_fit .+ b_fit .* exp.(-k_fit .* t)
+    y_pred = smooth(a_fit .+ b_fit .* exp.(-k_fit .* t))
     ss_res = sum((smoothed .- y_pred) .^ 2)
     ss_tot = sum((smoothed .- mean(smoothed)) .^ 2)
     r_squared = ss_tot > 0 ? 1 - ss_res / ss_tot : 0.0

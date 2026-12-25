@@ -174,6 +174,12 @@ end
     @test all(kept[(end - 9):end]) && !all(kept)
 end
 
+@testset "a dataset without a fit has a place in the widths of the report" begin
+    fit(dataset, i) = SA.GaussMLE.Emitter2DFitSigma{Float64}(5.0, 5.0, 1000.0, 5.0, WIDTH, 0.01, 0.01, 0.0, 30.0, 1.0, 0.002, 0.5, i, dataset, 0, i)
+    smld = SA.BasicSMLD([fit(2, i) for i in 1:20], IdealCamera(PIXELS, PIXELS, 0.1), 20, 3, Dict{String, Any}())
+    @test isequal(SA._width_stats(smld, [20, 20, 20], WIDTH).usual_width, [NaN, WIDTH, NaN])
+end
+
 @testset "the wrong fits do not set the usual width" begin
     # 20 to 30 wide fits of a bright edge in every frame, one or two molecules. The molecules lie at
     # least 1 µm inside it: closer, the uneven background widens the spot of a single one too.

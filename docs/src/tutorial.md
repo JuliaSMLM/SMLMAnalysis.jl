@@ -138,10 +138,7 @@ The calibration fits `observed_variance = A + B * CRLB_variance`, where the obse
 Calibration results are available on the returned info:
 
 ```julia
-(smld, fc_info) = analyze(smld, FrameConnectConfig(max_frame_gap=5,
-    calibration=CalibrationConfig(clamp_k_to_one=true)))
-
-cal = fc_info.info.calibration   # FrameConnectInfo.calibration::SMLMFrameConnection.CalibrationResult
+cal = stepinfo(info, :frameconnect).info.calibration   # FrameConnectInfo.calibration::SMLMFrameConnection.CalibrationResult
 cal.k_scale                       # k
 cal.sigma_motion_nm               # 1000 * sqrt(cal.A_applied / 2): A_applied is in μm², after any clamp
 cal.mean_chi2                     # from the uncertainties BEFORE calibration; ~2.0 means they were already right
@@ -155,13 +152,14 @@ Shows the number of localizations per track. The mean track length reflects blin
 
 ### Drift jitter
 
-Frame-to-frame position shifts estimated from linked emitters. Shows both instantaneous jitter and cumulative drift across all datasets:
+The mean shift of the linked emitters from each frame to the next, with the range (black) that their localization errors explain. A stage that vibrates or jumps moves the lines far out of it. Slow drift does not show here: it is
+far smaller from one frame to the next than the localization errors. The drift is measured in the next step.
 
 ![Drift jitter](assets/drift_jitter.png)
 
 ### Uncertainty calibration
 
-Compares reported variance (CRLB) against observed variance from frame-to-frame scatter. The fit gives `A` (motion variance in nm^2) and `B` (CRLB scale factor):
+Compares reported variance (CRLB) against observed variance from frame-to-frame scatter. The fit gives `A`, twice the variance of the extra motion of one localization, and `B`, the square of the CRLB scale factor:
 
 ![Uncertainty calibration](assets/uncertainty_calibration.png)
 
@@ -207,7 +205,7 @@ DensityFilterConfig(
 
 ### Neighbor histogram
 
-The step's figure shows how many neighbors the positions have, with the limit. After frame connection a position is one blink, so `min_neighbors = 1` keeps every molecule that blinked at least twice, and drops those seen once: leave this step out to count molecules. The
+The step's figure shows how many neighbors the positions have, with the limit. After frame connection a position is one blink, so `min_neighbors = 1` keeps nearly every molecule that blinked at least twice (98 % of those that blinked exactly twice, if the position errors are right), and drops those seen once: leave this step out to count molecules. The
 default, `min_neighbors = :auto`, looks for a valley in this histogram and can drop most molecules; see [Density Filter](@ref "Density Filter").
 
 ![Neighbor histogram](assets/neighbor_histogram.png)
@@ -257,7 +255,7 @@ save_smld("output/after_detectfit.h5", smld)
     outdir="output/", step_number=2, verbose=Verbosity.STANDARD)
 
 # Not happy? Try another filter on the same smld (no re-detection needed)
-(smld_filtered, _) = analyze(smld, FilterConfig(psf_sigma=0.13))
+(smld_filtered, _) = analyze(smld, FilterConfig(psf_sigma=0.13, precision=(0.0, 0.05)))
 
 # Continue pipeline (calibration is a sub-config of FrameConnectConfig)
 (smld_fc, fc_info) = analyze(smld_filtered, FrameConnectConfig(max_frame_gap=5,
@@ -323,7 +321,7 @@ When each emitter blinks or rebinds many times — as in DNA-PAINT, or dSTORM wi
 The `examples/bagol_example.jl` script simulates a DNA-PAINT hexamer — 6 binding sites on a 40 nm circle — producing ~10 localizations per site over 4000 frames. The BaGoL step is a single `analyze()` call whose fields pass straight through to `SMLMBaGoL.run_bagol`:
 
 ```julia
-(smld_bagol, step_info) = analyze(smld, BaGoLConfig(
+(smld_bagol, step_info) = analyze(smld, BaGoLConfig(        # with outdir = "output/", the diagnostics below are written
     μ = 10.0,                     # Expected localizations per binding site
     shape = 2.0,                  # NegBin shape (1 = dSTORM, >1 = DNA-PAINT)
     learn_distribution = true,    # Let the MCMC refine μ and shape
