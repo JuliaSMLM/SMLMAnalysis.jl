@@ -46,6 +46,15 @@ using Pkg
 Pkg.add("SMLMAnalysis")
 ```
 
+**This page describes the coming version 0.2.1.** The registered version, 0.2.0, does not know the filter `psf_sigma=:single` that the examples use, and stops there with an error.
+Until 0.2.1 is registered, install it from GitHub:
+
+```julia
+Pkg.add(url="https://github.com/JuliaSMLM/SMLMAnalysis.jl")
+```
+
+or stay with 0.2.0 and follow [its own documentation](https://JuliaSMLM.github.io/SMLMAnalysis.jl/v0.2.0/).
+
 Requires Julia 1.12 or newer. A CUDA-capable GPU is recommended for the fitting
 step (GaussMLE); start Julia with `-t auto`, since several steps are threaded. See
 [Installation & Setup](https://JuliaSMLM.github.io/SMLMAnalysis.jl/dev/workflows/install/)
@@ -149,7 +158,8 @@ config = AnalysisConfig(camera = cam, steps = [
 (result, info) = analyze(config)      # each dataset is loaded from disk in turn
 ```
 
-Multiple files, one dataset each: `DetectFitConfig(paths=["d1.h5", "d2.h5"], ...)`.
+Multiple files, one dataset each: `DetectFitConfig(paths=["d1.h5", "d2.h5"], ...)`. The one camera counts for all of them, and
+detection warns when a file holds another calibration; the [detection page](https://JuliaSMLM.github.io/SMLMAnalysis.jl/dev/steps/detectfit/) says how to fit each file with its own.
 
 **3. Any other source.** Any `Array{<:Real,3}` of `(height, width, frames)` works. For a TIFF,
 [TiffImages.jl](https://github.com/tlnagy/TiffImages.jl) gives a 16-bit stack as gray values
