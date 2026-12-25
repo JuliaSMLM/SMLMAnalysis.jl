@@ -74,7 +74,8 @@ function driftcorrect_step(
     end
     if cfg.dataset_mode == :continuous && max_intershift > intershift_threshold_nm
         v >= Verbosity.PROGRESS && @warn "  Large inter-$(part) shifts ($(round(max_intershift, digits = 1))nm) " *
-            "from the first; in continuous mode this is accumulated drift"
+            "from the first; in continuous mode this is accumulated drift, or a chunk laid on the wrong structure: " *
+            "look for jumps in drift_trajectory.png"
     end
 
     if dir !== nothing

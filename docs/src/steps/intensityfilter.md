@@ -72,6 +72,32 @@ percentile lies among the doubles, and most pass. Where more are expected, choos
 the fits have a second molecule within 0.25 µm where the report says 0.1 per µm² per frame, 9 % where it says 0.25, and 29 % where it says 0.55 (the report is low in
 crowded movies, since a fused fit counts as none); in clusters it is more. See "How crowded is too crowded" in [Detection & Fitting](@ref "Detection & Fitting").
 
+### Use the width first
+
+Put `FilterConfig(psf_sigma = :single)`, which drops fits wider than one molecule (see [Two molecules fitted as one](@ref)), before this
+filter. The two find different pairs: the width finds those that lie apart, this filter those that lie on top of each other. What the width removes also no longer
+raises the percentile. The width needs a fit with a free width, such as `GaussianXYNBS`; without one that filter warns and keeps everything.
+
+For clustered samples, and for crowded movies, where the detection report gives more than about 0.4 active molecules per µm² per frame, lower the percentile too:
+
+```julia
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single))
+(smld, _) = analyze(smld, IntensityFilterConfig(rate_percentile = 0.85))
+```
+
+Keep the default, 0.95, for molecules that are sparse and evenly spread, above all when their brightness varies.
+
+Shares of the fits of two or more molecules removed in simulated movies of blinking molecules, detected and fitted, at 0.3 and at 1 active molecules per µm² per frame (clusters: 0.3 and 0.8). These are the true densities; the detection report says 0.25 and 0.55, or 0.15 and 0.4 when the brightness varies.
+In brackets the isolated single molecules lost at 0.3.
+
+| | this filter alone | width alone | width, then this filter | the same with 0.85 |
+|---|---|---|---|---|
+| equal molecules, even light | 24, 9 % (0) | 81, 63 % (0.2) | 92, 70 % (0.2) | 93, 84 % (1) |
+| clusters of 8 molecules, 80 nm wide | 14, 10 % (0) | 47, 53 % (0.1) | 61, 59 % (0.1) | 88, 76 % (0.1) |
+| molecules that differ in brightness by 30 % | 25, 9 % (0.1) | 78, 57 % (0.1) | 84, 64 % (3.3) | 87, 75 % (11) |
+
+A lower percentile costs single molecules where brightness varies and the movie is not crowded, as the last row shows.
+
 ### The estimate of the share of doubles
 
 Optionally (`estimate_p2`), the filter also estimates **p₂**, the fraction of localizations that are

@@ -38,18 +38,18 @@ A standard single-color dSTORM / DNA-PAINT analysis runs roughly in this order:
 
 ```julia
 steps = [
-    DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+    DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
                     fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
-    FilterConfig(photons = (500.0, Inf)),     # cut weak / spurious fits
+    FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),     # drop fits of two molecules, and failed fits
     FrameConnectConfig(max_frame_gap = 5),     # link repeated blinks
-    DriftConfig(degree = 2),                   # remove drift
+    DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500),  # remove the drift of one long movie
     RenderConfig(zoom = 20, colormap = :inferno),
 ]
 ```
 
 Common variations:
 
-- Add an [Intensity Filter](@ref) early to reject multi-emitter events.
+- Add an [Intensity Filter](@ref) after `FilterConfig(psf_sigma = :single)` to reject more fits of two molecules ([Use the width first](@ref)).
 - Add a [Density Filter](@ref) after drift correction to clean isolated noise.
 - Replace/augment the final render with [Bayesian Grouping](@ref "Bayesian Grouping (BaGoL)")
   for counting and maximum precision, then render the grouped emitters.

@@ -13,7 +13,7 @@ It is selected by a `DensityFilterConfig` and is a **native** SMLMAnalysis step
 upstream package backs it.
 
 ```julia
-analyze(smld, DensityFilterConfig())   # → (filtered_smld, StepInfo)
+analyze(smld, DensityFilterConfig(min_neighbors = 1))   # → (filtered_smld, StepInfo)
 ```
 
 ## When to use / prerequisites
@@ -66,20 +66,26 @@ a conservative heuristic rather than guess a valley. When the rightmost peak
 is at four neighbors or fewer, it warns that no separate clustered population
 was found and keeps localizations with at least one neighbor.
 
+!!! warning "Give min_neighbors yourself"
+    `:auto`, the default, can drop most molecules, without a warning. Molecules are seen different numbers of times, and all localizations of one molecule have about the same number of neighbors, so the
+    molecule seen most often can make a peak of its own at the far right of the histogram. The threshold then falls just before it. In simulations of molecules that blink and bleach, with 20
+    blinks on average and no false localizations, `:auto` removed 86 and 98 % of the localizations (median, at 1 and 3 molecules per µm²); `min_neighbors = 3` removed 0.2 %. Before frame
+    connection 3 is a good value, after it 1, since a blink is then one position. A limit of 1 drops every molecule seen once, so leave this step out to count molecules. If you use `:auto`, check the share rejected in `stats.md`.
+
 ## Configuration
 
 | field | typical/default | meaning |
 |---|---|---|
 | `n_sigma` | `2.0` | neighbor radius in combined-uncertainty units; ``j`` counts as a neighbor of ``i`` when ``d_{ij} < \texttt{n\_sigma}\sqrt{\sigma_i^2+\sigma_j^2}`` |
-| `min_neighbors` | `:auto` | minimum neighbor count to keep a localization; `:auto` chooses it by valley detection on the histogram, or pass an `Int` for an explicit cutoff |
+| `min_neighbors` | `1` after frame connection, `3` before / `:auto` | minimum neighbor count to keep a localization; `:auto` chooses it by valley detection on the histogram, or pass an `Int` for an explicit cutoff |
 
 See the [API Reference](@ref) for the complete field list.
 
 ```julia
-# Automatic threshold (valley detection)
-(filtered, info) = analyze(smld, DensityFilterConfig())
+# Drop localizations without any neighbor
+(filtered, info) = analyze(smld, DensityFilterConfig(min_neighbors = 1))
 
-# Explicit cutoff: keep only localizations with ≥ 2 neighbors within 3σ
+# Keep only localizations with ≥ 2 neighbors within 3σ
 (filtered, info) = analyze(smld, DensityFilterConfig(n_sigma = 3.0, min_neighbors = 2))
 
 info.info.threshold   # the neighbor-count threshold actually applied
@@ -115,8 +121,8 @@ An explicit `min_neighbors` may be more useful for such data.
   localization set, so running before drift correction or frame connection
   inflates apparent isolation. The step is repeatable — re-run with a different
   `n_sigma`/`min_neighbors` to tune.
-- **`:auto` assumes bimodality.** If the isolated and clustered populations do not
-  separate cleanly, prefer an explicit integer `min_neighbors`.
+- **`:auto` assumes two populations,** isolated localizations and structures that all have about the same number of
+  neighbors. Real molecules rarely do.
 - **It is a pure spatial filter.** Coordinates and uncertainties are unchanged;
   only emitters are removed.
 - The coarse KD-tree radius uses the *global* maximum ``\sigma``; the exact

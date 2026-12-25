@@ -127,11 +127,16 @@ function _normalize_data(data)
     )
 end
 
-# Images whose pixels are not numbers, such as the gray values TiffImages returns.
+# Images whose pixels are not numbers. The gray values TiffImages returns for one count per pixel come
+# with the way to get the counts back; a color image, or a pixel of an unknown type, has none.
 _pixel_type_hint(data) = ""
 _pixel_type_hint(data::Vector{<:AbstractArray{<:Any, 3}}) = isempty(data) ? "" : _pixel_type_hint(first(data))
-_pixel_type_hint(data::AbstractArray{T, 3}) where {T} = T <: Real ? "" :
-    "; its pixels are not numbers. For a TIFF opened with TiffImages, $(_tiff_counts(sizeof(T))) gives the counts"
+function _pixel_type_hint(data::AbstractArray{T, 3}) where {T}
+    T <: Real && return ""
+    counts = get(_GRAY_COUNTS, T, nothing)
+    return "; its pixels are not of a known number type" *
+        (counts === nothing ? "" : ". For a TIFF opened with TiffImages, $(_tiff_counts(counts)) gives the counts")
+end
 
 """Apply ROI cropping to data."""
 function _apply_roi(data::Vector{<:AbstractArray{<:Real, 3}}, roi)
@@ -176,9 +181,10 @@ Returns a tuple of (AnalysisResult, AnalysisInfo) following the JuliaSMLM tuple-
 config = AnalysisConfig(
     camera = cam,
     steps = [
-        DetectFitConfig(boxer=BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
-        FilterConfig(photons=(500.0, Inf)),
-        DriftConfig(degree=2),
+        DetectFitConfig(boxer=BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
+        FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
+        FrameConnectConfig(max_frame_gap=5),
+        DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
     ],
     outdir = "output/",
@@ -213,9 +219,10 @@ Convenience varargs form. Builds AnalysisConfig from positional step configs and
 # Example
 ```julia
 (result, info) = analyze(image_stacks,
-    DetectFitConfig(boxer=BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
-    FilterConfig(photons=(500.0, Inf)),
-    DriftConfig(degree=2);
+    DetectFitConfig(boxer=BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
+    FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
+    FrameConnectConfig(max_frame_gap=5),
+    DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500);
     camera=cam, outdir="output/")
 ```
 """
@@ -252,8 +259,8 @@ No image data argument needed - data is loaded from files.
 config = AnalysisConfig(
     camera = cam,
     steps = [
-        DetectFitConfig(path="data.h5"),
-        FilterConfig(photons=(500.0, Inf)),
+        DetectFitConfig(path="data.h5", boxer=BoxerConfig(...)),
+        FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
     ],
     outdir = "output/",
 )

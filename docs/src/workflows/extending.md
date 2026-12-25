@@ -61,7 +61,7 @@ That is enough to use it both standalone and in a pipeline:
 
 # As a pipeline step — it slots in next to the built-ins
 config = AnalysisConfig(camera = cam, steps = [
-    DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130)),
+    DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200)),
     SpatialFilterConfig((1.0, 5.0), (1.0, 5.0)),   # ← your step
     RenderConfig(zoom = 20),
 ])

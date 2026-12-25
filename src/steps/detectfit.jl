@@ -221,8 +221,14 @@ function detectfit(
     )
 end
 
-# How to get the counts of a TIFF from what TiffImages returns, by the bytes of a pixel.
-_tiff_counts(bytes) = "Array(reinterpret($(get(Dict(1 => "UInt8", 4 => "Float32"), bytes, "UInt16")), stack))"
+# How to get the counts of a TIFF from what TiffImages returns: gray pixels and the number type of the file.
+_tiff_counts(T) = "Array(reinterpret($T, stack))"
+const _GRAY_COUNTS = let Colors = CairoMakie.Makie.Colors, Fixed = Colors.FixedPointNumbers
+    Dict{Type, Type}(
+        Colors.Gray{Fixed.N0f8} => UInt8, Colors.Gray{Fixed.N0f16} => UInt16, Colors.Gray{Fixed.N0f32} => UInt32,
+        Colors.Gray{Fixed.Q0f15} => Int16, Colors.Gray{Float32} => Float32
+    )
+end
 
 # Whether the camera takes pixel values as photons: an IdealCamera, or a camera without offset and gain.
 _takes_photons(camera) = camera isa IdealCamera || (all(iszero, camera.offset) && all(isone, camera.gain))
@@ -255,6 +261,40 @@ function _noise_problem(emitters, camera)
     advice = _takes_photons(camera) ? "Raw counts with their offset are. $_COUNTS_ADVICE" :
         "Check the camera's offset, gain and read noise, and that the images are neither averaged nor smoothed."
     return "the images are less noisy than the camera model says (median p-value of the fits above $_LOW_NOISE_PVALUE). $advice"
+end
+
+# The detection threshold in units of the noise. Detection subtracts the image blurred by twice the PSF width from the
+# image blurred by the PSF width. With the width s in pixels, a spot of N photons then stands 0.252 N / (s * noise)
+# standard deviations above an even background, where `noise` is that of one pixel in photons (within 5 % for
+# s of 1 or more). Below about 4, false detections add up quickly; at 5 they are rare.
+const _SPOT_OVER_NOISE = 0.252
+const _GOOD_THRESHOLD = 5.0
+const _LOW_THRESHOLD = 4.0
+const _HIGH_THRESHOLD = 10.0
+# Photoelectrons. Below about 3 per pixel of background the noise has a longer tail than a Gaussian, and 5 times it lets more noise in.
+const _LEAST_THRESHOLD = 40.0
+
+_read_variance(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.readnoise)^2 : 0.0
+_median_qe(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.qe) : 1.0
+
+# How many times the noise `min_photons` is at the median background of the fits, and what 5 times is; `nothing` when the
+# threshold is not set in photons or nothing was fitted. The fitted background is in photoelectrons.
+function _threshold_over_noise(boxer, camera, emitters)
+    (boxer.psf_sigma === nothing || isempty(emitters)) && return nothing
+    background = max(median(e.bg for e in emitters), 0)
+    variance = background + _read_variance(camera)
+    variance > 0 || return nothing
+    width = boxer.psf_sigma / (camera.pixel_edges_x[2] - camera.pixel_edges_x[1])
+    qe = _median_qe(camera)
+    one = width * sqrt(variance) / qe / _SPOT_OVER_NOISE       # photons that stand one standard deviation above
+    return (; times = boxer.min_photons / one, good = max(_GOOD_THRESHOLD * one, _LEAST_THRESHOLD / qe), background)
+end
+
+function _threshold_text(t)
+    text = "$(round(t.times, sigdigits = 2)) times the noise at the median background of $(round(t.background, digits = 1)) photoelectrons per pixel; a good value is min_photons = $(round(Int, t.good))"
+    t.times > _HIGH_THRESHOLD && return "$text. Dimmer molecules are lost"
+    t.times < _LOW_THRESHOLD && return "$text. Many detections can be noise"
+    return text
 end
 
 # Shared core for both the in-memory and file-based detectfit paths. `image_stacks`
@@ -421,7 +461,7 @@ function _detectfit_core(
                 "BoxerConfig (psf_sigma, min_photons) and the camera calibration." *
                 (
                 0 < brightest <= 1 ? " No pixel is above $(round(brightest, sigdigits = 3)): a TIFF opened with TiffImages holds " *
-                    "gray values from 0 to 1, and $(_tiff_counts(2)) gives the counts of a 16-bit file." : ""
+                    "gray values from 0 to 1, and $(_tiff_counts(UInt16)) gives the counts of a 16-bit file." : ""
             )
         )
     end
@@ -472,6 +512,10 @@ function _detectfit_core(
             _save_step_smld(dir, smld; filename = "smld_raw.h5")
         end
     end
+
+    threshold = v >= Verbosity.PROGRESS ? _threshold_over_noise(cfg.boxer, camera, emitters) : nothing
+    threshold !== nothing && !(_LOW_THRESHOLD <= threshold.times <= _HIGH_THRESHOLD) &&
+        @info "  detection threshold: $(_threshold_text(threshold))"
 
     v >= Verbosity.PROGRESS && @info "  -> $total_fits fits from $total_rois ROIs across $n_datasets_val datasets ($(round(t, digits = 2))s)"
 
@@ -876,6 +920,8 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "- boxsize: $(cfg.boxer.boxsize)")
         println(io, "- min_photons: $(cfg.boxer.min_photons)")
         println(io, "- psf_sigma: $(cfg.boxer.psf_sigma)")
+        threshold = _threshold_over_noise(cfg.boxer, smld.camera, emitters)
+        threshold === nothing || println(io, "- detection threshold: $(_threshold_text(threshold))")
         println(io, "")
         println(io, "## Fit Parameters")
         println(io, "- psf_model: $(typeof(cfg.fitter.psf_model))")
