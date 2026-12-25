@@ -58,6 +58,13 @@ end
     @test SMLMAnalysis.BasicSMLD === SMLMAnalysis.SMLMCore.BasicSMLD
 end
 
+@testset "a script for 0.2.0 still finds the data functions" begin
+    # 0.2.0 depended on SMLMData, so scripts written for it use this path.
+    @test SMLMAnalysis.SMLMData.filter_roi === SMLMAnalysis.SMLMCore.filter_roi
+    @test SMLMAnalysis.SMLMData.BasicSMLD === SMLMAnalysis.BasicSMLD
+    @test :SMLMData ∉ names(SMLMAnalysis)
+end
+
 @testset "non-exported but public names resolve" begin
     # api_overview.md's "Non-exported but public" section promises every one of
     # these resolves as `SMLMAnalysis.Name`, exported or not. Hard-coded here (not

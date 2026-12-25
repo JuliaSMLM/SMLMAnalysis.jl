@@ -57,9 +57,8 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
     re-export, so `SMLMData.BasicSMLD` and the camera types still match SMLMAnalysis's.
     SMLMData does not re-export the MIC and SMART readers; they come from SMLMio, and
     SMLMAnalysis re-exports them.
-  - SMLMData is no longer a dependency, so `SMLMAnalysis.SMLMData` no longer exists. Code that
-    reached SMLMData's functions through it (`SMLMAnalysis.SMLMData.filter_roi`) uses
-    `SMLMAnalysis.SMLMCore.filter_roi`, or adds SMLMData or SMLMCore to its own environment.
+  - SMLMData is no longer a dependency. Code written for 0.2.0 that reaches its functions through this package, such as `SMLMAnalysis.SMLMData.filter_roi`, still works: the name now
+    stands for SMLMCore, and will go in 0.3. Write `SMLMAnalysis.SMLMCore.filter_roi`. Only the readers and writers of smite files are not found by that path; they are in SMLMio.
   - `IdealCamera` given pixel ranges (SMLMCore 0.1.1) throws `ArgumentError` for a range that
     starts anywhere but 0 or 1 (a crop such as `101:200`); such a range silently gave a camera
     at 0 µm. Build a cropped camera from its pixel edges.
@@ -118,6 +117,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   under 1.4 µm at the default `r_max`, it no longer falls below 1 for unrelated channels.
 - The intensity filter counts the share of localizations above its tail threshold; it read it from a histogram, up to a bin off. `p2_method = :tail` changes with it, by about as much.
 - `WidthStats.usual_width` has an entry for a dataset without fits, as documented. The filter's overlay uses the pixel size along y for y.
+- The figure `track_histogram.png` of the frame connection has one bar for each number of localizations. Its bars lay between the whole numbers.
 - The p-value panel of `fit_quality.png` reaches down to 0.0001 at least, gives the share below 0.001, and names its red curve.
 - Documentation: the Voronoi clustering is no longer called SR-Tesseler. It takes each localization's own cell, SR-Tesseler the cell with its neighbors, and the clusters differ. The tutorial's calibration example ran on a variable that did not exist yet, and its second filter left out the limit on failed fits; the filter guide's cut at the image edge removed everything
   on a cropped camera.
