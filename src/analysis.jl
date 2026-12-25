@@ -181,8 +181,8 @@ Returns a tuple of (AnalysisResult, AnalysisInfo) following the JuliaSMLM tuple-
 config = AnalysisConfig(
     camera = cam,
     steps = [
-        DetectFitConfig(boxer=BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
-        FilterConfig(photons=(500.0, Inf)),
+        DetectFitConfig(boxer=BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
+        FilterConfig(psf_sigma=:single),
         FrameConnectConfig(max_frame_gap=5),
         DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
@@ -219,8 +219,8 @@ Convenience varargs form. Builds AnalysisConfig from positional step configs and
 # Example
 ```julia
 (result, info) = analyze(image_stacks,
-    DetectFitConfig(boxer=BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
-    FilterConfig(photons=(500.0, Inf)),
+    DetectFitConfig(boxer=BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
+    FilterConfig(psf_sigma=:single),
     FrameConnectConfig(max_frame_gap=5),
     DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500);
     camera=cam, outdir="output/")
@@ -260,7 +260,7 @@ config = AnalysisConfig(
     camera = cam,
     steps = [
         DetectFitConfig(path="data.h5"),
-        FilterConfig(photons=(500.0, Inf)),
+        FilterConfig(psf_sigma=:single),
     ],
     outdir = "output/",
 )

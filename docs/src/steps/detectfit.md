@@ -14,7 +14,7 @@ photon count, background, and per-localization uncertainty
 
 ```julia
 analyze(images, DetectFitConfig(camera = cam,
-                                boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+                                boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
                                 fitter = GaussMLEConfig(psf_model = GaussianXYNBS())))
 # → (smld, StepInfo)
 ```
@@ -82,10 +82,7 @@ camera options:
 | `h5_format` | `:auto` | `:auto`, `:smart`, or `:mic` (see [I/O & Resume](@ref)) |
 | `pixel_size`, `qe` | `nothing`, `1.0` | build an SCMOS camera from MIC H5 calibration when `camera` is unset; only for a direct `analyze(cfg)`, since a pipeline's camera is `AnalysisConfig.camera` (setting these there is an `ArgumentError`) |
 
-With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold:
-the photon count at which a noise-free spot centered on a pixel is just detected. A spot
-centered on a pixel corner needs more, about 1.1 times as many photons when the PSF σ is 1.35
-pixels and 1.5 times at 0.7 pixels.
+With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold; see [Detection threshold](@ref).
 
 Choose either `path` or `paths`. `dataset_frames` requires `path` to split one
 file. These conflicting combinations raise `ArgumentError` at construction.
@@ -98,7 +95,7 @@ config = AnalysisConfig(
     camera = cam,
     steps = [
         DetectFitConfig(
-            boxer  = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+            boxer  = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
             fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20)),
         # … subsequent steps …
     ],
@@ -106,6 +103,34 @@ config = AnalysisConfig(
 (result, info) = analyze(image_stacks, config)
 stepinfo(info, :detectfit).info    # the DetectFitInfo
 ```
+
+## Detection threshold
+
+`min_photons` is the photon count at which a noise-free spot centered on a pixel is just detected. A spot
+centered on a pixel corner needs more, about 1.1 times as many photons when the PSF σ is 1.35
+pixels and 1.5 times at 0.7 pixels. Dimmer molecules are lost, and no later step brings them back; with a threshold too near the noise, detection finds
+spots where there is none. The default of 500 is right for few movies. Set 5 times the noise:
+
+```julia
+min_photons = 20 * (psf_sigma / pixel_size) * sqrt(background)
+```
+
+with `background` in photons per pixel. For a PSF width of 0.13 µm and pixels of 0.1 µm that is 80 at a background of 10, 200 at 60, and 370 at 200.
+`stats.md` gives your background, this value, and how many times the noise your threshold is; run once, then set it. With a quantum efficiency `qe` and a read noise `r` in electrons, which matters below about 10 photons per
+pixel, `stats.md` uses `sqrt(b + r^2) / qe` for the square root, with the fitted background `b` in photoelectrons.
+
+In a simulated movie of molecules with 1000 photons per frame on average, 0.1 of them on per µm², at a background of 50:
+
+| `min_photons` | 100 | 150 | 200 | 300 | 500 |
+|---|---|---|---|---|---|
+| times the noise | 2.7 | 4.0 | 5.3 | 8.0 | 13 |
+| molecules found | 95 % | 92 % | 88 % | 80 % | 62 % |
+| false detections per 100 molecules | 163 | 6 | 0.9 | 0.2 | 0.04 |
+
+With fewer molecules the share of false detections is larger, because their number depends on the number of pixels.
+
+**Box size.** Take boxes about 5 PSF widths wide, 7 pixels for the values above. Larger boxes hold more neighbors: in the same simulations boxes of 9 pixels gave more false and less exact fits, above all in
+crowded movies. Astigmatic 3D spots are wider and need larger boxes.
 
 ## Output & interpretation
 

@@ -55,3 +55,38 @@ end
     raised = _spots(images, _boxer(1.19 * 300))
     @test length(symdiff(raised, old)) <= 0.01 * length(old)
 end
+
+@testset "the threshold in units of the noise" begin
+    SA = SMLMAnalysis
+    fits(bg) = [SA.Emitter2DFit{Float64}(3.0, 3.0, 1000.0, bg, 0.01, 0.01, 1.0, 1.0) for _ in 1:3]
+    t = SA._threshold_over_noise(_boxer(500.0), CAMERA, fits(50.0))
+    @test t.good ≈ 20 * 1.3 * sqrt(50) rtol = 0.01                 # the rule of the guide
+    @test t.times ≈ 5 * 500 / t.good
+    # Photons before the quantum efficiency, background and read noise in photoelectrons
+    scmos = SCMOSCamera(64, 64, 0.1, 2.0; offset = 100.0, gain = 0.5, qe = 0.5)
+    @test SA._threshold_over_noise(_boxer(500.0), scmos, fits(46.0)).good ≈ 2 * t.good
+    # A threshold not set in photons, and nothing to measure the background on
+    @test SA._threshold_over_noise(BoxerConfig(boxsize = 9, minval = 5.0), CAMERA, fits(50.0)) === nothing
+    @test SA._threshold_over_noise(_boxer(500.0), CAMERA, fits(50.0)[1:0]) === nothing
+
+    # The filter's noise is what the rule takes it for: detections in images of background alone
+    Random.seed!(5)
+    empty_images = Float64.(SA.SMLMSim.poisson_noise(fill(50.0, 64, 64, 200)))
+    @test length(_spots(empty_images, _boxer(t.good))) < 3.0e-5 * length(empty_images)
+    found = length(_spots(empty_images, _boxer(0.6 * t.good)))     # 3 times: a smooth random field has 0.0010 such maxima per pixel
+    @test 0.5 < found / (0.001 * length(empty_images)) < 2
+
+    # Said in the report, and in the log when the threshold is far off
+    images = SA.gen_images(
+        SA.BasicSMLD([SA.Emitter2DFit{Float64}(1.0 + 4rand(), 1.0 + 4rand(), 2000.0, 0.0, 0.0, 0.0, 0.0, 0.0; frame) for frame in 1:60], CAMERA, 60, 1),
+        SA.MicroscopePSFs.GaussianPSF(SIGMA); bg = 10.0, poisson_noise = true
+    )[1]
+    fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu)
+    mktempdir() do dir
+        @test_logs (:info, r"detection threshold: \d+(\.0)? times the noise .* Dimmer molecules are lost") match_mode = :any analyze(
+            images, DetectFitConfig(camera = CAMERA, boxer = _boxer(500.0), fitter = fitter); outdir = dir, step_number = 1
+        )
+        stats = only(joinpath(root, f) for (root, _, fs) in walkdir(dir) for f in fs if f == "stats.md")
+        @test occursin(r"- detection threshold: .* 5 times is min_photons = (8\d|7\d)", read(stats, String))
+    end
+end

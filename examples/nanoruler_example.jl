@@ -70,12 +70,11 @@ config = AnalysisConfig(
     camera = camera,
     steps = [
         DetectFitConfig(
-            boxer = BoxerConfig(boxsize = 7, min_photons = 500.0, psf_sigma = psf_sigma),
+            boxer = BoxerConfig(boxsize = 7, min_photons = 120.0, psf_sigma = psf_sigma),
             fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20),
         ),
         FilterConfig(
-            photons = (500.0, Inf),
-            pvalue = (1.0e-3, 1.0)
+            psf_sigma = :single
         ),
         FrameConnectConfig(max_frame_gap = 5, calibration = CalibrationConfig()),
         DriftConfig(degree = 2),

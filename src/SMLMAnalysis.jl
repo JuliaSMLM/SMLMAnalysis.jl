@@ -15,9 +15,9 @@ config = AnalysisConfig(
     camera = cam,
     steps = [
         DetectFitConfig(
-            boxer=BoxerConfig(boxsize=9, psf_sigma=0.130),
+            boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200),
             fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
-        FilterConfig(photons=(500.0, Inf)),
+        FilterConfig(psf_sigma=:single),
         FrameConnectConfig(max_frame_gap=5),
         DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
@@ -28,8 +28,8 @@ config = AnalysisConfig(
 
 # Individual steps via analyze() dispatch
 (smld, info) = analyze(image_stacks, DetectFitConfig(
-    camera=cam, boxer=BoxerConfig(boxsize=9, psf_sigma=0.130)))
-(smld, info) = analyze(smld, FilterConfig(photons=(500.0, Inf)))
+    camera=cam, boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200)))
+(smld, info) = analyze(smld, FilterConfig(psf_sigma=:single))
 (smld, info) = analyze(smld, FrameConnectConfig(max_frame_gap=5))
 (smld, info) = analyze(smld, DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500))
 # RenderConfig is a pass-through step: it returns (smld, StepInfo) and writes the

@@ -23,8 +23,8 @@ an existing `smld`, so dispatching one on a raw image stack finds no method.
 
 ```julia
 steps = [
-    DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130)),
-    FilterConfig(photons = (500.0, Inf)),   # now receives a BasicSMLD
+    DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200)),
+    FilterConfig(psf_sigma = :single),   # now receives a BasicSMLD
     RenderConfig(zoom = 20),
 ]
 ```
@@ -58,8 +58,8 @@ what happens to the fits: large `n_nonfinite` or `n_out_of_field` against `n_fit
 or a filter step whose `FilterInfo.n_after` is far below `n_before`.
 
 **Fix.** Tune `boxsize` and `psf_sigma` to your pixel size and PSF, then the detection
-threshold `min_photons`: raise it when boxes land on noise, lower it when dim molecules are
-missed. (`minval` has no effect once `psf_sigma` is set.) Choose a
+threshold `min_photons`. Its default of 500 loses dim molecules in most movies; [Detection threshold](@ref) says how
+to set it from the background. (`minval` has no effect once `psf_sigma` is set.) Choose a
 `fitter` PSF model that matches (`GaussianXYNBS` for free width, `AstigmaticXYZNB`
 for 3D); inspect the overlay figure after each adjustment. See
 [Detection & Fitting](@ref "Detection & Fitting").
@@ -114,7 +114,7 @@ passing all images in memory:
 ```julia
 # MIC blocks auto-detected as datasets, loaded block by block
 DetectFitConfig(path = "data.h5", h5_format = :mic,
-                boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135))
+                boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200))
 ```
 
 See [Multi-Dataset](@ref "Multi-Dataset Acquisitions").

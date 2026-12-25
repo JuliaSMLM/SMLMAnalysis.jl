@@ -260,6 +260,37 @@ function _noise_problem(emitters, camera)
     return "the images are less noisy than the camera model says (median p-value of the fits above $_LOW_NOISE_PVALUE). $advice"
 end
 
+# The detection threshold in units of the noise. Detection subtracts the image blurred by twice the PSF width from the
+# image blurred by the PSF width. With the width s in pixels, a spot of N photons then stands 0.252 N / (s * noise)
+# standard deviations above an even background, where `noise` is that of one pixel in photons (within 5 % for
+# s of 1 or more). Below about 4, false detections add up quickly; at 5 they are rare.
+const _SPOT_OVER_NOISE = 0.252
+const _GOOD_THRESHOLD = 5.0
+const _LOW_THRESHOLD = 4.0
+const _HIGH_THRESHOLD = 10.0
+
+_read_variance(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.readnoise)^2 : 0.0
+_median_qe(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.qe) : 1.0
+
+# How many times the noise `min_photons` is at the median background of the fits, and what 5 times is; `nothing` when the
+# threshold is not set in photons or nothing was fitted. The fitted background is in photoelectrons.
+function _threshold_over_noise(boxer, camera, emitters)
+    (boxer.psf_sigma === nothing || isempty(emitters)) && return nothing
+    background = max(median(e.bg for e in emitters), 0)
+    variance = background + _read_variance(camera)
+    variance > 0 || return nothing
+    width = boxer.psf_sigma / (camera.pixel_edges_x[2] - camera.pixel_edges_x[1])
+    one = width * sqrt(variance) / _median_qe(camera) / _SPOT_OVER_NOISE       # photons that stand one standard deviation above
+    return (; times = something(boxer.min_photons, 500.0) / one, good = _GOOD_THRESHOLD * one, background)
+end
+
+function _threshold_text(t)
+    text = "$(round(t.times, sigdigits = 2)) times the noise at the median background of $(round(t.background, digits = 1)) per pixel; 5 times is min_photons = $(round(Int, t.good))"
+    t.times > _HIGH_THRESHOLD && return "$text. Dimmer molecules are lost"
+    t.times < _LOW_THRESHOLD && return "$text. Many detections can be noise"
+    return text
+end
+
 # Shared core for both the in-memory and file-based detectfit paths. `image_stacks`
 # is any iterable yielding one image stack per dataset — a materialized Vector (in
 # memory) or a lazy generator that loads one file at a time (file-based). The two
@@ -475,6 +506,10 @@ function _detectfit_core(
             _save_step_smld(dir, smld; filename = "smld_raw.h5")
         end
     end
+
+    threshold = v >= Verbosity.PROGRESS ? _threshold_over_noise(cfg.boxer, camera, emitters) : nothing
+    threshold !== nothing && !(_LOW_THRESHOLD <= threshold.times <= _HIGH_THRESHOLD) &&
+        @info "  detection threshold: $(_threshold_text(threshold))"
 
     v >= Verbosity.PROGRESS && @info "  -> $total_fits fits from $total_rois ROIs across $n_datasets_val datasets ($(round(t, digits = 2))s)"
 
@@ -879,6 +914,8 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "- boxsize: $(cfg.boxer.boxsize)")
         println(io, "- min_photons: $(cfg.boxer.min_photons)")
         println(io, "- psf_sigma: $(cfg.boxer.psf_sigma)")
+        threshold = _threshold_over_noise(cfg.boxer, smld.camera, emitters)
+        threshold === nothing || println(io, "- detection threshold: $(_threshold_text(threshold))")
         println(io, "")
         println(io, "## Fit Parameters")
         println(io, "- psf_model: $(typeof(cfg.fitter.psf_model))")

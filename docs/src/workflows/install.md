@@ -72,7 +72,7 @@ sim = StaticSMLMConfig(density = 2.0, σ_psf = 0.13, nframes = 200, ndatasets = 
 config = AnalysisConfig(
     camera = cam,
     steps = [
-        DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.13)),
+        DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.13, min_photons = 200)),
         RenderConfig(zoom = 10),
     ],
 )

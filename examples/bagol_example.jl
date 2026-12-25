@@ -86,7 +86,7 @@ println("="^60)
 (smld, df_info) = analyze(
     image_stacks, DetectFitConfig(
         camera = camera,
-        boxer = BoxerConfig(boxsize = 7, min_photons = 300.0, psf_sigma = psf_sigma, backend = :auto),
+        boxer = BoxerConfig(boxsize = 7, min_photons = 120.0, psf_sigma = psf_sigma, backend = :auto),
         fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :auto),
     ); outdir = OUTPUT_DIR, step_number = 1, verbose = Verbosity.STANDARD
 )
@@ -105,9 +105,7 @@ n_before = length(smld.emitters)
 
 (smld, f_info) = analyze(
     smld, FilterConfig(
-        photons = (300.0, Inf),
-        precision = (0.0, 0.02),
-        pvalue = (1.0e-3, 1.0),
+        psf_sigma = :single
     ); outdir = OUTPUT_DIR, step_number = 2, verbose = Verbosity.STANDARD
 )
 

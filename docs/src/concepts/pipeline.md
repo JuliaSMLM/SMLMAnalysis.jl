@@ -22,9 +22,9 @@ a typed configuration struct that subtypes `SMLMCore.AbstractSMLMConfig`:
 config = AnalysisConfig(
     camera = cam,
     steps = [
-        DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+        DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
                         fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
-        FilterConfig(photons = (500.0, Inf)),
+        FilterConfig(psf_sigma = :single),
         FrameConnectConfig(max_frame_gap = 5),
         DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500),
         RenderConfig(zoom = 20),

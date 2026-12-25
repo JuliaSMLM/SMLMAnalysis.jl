@@ -63,9 +63,9 @@ cam = SCMOSCamera(512, 512, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
 config = AnalysisConfig(
     camera = cam,
     steps = [
-        DetectFitConfig(boxer=BoxerConfig(boxsize=9, psf_sigma=0.130),
+        DetectFitConfig(boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200),
             fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
-        FilterConfig(photons=(500.0, Inf)),
+        FilterConfig(psf_sigma=:single),    # drops fits of two molecules, by their width
         FrameConnectConfig(max_frame_gap=5),
         # one long movie; see "Drift Correction" in the documentation for other data
         DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
@@ -75,6 +75,16 @@ config = AnalysisConfig(
 )
 (result, info) = analyze(image_stacks, config)
 ```
+
+**Set `min_photons` to your background.** Molecules that give fewer photons in a frame are not detected, and far below the right value noise is.
+A good threshold is 5 times the noise:
+
+```julia
+min_photons = 20 * (psf_sigma / pixel_size) * sqrt(background)    # background in photons per pixel
+```
+
+For the values above that is 80 at a background of 10 photons per pixel, 200 at 60, and 370 at 200. The report of the detection step, `stats.md`, gives your background and this
+value; run once, then set it. Boxes are about 5 PSF widths wide.
 
 ![Super-resolution render](docs/src/assets/render_gaussian.png)
 
@@ -132,8 +142,8 @@ cam = build_camera_from_mic_h5("data/experiment.h5"; pixel_size=0.1)
 
 config = AnalysisConfig(camera = cam, steps = [
     DetectFitConfig(path="data/experiment.h5", h5_format=:mic,
-                    boxer=BoxerConfig(boxsize=9, psf_sigma=0.130)),
-    FilterConfig(photons=(500.0, Inf)),
+                    boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200)),
+    FilterConfig(psf_sigma=:single),
     RenderConfig(zoom=20),
 ])
 (result, info) = analyze(config)      # each dataset is loaded from disk in turn
@@ -177,8 +187,8 @@ Each step works standalone with the same `analyze()` dispatch:
 cam = SCMOSCamera(512, 512, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
 
 (smld, _) = analyze(image_stacks, DetectFitConfig(
-    camera=cam, boxer=BoxerConfig(boxsize=9, psf_sigma=0.130)))
-(smld, _) = analyze(smld, FilterConfig(photons=(500.0, Inf)))
+    camera=cam, boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200)))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma=:single))
 (smld, _) = analyze(smld, FrameConnectConfig(max_frame_gap=5))
 (smld, _) = analyze(smld, DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500))
 (smld, _) = analyze(smld, RenderConfig(zoom=20, colormap=:inferno))  # writes an image when an outdir is set; use SMLMRender.render(smld, cfg) for the image in memory
@@ -194,19 +204,19 @@ After `DetectFitConfig` (which produces localizations from images), steps can be
 
 ```julia
 # Minimal: detect and render
-steps = [DetectFitConfig(boxer=BoxerConfig(boxsize = 9, psf_sigma = 0.135)), RenderConfig(zoom=20)]
+steps = [DetectFitConfig(boxer=BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)), RenderConfig(zoom=20)]
 
 # Multiple renders at different scales
 steps = [DetectFitConfig(...), DriftConfig(...),
          RenderConfig(zoom=10, colormap=:viridis),
          RenderConfig(zoom=20, colormap=:inferno)]
 
-# Repeated filtering: coarse before connection, tight after
+# Filters where they fit: two molecules fitted as one before connection, isolated localizations after drift correction
 steps = [DetectFitConfig(...),
-         FilterConfig(photons=(500.0, Inf)),
+         FilterConfig(psf_sigma=:single),
          FrameConnectConfig(max_frame_gap=5),
-         FilterConfig(photons=(1000.0, Inf)),
          DriftConfig(...),
+         DensityFilterConfig(min_neighbors=1),
          RenderConfig(zoom=20)]
 ```
 

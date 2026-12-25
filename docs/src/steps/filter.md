@@ -12,7 +12,7 @@ a **native SMLMAnalysis step** (no upstream package): the thresholding logic
 lives in this package.
 
 ```julia
-analyze(smld, FilterConfig(photons = (500.0, Inf)))   # → (filtered_smld, StepInfo)
+analyze(smld, FilterConfig(psf_sigma = :single))   # → (filtered_smld, StepInfo)
 ```
 
 ## When to use / prerequisites
@@ -81,7 +81,7 @@ disable; `psf_sigma` also accepts the symbols `:auto` and `:single`, or one widt
 
 | field | typical | meaning |
 |---|---|---|
-| `photons` | `(500.0, Inf)` | photon-count window; floor removes dim fits |
+| `photons` | `nothing` | photon-count window. A floor removes dim molecules, which the [Detection threshold](@ref) should decide on; an upper limit removes [beads](@ref "Beads") |
 | `precision` | `nothing` | lateral precision `max(σ_x, σ_y)` window, µm; `(0.0, 0.015)` keeps 15 nm and better. Read [Precision limits and the edge of the image](@ref) first |
 | `pvalue` | `(1e-3, 1.0)` | goodness-of-fit p-value window; floor rejects bad fits |
 | `psf_sigma` | `:auto` | PSF-width window, µm; `:auto` for mode ± 10 %; `:single` for widths up to that of a single molecule |
@@ -93,16 +93,13 @@ See the [API Reference](@ref) for the complete field list.
 ```julia
 # Cut after detection; p-value and PSF width exist only on single fits
 (smld, _) = analyze(smld, FilterConfig(
-    photons   = (500.0, Inf),
     pvalue    = (1e-3, 1.0),
     psf_sigma = :auto,            # keep widths within mode ± 10 %
 ))
 
-# …then a tighter pass after frame connection
+# …then a pass after frame connection, on the photons of a whole blink
 (smld, _) = analyze(smld, FrameConnectConfig(max_frame_gap = 5))
-(smld, info) = analyze(smld, FilterConfig(
-    photons = (1000.0, Inf),
-))
+(smld, info) = analyze(smld, FilterConfig(photons = (1000.0, Inf)))
 
 info.info.n_after / info.info.n_before    # acceptance fraction
 ```
@@ -149,7 +146,7 @@ A bead used as a marker is on in every frame, and later steps would take it for 
 limit on `photons` above the brightest molecules in `fit_quality.png`:
 
 ```julia
-FilterConfig(photons = (500.0, 50_000.0))
+FilterConfig(photons = (0.0, 50_000.0))
 ```
 
 An upper limit on `track_length` in frame connection does not remove a bright bead reliably. Its position moves by more than its small reported error from frame to frame, so it comes out as many short
@@ -181,10 +178,10 @@ illuminated area. ``s`` is measured on the narrow side of ``\sigma_0`` and is at
 molecules up to about 200 nm out of focus. `stats.md` lists both.
 
 ```julia
-(smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf), psf_sigma = :single))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single))
 
 # with the width of a single molecule given, in microns
-(smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf), psf_sigma = 0.13))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = 0.13))
 ```
 
 A given width is used as it is. It is needed for localizations that do not carry the detection setting,

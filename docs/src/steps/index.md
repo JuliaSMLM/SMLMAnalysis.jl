@@ -38,9 +38,9 @@ A standard single-color dSTORM / DNA-PAINT analysis runs roughly in this order:
 
 ```julia
 steps = [
-    DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+    DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
                     fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
-    FilterConfig(photons = (500.0, Inf)),     # cut weak / spurious fits
+    FilterConfig(psf_sigma = :single),     # cut weak / spurious fits
     FrameConnectConfig(max_frame_gap = 5),     # link repeated blinks
     DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500),  # remove the drift of one long movie
     RenderConfig(zoom = 20, colormap = :inferno),
