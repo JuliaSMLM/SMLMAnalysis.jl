@@ -97,26 +97,27 @@ SMLMAnalysis.SMLMDriftCorrection.drift_trajectory(drift)   # sampled trajectory 
 
 ## Choosing degree and chunks
 
-For one long movie of unknown drift, connect frames first, then start with
+For one long movie of unknown drift, connect frames first (2D only, see below), then start with
 
 ```julia
 DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500)
 ```
 
-if that leaves at least 500 localizations per chunk. In eight simulated movies of 10,000 frames, with 2,100 to 6,800 localizations, it left 0.3 to
+if that leaves at least 500 localizations in every chunk; the last one of a movie that bleaches has the fewest. The step warns when a chunk has less. `chunk_frames` is rounded, so that all chunks have the same length. In eight simulated movies of 10,000 frames, with 2,100 to 6,800 localizations, it left 0.3 to
 1.6 nm (rms) of a straight drift, of waves, and where there was no drift. Of random walks it left 14 to 16 nm, and no setting tried left less than 11.
 
-- **One polynomial of degree 2 over a long movie is too stiff.** In a simulated movie of 10,000 frames it left 24 nm in x and 30 nm in y. `converged` was `true`: it says
-  that the fit ended, not that the drift is gone.
+- **One polynomial of degree 2 over a long movie is too stiff.** In a simulated movie of 10,000 frames it left 24 nm in x and 30 nm in y. `converged` was `true`, as it always is
+  with `quality = :singlepass`: it does not say that the drift is gone.
 - **With fewer localizations, use no chunks.** With 600 to 1,000 in a movie of 10,000 frames, chunks of 2,500 ended more than 100 nm off in 14 of 18 fits; one
   polynomial over the whole movie was at most 43 nm off.
+- **3D localizations** cannot go through frame connection, and with SMLMDriftCorrection 0.2.10 they cannot be corrected in chunks either. Use one polynomial over the whole movie.
 
 **Trying several settings.** With at least 2,000 localizations after frame connection, the setting with the lowest `entropy` is within 1 nm of the best one you try,
 whatever the degrees and chunks; with fewer, the entropy favors settings that follow noise, so take a stiff setting and do not choose by entropy. Compare
 runs on the same localizations with the same `maxn` only.
 
-These numbers are from simulated movies corrected with SMLMDriftCorrection 0.2.11, whose entropy counts each localization's own term. Movies with random walks were not
-among those behind the rule for the entropy.
+These numbers are from simulated movies, corrected with the version of SMLMDriftCorrection that follows 0.2.10. Its entropy counts each localization's own term, so the rule for the entropy
+is not checked for 0.2.10.
 
 ## Output & interpretation
 
@@ -140,7 +141,7 @@ acquisitions, so it is excluded from `max_drift_nm` and reported as
 Sanity checks: a sensible `max_drift_nm` is tens to a few hundred nm over a long
 acquisition; the `drift_trajectory.png` should look like a smooth wander, not
 noise. The step **warns** (at `PROGRESS`) when these shifts exceed
-~500 nm. Between chunks they are accumulated drift; between datasets it is usually a sign the wrong `dataset_mode` was chosen (e.g.
+~500 nm. Between chunks they are accumulated drift, or a chunk with few localizations that was laid on the wrong structure; between datasets it is usually a sign the wrong `dataset_mode` was chosen (e.g.
 `:registered` on data acquired as one continuous movie).
 
 ## Notes & caveats

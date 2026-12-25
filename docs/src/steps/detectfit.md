@@ -35,8 +35,9 @@ analyze(images, DetectFitConfig(camera = cam,
   1. **In-memory**: pass the images to `analyze(images, cfg)` — a single 3D array
      (one dataset) or a `Vector` of 3D arrays (multiple datasets).
   2. **One file, split into datasets**: `DetectFitConfig(path = "data.h5",
-     dataset_frames = [...])`.
-  3. **Multiple files, one per dataset**: `DetectFitConfig(paths = ["d1.h5", "d2.h5"])`.
+     dataset_frames = [...], boxer = BoxerConfig(...))`.
+  3. **Multiple files, one per dataset**: `DetectFitConfig(paths = ["d1.h5", "d2.h5"],
+     boxer = BoxerConfig(...))`.
 - **Returns** — `(smld, StepInfo)`; the `StepInfo.info` is a `DetectFitInfo`
   (`n_rois`, `n_fits`, `n_datasets`, `n_frames_per_dataset`, …).
 - **Artifacts** (when `outdir` is set) — a detection overlay on sample frames
@@ -112,20 +113,27 @@ pixels and 1.5 times at 0.7 pixels. Dimmer molecules are lost, and no later step
 spots where there is none. The default of 500 is right for few movies. Set 5 times the noise:
 
 ```julia
-min_photons = 20 * (psf_sigma / pixel_size) * sqrt(background)
+min_photons = 20 * (psf_sigma / pixel_size) * sqrt(b + r^2) / qe
 ```
 
-with `background` in photons per pixel. For a PSF width of 0.13 µm and pixels of 0.1 µm that is 80 at a background of 10, 200 at 60, and 370 at 200.
-`stats.md` gives your background, this value, and how many times the noise your threshold is; run once, then set it. With a quantum efficiency `qe` and a read noise `r` in electrons, which matters below about 10 photons per
-pixel, `stats.md` uses `sqrt(b + r^2) / qe` for the square root, with the fitted background `b` in photoelectrons.
+with the background `b` in photoelectrons per pixel, the read noise `r` in electrons and the quantum efficiency `qe` (for an `IdealCamera`, `r = 0` and `qe = 1`), but at least 40 photoelectrons. The report `stats.md` gives this value,
+your background, and how many times the noise your threshold is: run once, then set it.
+
+| Background, photoelectrons per pixel | 10 | 30 | 60 | 200 |
+|---|---|---|---|---|
+| `IdealCamera` | 80 | 140 | 200 | 370 |
+| `qe = 0.72`, read noise 1.6 electrons | 130 | 200 | 290 | 510 |
+
+Both rows are for a PSF width of 0.13 µm and pixels of 0.1 µm. For images of an EMCCD that were halved (see the README's table of cameras), the background and the threshold are both in halved photons, as
+`stats.md` gives them.
 
 In a simulated movie of molecules with 1000 photons per frame on average, 0.1 of them on per µm², at a background of 50:
 
 | `min_photons` | 100 | 150 | 200 | 300 | 500 |
 |---|---|---|---|---|---|
 | times the noise | 2.7 | 4.0 | 5.3 | 8.0 | 13 |
-| molecules found | 95 % | 92 % | 88 % | 80 % | 62 % |
-| false detections per 100 molecules | 163 | 6 | 0.9 | 0.2 | 0.04 |
+| localizations found | 95 % | 92 % | 88 % | 80 % | 62 % |
+| false detections per 100 true localizations | 163 | 6 | 0.9 | 0.2 | 0.04 |
 
 With fewer molecules the share of false detections is larger, because their number depends on the number of pixels.
 

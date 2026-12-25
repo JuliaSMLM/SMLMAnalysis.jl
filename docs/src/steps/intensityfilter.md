@@ -76,14 +76,18 @@ crowded movies, since a fused fit counts as none); in clusters it is more. See "
 
 Put `FilterConfig(psf_sigma = :single)`, which drops fits wider than one molecule (see [Two molecules fitted as one](@ref)), before this
 filter. The two find different pairs: the width finds those that lie apart, this filter those that lie on top of each other. What the width removes also no longer
-raises the percentile. In crowded movies, where the detection report gives more than about 0.4 active molecules per µm² per frame, lower the percentile too:
+raises the percentile. The width needs a fit with a free width, such as `GaussianXYNBS`; without one that filter warns and keeps everything.
+
+For clustered samples, and for crowded movies, where the detection report gives more than about 0.4 active molecules per µm² per frame, lower the percentile too:
 
 ```julia
-FilterConfig(psf_sigma = :single),
-IntensityFilterConfig(rate_percentile = 0.85),    # 0.95, the default, below about 0.4
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single))
+(smld, _) = analyze(smld, IntensityFilterConfig(rate_percentile = 0.85))
 ```
 
-Shares of the fits of two or more molecules removed in simulated movies of blinking molecules, detected and fitted, at 0.3 and at 1 active molecules per µm² per frame (clusters: 0.3 and 0.8).
+Keep the default, 0.95, for molecules that are sparse and evenly spread, above all when their brightness varies.
+
+Shares of the fits of two or more molecules removed in simulated movies of blinking molecules, detected and fitted, at 0.3 and at 1 active molecules per µm² per frame (clusters: 0.3 and 0.8). These are the true densities; the detection report says 0.25 and 0.55, or 0.15 and 0.4 when the brightness varies.
 In brackets the isolated single molecules lost at 0.3.
 
 | | this filter alone | width alone | width, then this filter | the same with 0.85 |

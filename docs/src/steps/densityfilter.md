@@ -70,14 +70,14 @@ was found and keeps localizations with at least one neighbor.
     `:auto`, the default, can drop most molecules, without a warning. Molecules are seen different numbers of times, and all localizations of one molecule have about the same number of neighbors, so the
     molecule seen most often can make a peak of its own at the far right of the histogram. The threshold then falls just before it. In simulations of molecules that blink and bleach, with 20
     blinks on average and no false localizations, `:auto` removed 86 and 98 % of the localizations (median, at 1 and 3 molecules per µm²); `min_neighbors = 3` removed 0.2 %. Before frame
-    connection 3 is a good value, after it 1, since a blink is then one position. If you use `:auto`, check the share rejected in `stats.md`.
+    connection 3 is a good value, after it 1, since a blink is then one position. A limit of 1 drops every molecule seen once, so leave this step out to count molecules. If you use `:auto`, check the share rejected in `stats.md`.
 
 ## Configuration
 
 | field | typical/default | meaning |
 |---|---|---|
 | `n_sigma` | `2.0` | neighbor radius in combined-uncertainty units; ``j`` counts as a neighbor of ``i`` when ``d_{ij} < \texttt{n\_sigma}\sqrt{\sigma_i^2+\sigma_j^2}`` |
-| `min_neighbors` | `:auto` | minimum neighbor count to keep a localization; `:auto` chooses it by valley detection on the histogram, or pass an `Int` for an explicit cutoff |
+| `min_neighbors` | `1` after frame connection, `3` before / `:auto` | minimum neighbor count to keep a localization; `:auto` chooses it by valley detection on the histogram, or pass an `Int` for an explicit cutoff |
 
 See the [API Reference](@ref) for the complete field list.
 

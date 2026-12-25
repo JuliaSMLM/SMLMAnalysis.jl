@@ -74,7 +74,8 @@ config = AnalysisConfig(
             fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20),
         ),
         FilterConfig(
-            psf_sigma = :single
+            psf_sigma = :single,           # drops fits of two molecules, by their width
+            precision = (0.0, 0.05)        # and failed fits
         ),
         FrameConnectConfig(max_frame_gap = 5, calibration = CalibrationConfig()),
         DriftConfig(degree = 2),

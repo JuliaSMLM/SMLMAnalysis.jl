@@ -95,7 +95,8 @@ n_before = length(smld.emitters)
 
 (smld, f_info) = analyze(
     smld, FilterConfig(
-        psf_sigma = :single
+        psf_sigma = :single,           # drops fits of two molecules, by their width
+        precision = (0.0, 0.05)        # and failed fits
     ); outdir = OUTPUT_DIR, step_number = 2, verbose = Verbosity.STANDARD
 )
 
@@ -201,7 +202,7 @@ config = AnalysisConfig(
             boxer = BoxerConfig(boxsize = 7, min_photons = 120.0, psf_sigma = psf_sigma, backend = :auto),
             fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :auto)
         ),
-        FilterConfig(psf_sigma = :single),
+        FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
         FrameConnectConfig(
             max_frame_gap = 5, max_sigma_dist = 5.0,
             calibration = CalibrationConfig(clamp_k_to_one = true)
@@ -243,7 +244,7 @@ println(
       smld = load_smld("$(joinpath(OUTPUT_DIR, "after_detectfit.h5"))")
 
       # Try different filter settings
-      (smld2, _) = analyze(smld, FilterConfig(photons=(300.0, Inf), precision=(0.0, 0.020)))
+      (smld2, _) = analyze(smld, FilterConfig(psf_sigma=:auto))
       (smld2, _) = analyze(smld2, FrameConnectConfig(max_frame_gap=5))
       (smld2, _) = analyze(smld2, DriftConfig(degree=2))
       (_, _) = analyze(smld2, RenderConfig(zoom=20, colormap=:inferno, scalebar=true))

@@ -101,7 +101,8 @@ config = AnalysisConfig(camera = cam, steps = [
 
 # Or split one stack into explicit per-dataset frame ranges
 DetectFitConfig(path = "movie.h5",
-                dataset_frames = [1:2000, 2001:4000, 4001:6000])
+                dataset_frames = [1:2000, 2001:4000, 4001:6000],
+                boxer = BoxerConfig(...))
 ```
 
 `h5_format` accepts `:auto` (default), `:smart`, or `:mic`. Each source is loaded,
@@ -123,7 +124,7 @@ blocks. It applies uniformly across all three modes, and the selected blocks are
 reindexed to a contiguous `1:length(datasets)` in the output:
 
 ```julia
-DetectFitConfig(path = "data.h5", h5_format = :mic, datasets = [1, 2, 5])
+DetectFitConfig(path = "data.h5", h5_format = :mic, datasets = [1, 2, 5], boxer = BoxerConfig(...))
 ```
 
 The original source indices are preserved in `DetectFitInfo.selected_source_indices`.

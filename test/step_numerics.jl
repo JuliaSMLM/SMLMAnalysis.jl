@@ -277,6 +277,15 @@ end
             @test occursin("# Per-Chunk Drift Details", read(joinpath(dir, "01_driftcorrect", "per_dataset.md"), String))
         end
     end
+    # 1200 localizations are too few for 4 chunks, and enough for 2
+    chunked(n) = () -> analyze(smld, DriftConfig(; degree = 1, dataset_mode = :continuous, n_chunks = n); verbose = Verbosity.PROGRESS)
+    log = Test.TestLogger(min_level = Base.CoreLogging.Warn)
+    Base.CoreLogging.with_logger(chunked(4), log)
+    @test any(r -> occursin(r"One of the 4 chunks holds only \d+ localizations", r.message), log.logs)
+    log = Test.TestLogger(min_level = Base.CoreLogging.Warn)
+    Base.CoreLogging.with_logger(chunked(2), log)
+    @test !any(r -> occursin("localizations. With fewer", r.message), log.logs)
+    @test SMLMAnalysis._fewest_in_a_chunk(smld, 1000) == minimum(count(e -> e.frame == f, emitters) for f in 1:1000)
     # Chunks apply only to :continuous; with the default :registered they were dropped in silence.
     @test_logs (:warn, r"n_chunks/chunk_frames have no effect") match_mode = :any analyze(
         smld, DriftConfig(degree = 1, n_chunks = 4); verbose = Verbosity.SILENT

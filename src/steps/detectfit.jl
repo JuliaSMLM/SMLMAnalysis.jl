@@ -224,7 +224,10 @@ end
 # How to get the counts of a TIFF from what TiffImages returns: gray pixels and the number type of the file.
 _tiff_counts(T) = "Array(reinterpret($T, stack))"
 const _GRAY_COUNTS = let Colors = CairoMakie.Makie.Colors, Fixed = Colors.FixedPointNumbers
-    Dict{Type, Type}(Colors.Gray{Fixed.N0f8} => UInt8, Colors.Gray{Fixed.N0f16} => UInt16, Colors.Gray{Float32} => Float32)
+    Dict{Type, Type}(
+        Colors.Gray{Fixed.N0f8} => UInt8, Colors.Gray{Fixed.N0f16} => UInt16, Colors.Gray{Fixed.N0f32} => UInt32,
+        Colors.Gray{Fixed.Q0f15} => Int16, Colors.Gray{Float32} => Float32
+    )
 end
 
 # Whether the camera takes pixel values as photons: an IdealCamera, or a camera without offset and gain.
@@ -268,6 +271,8 @@ const _SPOT_OVER_NOISE = 0.252
 const _GOOD_THRESHOLD = 5.0
 const _LOW_THRESHOLD = 4.0
 const _HIGH_THRESHOLD = 10.0
+# Photoelectrons. Below about 3 per pixel of background the noise has a longer tail than a Gaussian, and 5 times it lets more noise in.
+const _LEAST_THRESHOLD = 40.0
 
 _read_variance(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.readnoise)^2 : 0.0
 _median_qe(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.qe) : 1.0
@@ -280,12 +285,13 @@ function _threshold_over_noise(boxer, camera, emitters)
     variance = background + _read_variance(camera)
     variance > 0 || return nothing
     width = boxer.psf_sigma / (camera.pixel_edges_x[2] - camera.pixel_edges_x[1])
-    one = width * sqrt(variance) / _median_qe(camera) / _SPOT_OVER_NOISE       # photons that stand one standard deviation above
-    return (; times = something(boxer.min_photons, 500.0) / one, good = _GOOD_THRESHOLD * one, background)
+    qe = _median_qe(camera)
+    one = width * sqrt(variance) / qe / _SPOT_OVER_NOISE       # photons that stand one standard deviation above
+    return (; times = boxer.min_photons / one, good = max(_GOOD_THRESHOLD * one, _LEAST_THRESHOLD / qe), background)
 end
 
 function _threshold_text(t)
-    text = "$(round(t.times, sigdigits = 2)) times the noise at the median background of $(round(t.background, digits = 1)) per pixel; 5 times is min_photons = $(round(Int, t.good))"
+    text = "$(round(t.times, sigdigits = 2)) times the noise at the median background of $(round(t.background, digits = 1)) photoelectrons per pixel; a good value is min_photons = $(round(Int, t.good))"
     t.times > _HIGH_THRESHOLD && return "$text. Dimmer molecules are lost"
     t.times < _LOW_THRESHOLD && return "$text. Many detections can be noise"
     return text

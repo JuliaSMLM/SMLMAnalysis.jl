@@ -12,7 +12,7 @@ a **native SMLMAnalysis step** (no upstream package): the thresholding logic
 lives in this package.
 
 ```julia
-analyze(smld, FilterConfig(psf_sigma = :single))   # → (filtered_smld, StepInfo)
+analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))   # → (filtered_smld, StepInfo)
 ```
 
 ## When to use / prerequisites
@@ -82,24 +82,17 @@ disable; `psf_sigma` also accepts the symbols `:auto` and `:single`, or one widt
 | field | typical | meaning |
 |---|---|---|
 | `photons` | `nothing` | photon-count window. A floor removes dim molecules, which the [Detection threshold](@ref) should decide on; an upper limit removes [beads](@ref "Beads") |
-| `precision` | `nothing` | lateral precision `max(σ_x, σ_y)` window, µm; `(0.0, 0.015)` keeps 15 nm and better. Read [Precision limits and the edge of the image](@ref) first |
-| `pvalue` | `(1e-3, 1.0)` | goodness-of-fit p-value window; floor rejects bad fits |
-| `psf_sigma` | `:auto` | PSF-width window, µm; `:auto` for mode ± 10 %; `:single` for widths up to that of a single molecule |
+| `precision` | `(0.0, 0.05)` | lateral precision `max(σ_x, σ_y)` window, µm. 50 nm drops failed fits only; a lower limit also drops molecules. Read [Precision limits and the edge of the image](@ref) first |
+| `pvalue` | `nothing` | goodness-of-fit p-value window. A floor such as `(1e-3, 1.0)` rejects bad fits, and in crowded movies many good ones; see [Two molecules fitted as one](@ref) |
+| `psf_sigma` | `:single` | widths up to that of a single molecule, with room for the error of each fit; or a window in µm; or `:auto`, mode ± 10 %, which drops half of the single molecules below 300 photons |
 | `z` | `(-0.4, 0.4)` | axial-position window, µm (3D only; no-op on 2D) |
 | `sigma_z` | `(0.0, 0.030)` | axial-precision window, µm (3D only; no-op on 2D) |
 
 See the [API Reference](@ref) for the complete field list.
 
 ```julia
-# Cut after detection; p-value and PSF width exist only on single fits
-(smld, _) = analyze(smld, FilterConfig(
-    pvalue    = (1e-3, 1.0),
-    psf_sigma = :auto,            # keep widths within mode ± 10 %
-))
-
-# …then a pass after frame connection, on the photons of a whole blink
-(smld, _) = analyze(smld, FrameConnectConfig(max_frame_gap = 5))
-(smld, info) = analyze(smld, FilterConfig(photons = (1000.0, Inf)))
+# Right after detection: p-value and PSF width exist only on single fits
+(smld, info) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))
 
 info.info.n_after / info.info.n_before    # acceptance fraction
 ```
@@ -124,34 +117,44 @@ verbosity) shows which single criterion is responsible for most of the loss.
 
 ## Precision limits and the edge of the image
 
-A limit on `precision` removes the molecules at the edge of the image before any others. Only part of the light of such a molecule
-falls on the image, so the fit knows its position across the edge less well, and says so. In simulated movies the reported precision
-agrees with the true scatter there; it is this much larger than in the middle, whatever the brightness:
+**Always drop failed fits,** with `precision = (0.0, 0.05)`. About 0.5 % of the fits find no molecule and report an uncertainty up to many micrometers; `psf_sigma = :single` keeps them, because their width is
+uncertain too. One such fit can join the tracks of several molecules, and [Bayesian grouping](@ref "Bayesian Grouping (BaGoL)") can run out of memory on it. In simulated movies at backgrounds of 5 to 60 photons per pixel
+no more than 0.15 % of the molecules had an uncertainty above 50 nm, most of them within 0.1 µm of the edge.
 
-| Distance from the edge, for a PSF width of 0.13 µm | 0.3 µm | 0.2 µm | 0.15 µm | 0.1 µm | 0.05 µm | 0.025 µm |
+A much lower limit removes good fits of single molecules: the dim ones everywhere, and at the edge of the image also bright ones. Only part of the light of a molecule at the edge
+falls on the image, so the fit knows its position across the edge less well, and says so. In simulated movies fitted with GaussMLE 0.4.2, with a PSF width of 0.13 µm and 1800 detected photons per molecule:
+
+| Distance from the edge | 0.3 µm | 0.2 µm | 0.15 µm | 0.1 µm | 0.05 µm | 0.025 µm |
 |---|---|---|---|---|---|---|
-| Reported precision, times that in the middle | 1.0 | 1.2 | 1.4 | 1.7 | 2.3 | 2.8 |
+| Reported precision across the edge, times that in the middle | 1.0 | 1.2 | 1.4 | 1.7 | 2.3 | 2.7 |
+| Shift of the fitted positions into the image | 0 nm | 0 nm | 0 nm | 1 nm | 4 nm | 7 nm |
 
-With `precision = (0.0, 0.007)`, molecules of 1800 detected photons (3.8 nm in the middle) are lost within 0.08 µm of the edge, and those of 720
-(6.8 nm) within 0.2 µm.
+With `precision = (0.0, 0.007)` these molecules, 3.8 nm in the middle, are lost within 0.08 µm of the edge. Of molecules with 720 photons a quarter is lost in the middle, and all within 0.2 µm of the edge.
 
-- **To count molecules, or measure their density or neighbors,** set no limit on `precision`; drop dim fits with `photons`. Later steps use the
-  uncertainty of each localization.
-- **For a picture** a limit does little harm. Choose it from the precision histogram in `fit_quality.png`, at three times its peak or more, which
-  keeps the edge.
+- **To count molecules, or measure their density,** set no lower limit on `precision`, and none on `photons`; set the [Detection threshold](@ref) right.
+- **To measure distances between neighbors,** leave out the outermost 0.1 µm by position, which treats all brightnesses alike and takes the shifted positions out:
+
+```julia
+inside(e) = 0.1 < e.x < width - 0.1 && 0.1 < e.y < height - 0.1      # width and height of the image in µm
+smld = SMLMAnalysis.BasicSMLD(filter(inside, smld.emitters), smld.camera, smld.n_frames, smld.n_datasets, smld.metadata)
+```
+
+- **For a picture** a limit does little harm. Choose it from the precision histogram in `fit_quality.png`, at three times its peak or more.
 
 ## Beads
 
-A bead used as a marker is on in every frame, and later steps would take it for a structure. Drop it here, before [frame connection](@ref "Frame Connection"), with an upper
-limit on `photons` above the brightest molecules in `fit_quality.png`:
+A bead used as a marker is on in every frame, and later steps would take it for a structure. Drop it right after detection, in a filter of its own: the width and the intensity filter
+measure what a single molecule looks like on all fits they get, and a bead has one in every frame.
+
+- **A bead brighter than the molecules:** an upper limit on `photons` above the brightest molecules in `fit_quality.png`, such as `FilterConfig(photons = (0.0, 50_000.0))`.
+- **A bead as bright as a molecule:** an upper limit on the length of a track in [frame connection](@ref "Frame Connection"), `FrameConnectConfig(track_length = (1.0, 50.0))`. This does not remove bright beads: they
+  move by more than their small reported error from frame to frame and come out as many short tracks.
+- **Any bead whose place you know:**
 
 ```julia
-FilterConfig(photons = (0.0, 50_000.0))
+away(e) = hypot(e.x - 3.2, e.y - 9.0) > 0.5                          # a bead at (3.2, 9.0) µm
+smld = SMLMAnalysis.BasicSMLD(filter(away, smld.emitters), smld.camera, smld.n_frames, smld.n_datasets, smld.metadata)
 ```
-
-An upper limit on `track_length` in frame connection does not remove a bright bead reliably. Its position moves by more than its small reported error from frame to frame, so it comes out as many short
-tracks. In a simulation a bead with a reported error of 0.5 nm that moved by 1.5 nm became 39 tracks in 800 frames, 34 of them of 50 localizations or fewer. A bead that is no brighter than
-the brightest molecules passes both limits; leave its place out of the analysis.
 
 ## Two molecules fitted as one
 
@@ -205,7 +208,7 @@ The [intensity filter](intensityfilter.md) after it finds many of the pairs that
 
 **What it costs.** Of molecules with only 200 photons it takes 2 to 7 % of the good fits, because the scatter
 of a width with a large error is skewed to wide spots; over a background of 50 photons per pixel no such fit
-has a precise width, and the usual one is not found. Remove dim fits with `photons` or `precision` instead.
+has a precise width, and the usual one is not found. A higher [Detection threshold](@ref) keeps dim molecules out instead.
 When molecules lie at different depths it takes those far out of focus, whose spots really are wider: up to
 3 % of the good fits over ±200 nm, 8 to 14 % over ±300 nm, and about a quarter over ±400 nm, a third when
 all are bright. The loss can fall on one stretch of time, when the focus is lost during a movie, or on one corner

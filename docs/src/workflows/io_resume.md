@@ -70,7 +70,7 @@ Checkpoints are versioned HDF5 files written by `save_smld`, so reload one with
 
 ```julia
 smld = load_smld("output/01_detectfit/smld_raw.h5")   # full BasicSMLD
-(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))
 ```
 
 The default `EXPENSIVE` level guarantees no costly step ever runs producing only

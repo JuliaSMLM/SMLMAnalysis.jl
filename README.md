@@ -65,9 +65,10 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200),
             fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
-        FilterConfig(psf_sigma=:single),    # drops fits of two molecules, by their width
+        FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),    # drops fits of two molecules, by their width, and failed fits
         FrameConnectConfig(max_frame_gap=5),
-        # one long movie; see "Drift Correction" in the documentation for other data
+        # One long movie. For several movies with the stage brought back to its place between them:
+        # DriftConfig(degree=2, dataset_mode=:registered)
         DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
     ],
@@ -76,15 +77,11 @@ config = AnalysisConfig(
 (result, info) = analyze(image_stacks, config)
 ```
 
-**Set `min_photons` to your background.** Molecules that give fewer photons in a frame are not detected, and far below the right value noise is.
-A good threshold is 5 times the noise:
+**Set `min_photons` for your movie.** Dimmer molecules are not detected, and far below the right value noise is. A good threshold is 5 times the noise. Run the detection step
+once: its report, `stats.md`, gives that value, from the background it measured and your camera. With the camera, pixels and PSF width above it is about 130 at a background of 10 photoelectrons per pixel, 200 at 30,
+and 290 at 60. Take boxes about 5 PSF widths wide.
 
-```julia
-min_photons = 20 * (psf_sigma / pixel_size) * sqrt(background)    # background in photons per pixel
-```
-
-For the values above that is 80 at a background of 10 photons per pixel, 200 at 60, and 370 at 200. The report of the detection step, `stats.md`, gives your background and this
-value; run once, then set it. Boxes are about 5 PSF widths wide.
+**Drift.** The chunks of 2500 frames need at least 500 localizations each after frame connection. With fewer, leave out `chunk_frames`; the drift correction page of the documentation says more.
 
 ![Super-resolution render](docs/src/assets/render_gaussian.png)
 
@@ -131,6 +128,9 @@ image_stacks = [load_mic_h5_block("data/experiment.h5", i) for i in 1:n]
 (result, info) = analyze(image_stacks, config)
 ```
 
+For blocks between which the microscope brought the stage back to its place, `config` needs the other drift setting,
+`DriftConfig(degree=2, dataset_mode=:registered)`. With the one for a long movie the errors of the stage stay in.
+
 **2. Stream from files — no in-memory array.** Point `DetectFitConfig` at the
 file(s) and call `analyze(config)` with no data argument. MIC blocks are
 auto-detected as separate datasets. This is the memory-efficient path for large
@@ -143,7 +143,7 @@ cam = build_camera_from_mic_h5("data/experiment.h5"; pixel_size=0.1)
 config = AnalysisConfig(camera = cam, steps = [
     DetectFitConfig(path="data/experiment.h5", h5_format=:mic,
                     boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200)),
-    FilterConfig(psf_sigma=:single),
+    FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
     RenderConfig(zoom=20),
 ])
 (result, info) = analyze(config)      # each dataset is loaded from disk in turn
@@ -188,7 +188,7 @@ cam = SCMOSCamera(512, 512, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
 
 (smld, _) = analyze(image_stacks, DetectFitConfig(
     camera=cam, boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200)))
-(smld, _) = analyze(smld, FilterConfig(psf_sigma=:single))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)))
 (smld, _) = analyze(smld, FrameConnectConfig(max_frame_gap=5))
 (smld, _) = analyze(smld, DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500))
 (smld, _) = analyze(smld, RenderConfig(zoom=20, colormap=:inferno))  # writes an image when an outdir is set; use SMLMRender.render(smld, cfg) for the image in memory
@@ -212,8 +212,9 @@ steps = [DetectFitConfig(...), DriftConfig(...),
          RenderConfig(zoom=20, colormap=:inferno)]
 
 # Filters where they fit: two molecules fitted as one before connection, isolated localizations after drift correction
+# (this drops molecules seen only once; leave it out to count molecules)
 steps = [DetectFitConfig(...),
-         FilterConfig(psf_sigma=:single),
+         FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
          FrameConnectConfig(max_frame_gap=5),
          DriftConfig(...),
          DensityFilterConfig(min_neighbors=1),
@@ -234,7 +235,7 @@ Dataset boundaries are encoded in the data structure:
 # File-based: MIC format auto-detects blocks as datasets
 config = AnalysisConfig(
     camera = cam,
-    steps = [DetectFitConfig(path="data.h5", h5_format=:mic), ...],
+    steps = [DetectFitConfig(path="data.h5", h5_format=:mic, boxer=BoxerConfig(...)), ...],
 )
 (result, info) = analyze(config)
 ```

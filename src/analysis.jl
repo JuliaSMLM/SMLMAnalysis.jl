@@ -134,7 +134,7 @@ _pixel_type_hint(data::Vector{<:AbstractArray{<:Any, 3}}) = isempty(data) ? "" :
 function _pixel_type_hint(data::AbstractArray{T, 3}) where {T}
     T <: Real && return ""
     counts = get(_GRAY_COUNTS, T, nothing)
-    return "; its pixels are not of a number type" *
+    return "; its pixels are not of a known number type" *
         (counts === nothing ? "" : ". For a TIFF opened with TiffImages, $(_tiff_counts(counts)) gives the counts")
 end
 
@@ -182,7 +182,7 @@ config = AnalysisConfig(
     camera = cam,
     steps = [
         DetectFitConfig(boxer=BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
-        FilterConfig(psf_sigma=:single),
+        FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
         FrameConnectConfig(max_frame_gap=5),
         DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
@@ -220,7 +220,7 @@ Convenience varargs form. Builds AnalysisConfig from positional step configs and
 ```julia
 (result, info) = analyze(image_stacks,
     DetectFitConfig(boxer=BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
-    FilterConfig(psf_sigma=:single),
+    FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
     FrameConnectConfig(max_frame_gap=5),
     DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500);
     camera=cam, outdir="output/")
@@ -259,8 +259,8 @@ No image data argument needed - data is loaded from files.
 config = AnalysisConfig(
     camera = cam,
     steps = [
-        DetectFitConfig(path="data.h5"),
-        FilterConfig(psf_sigma=:single),
+        DetectFitConfig(path="data.h5", boxer=BoxerConfig(...)),
+        FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
     ],
     outdir = "output/",
 )

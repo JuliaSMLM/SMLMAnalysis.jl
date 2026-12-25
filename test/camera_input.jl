@@ -78,6 +78,8 @@ end
     # Counts of 8 bits, and numbers of 32
     @test_throws r"reinterpret\(UInt8, stack\)" analyze(reinterpret(Colors.Gray{Colors.FixedPointNumbers.N0f8}, zeros(UInt8, 32, 32, 2)), cfg)
     @test_throws r"reinterpret\(Float32, stack\)" analyze(Colors.Gray{Float32}.(zeros(Float32, 32, 32, 2)), cfg)
+    @test_throws r"reinterpret\(Int16, stack\)" analyze(reinterpret(Colors.Gray{Colors.FixedPointNumbers.Q0f15}, zeros(Int16, 32, 32, 2)), cfg)
+    @test_throws r"reinterpret\(UInt32, stack\)" analyze(reinterpret(Colors.Gray{Colors.FixedPointNumbers.N0f32}, zeros(UInt32, 32, 32, 2)), cfg)
     # No advice for color, whatever its size, nor for a type that says nothing.
     for T in (Colors.RGBA{Colors.FixedPointNumbers.N0f8}, Colors.RGB{Colors.FixedPointNumbers.N0f8}, Any, Number)
         said = try
@@ -85,7 +87,7 @@ end
         catch e
             sprint(showerror, e)
         end
-        @test occursin("its pixels are not of a number type", said) && !occursin("reinterpret", said)
+        @test occursin("its pixels are not of a known number type", said) && !occursin("reinterpret", said)
     end
     # The advice works.
     @test Array(reinterpret(UInt16, opened)) == counts

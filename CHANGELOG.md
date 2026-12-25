@@ -29,6 +29,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   `Float32` are recognized only by their noise, and only over a low background.
 - DetectFit's `stats.md` says how many times the noise the detection threshold `min_photons` is at the fitted background, and what 5 times is. The log says so
   when the threshold is above 10 times, where dim molecules are lost, or below 4, where noise is detected.
+- Drift correction warns when a chunk holds fewer than 500 localizations: it can then be laid on the wrong structure. The log called the resulting shift accumulated drift.
 - The messages for a TIFF opened with TiffImages say how to get its counts, both for its gray pixels
   and for the fractions from 0 to 1 they turn into.
 
@@ -106,15 +107,15 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   filter when it is near zero. It gives the shares of doubles and of single molecules that the filter removes, and
   says to put the width filter, `FilterConfig(psf_sigma = :single)`, before it.
 - The quick start, the tutorial and the examples set the detection threshold from the background, 5 times the noise, with boxes of 7 pixels and the filter
-  `psf_sigma = :single`. They used the default of 500 photons and a filter on photons and precision, which together lost most of the molecules
+  `psf_sigma = :single, precision = (0.0, 0.05)`, which drops fits of two molecules and failed fits. They used the default of 500 photons and a filter on photons and precision, which together lost most of the molecules
   in simulated movies. The default itself has not changed. The detection page has the rule and what it finds.
-- The quick start, the tutorial and the examples no longer set `precision = (0.0, 0.007)`. It removed every molecule near the
-  edge of the image, where only part of a spot is seen and the position is less certain. The filter's page explains this, and how
+- The quick start, the tutorial and the examples no longer set `precision = (0.0, 0.007)`. It removed dim molecules, and at the
+  edge of the image, where only part of a spot is seen and the position is less certain, bright ones too. The filter's page explains this, and how
   to drop beads.
 - The tutorial and the examples give the density filter's `min_neighbors`. The default, `:auto`, can drop most molecules when they were seen different
   numbers of times; the filter's page now warns of it.
 - The guide corrects the drift of one long movie with `degree = 3` in chunks of 2500 frames; `degree = 2` over the whole movie left
-  tens of nanometers. The drift page says how many localizations chunks need, and when the entropy can choose between
+  tens of nanometers in simulated movies. The drift page says how many localizations chunks need, and when the entropy can choose between
   settings.
 - The photobleaching fit in the DetectFit `stats.md` and on the localizations-per-frame plots counts frames without a localization as zero, and its offset and amplitude are reported to three digits, not whole numbers. It left them out, so sparse data seemed to level off near one localization per frame: the fit gave a false offset, and a decay rate that was too high.
 - Drift correction reports the acquisition's own dataset count when `chunk_frames` or `n_chunks` splits a `:continuous` dataset; `stats.md` and the step summary counted each chunk as a dataset. Reports and plots say "chunk" for `chunk_frames` as they did for `n_chunks`.

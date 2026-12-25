@@ -90,10 +90,15 @@ reconstruction that looks denser/blurrier than expected.
 the fit returns a single localization with a corrupted position and an inflated
 photon count. Separately, frame connection can over- or under-link in dense data.
 
-**Fix.** Add an [Intensity Filter](@ref) (e.g.
-`IntensityFilterConfig(cutoff = 0.01, field_mode = :gaussian)`) to reject
-multi-emitter events with its Poisson upper-tail test, and
-`FilterConfig(psf_sigma = :single)` to drop fits wider than one molecule. The detection report
+**Fix.** Drop fits wider than one molecule with `FilterConfig(psf_sigma = :single)`, then those too bright for one with
+an [Intensity Filter](@ref), in this order ([Use the width first](@ref)):
+
+```julia
+FilterConfig(psf_sigma = :single)
+IntensityFilterConfig(rate_percentile = 0.85)
+```
+
+The detection report
 states how crowded the data is, as active molecules per µm² per frame. For [Frame Connection](@ref), tune `max_frame_gap`:
 too large over-links distinct emitters into one track, too small fragments one
 emitter into many. A `compression` near 1 in the summary means almost nothing

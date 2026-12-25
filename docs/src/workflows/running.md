@@ -27,7 +27,7 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
                         fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
-        FilterConfig(psf_sigma = :single),
+        FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
         FrameConnectConfig(max_frame_gap = 5),
         DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500),
         RenderConfig(zoom = 20, colormap = :inferno),
@@ -54,7 +54,7 @@ takes the `smld`:
     DetectFitConfig(camera = cam, boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)))
 @show length(smld.emitters)             # decide the photon cut from this
 
-(smld, info) = analyze(smld, FilterConfig(psf_sigma = :single))
+(smld, info) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))
 (smld, info) = analyze(smld, FrameConnectConfig(max_frame_gap = 5))
 (smld, info) = analyze(smld, DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500))
 (smld, info) = analyze(smld, RenderConfig(zoom = 20); outdir = "output/")   # writes the image
@@ -77,7 +77,7 @@ The varargs form is handy for short, throwaway runs:
 ```julia
 (result, info) = analyze(image_stacks,
     DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
-    FilterConfig(psf_sigma = :single),
+    FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
     FrameConnectConfig(max_frame_gap = 5),
     DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500);
     camera = cam, outdir = "output/")
@@ -91,7 +91,7 @@ config = AnalysisConfig(
     camera = cam,
     steps = [DetectFitConfig(path = "data.h5", h5_format = :mic,
                              boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
-             FilterConfig(psf_sigma = :single),
+             FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
              RenderConfig(zoom = 20)],
     outdir = "output/",
 )
@@ -158,7 +158,7 @@ output each step produces. Levels are cumulative — each adds to the ones below
 config = AnalysisConfig(camera = cam, steps = [...], verbose = Verbosity.DETAILED)
 
 # or per call, step-by-step
-(smld, info) = analyze(smld, FilterConfig(psf_sigma = :single); outdir = "output/", verbose = Verbosity.DETAILED)
+(smld, info) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)); outdir = "output/", verbose = Verbosity.DETAILED)
 ```
 
 ## Checkpoint levels

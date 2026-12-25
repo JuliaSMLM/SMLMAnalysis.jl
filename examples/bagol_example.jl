@@ -105,7 +105,8 @@ n_before = length(smld.emitters)
 
 (smld, f_info) = analyze(
     smld, FilterConfig(
-        psf_sigma = :single
+        psf_sigma = :single,           # drops fits of two molecules, by their width
+        precision = (0.0, 0.05)        # and failed fits
     ); outdir = OUTPUT_DIR, step_number = 2, verbose = Verbosity.STANDARD
 )
 
