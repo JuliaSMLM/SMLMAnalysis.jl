@@ -109,17 +109,18 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - DetectFit with an output folder no longer hangs, after all the fitting, on a movie with more than about a thousand spots in a frame. The figures with the detected boxes take a second or two for them, not minutes.
 - The filter no longer draws its boxes on the images of an earlier run in the same folder when the detection step saved none.
 - The half-life of the localizations per frame, in the detection report and the figure, is fitted to the counts themselves. It was fitted to counts smoothed over 101 frames, or a fifth of a
-  short movie, which made a fast decay too slow with a good R²: in simulated movies 2.9 times at a half-life of 10 frames, 1.2 times at 50, 2 % at 200.
+  short movie, which made a fast decay too slow with a good R²: in simulated movies 2.9 times at a half-life of 10 frames, 1.2 times at 50, 2 % at 200. None is given when a constant describes the counts
+  about as well: up to 16 of 100 movies without a decay got one.
 - The frame connection figure `drift_jitter.png` no longer has its panel "Cumulative Drift from Linked Emitters". It added up the localization errors of every frame, so it wandered off by hundreds of
-  nanometers without any drift. The figure now shows the range that these errors explain.
+  nanometers without any drift. The figure now shows the range that these errors explain, which widens as molecules bleach.
 - The README of a multi-channel run names the colors that each composite was drawn with. It gave the run's colors also when a `CompositeRenderConfig` had its own.
-- The drift report's figure of the residual between datasets no longer leaves out the last dataset, which rounding did for 8, 15, 24 and other numbers of datasets.
+- The drift report's figure of the residual between datasets shows every dataset. Rounding left out the last of 8, 15, 24 and other numbers of datasets, and above 40 neighbors were averaged.
 - Cross-correlation gives no bin beyond `r_max` when `r_max / dr` is a whole number that rounding puts a little higher, as for 0.07 and 0.01. At distances beyond half the field's diagonal, which needs a field
-  under 1.4 µm at the default `r_max`, it no longer falls below 1 for unrelated channels.
+  under 1.4 µm at the default `r_max`, it no longer falls below 1 for unrelated channels. Beyond the field's diagonal, where there is no pair, it is `NaN`, not 0.
 - The intensity filter counts the share of localizations above its tail threshold; it read it from a histogram, up to a bin off. `p2_method = :tail` changes with it, by about as much.
 - `WidthStats.usual_width` has an entry for a dataset without fits, as documented. The filter's overlay uses the pixel size along y for y.
 - The figure `track_histogram.png` of the frame connection has one bar for each number of localizations. Its bars lay between the whole numbers.
-- The p-value panel of `fit_quality.png` reaches down to 0.0001 at least, gives the share below 0.001, and names its red curve.
+- The p-value panel of `fit_quality.png` reaches down to 0.0001 at least, with all smaller values in its first bar, gives the share below 0.001, and names its red curve.
 - Documentation: the Voronoi clustering is no longer called SR-Tesseler. It takes each localization's own cell, SR-Tesseler the cell with its neighbors, and the clusters differ. The tutorial's calibration example ran on a variable that did not exist yet, and its second filter left out the limit on failed fits; the filter guide's cut at the image edge removed everything
   on a cropped camera.
 - The README, the tutorial and the data-loading example use an `SCMOSCamera` for the counts of a camera; they used an

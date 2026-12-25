@@ -189,7 +189,7 @@ function _panel_spans(view, bounds, sides)
 end
 
 """
-    _panel_counts(t, raw, bounds, sides, edges, spans) -> (; counts, beyond, invalid, unplaced, lost, lost_lo, lost_hi)
+    _panel_counts(t, raw, bounds, sides, edges, spans; gather_low = false) -> (; counts, beyond, invalid, unplaced, lost, lost_lo, lost_hi)
 
 Bar counts for one series. Each fit is classified by the filter's own test on its original
 value `raw[k]` and range `bounds`: rejected below (`raw < lo`, on a shaded lower side),
@@ -199,19 +199,20 @@ agrees with its class: inside the lower span exactly when rejected below, inside
 exactly when rejected above. Otherwise it goes in the nearest bin that agrees, so a value on an
 upper bound, or one that a transform (log10, um to nm) rounds onto a bound, lands on the side
 the filter puts it. A rejected fit beyond the view lands in the end bar (`beyond` counts these);
-a passing one beyond the view is not drawn, as the window clips it. `invalid` counts rejected
+a passing one beyond the view is not drawn, as the window clips it, except below the view with
+`gather_low`: then it lands in the first bar (`below` counts these). `invalid` counts rejected
 fits with no position (a NaN value, which fails every range); `unplaced` counts passing fits
 with no bar outside both spans (the bounds coincide); `lost_lo` and `lost_hi` count rejected
 fits with no bar that agrees with their class (a value a transform maps onto a bound that
 shades the whole view, such as p = 0 under an upper p-value bound of 0), `lost` in all, and
 `lost_lo` and `lost_hi` by rejecting side.
 """
-function _panel_counts(t, raw, bounds, sides, edges, spans)
+function _panel_counts(t, raw, bounds, sides, edges, spans; gather_low::Bool = false)
     nb = length(edges) - 1
     counts = zeros(Int, nb)
     vlo, vhi = first(edges), last(edges)
     inside(s, i) = s !== nothing && edges[i] >= s[1] && edges[i + 1] <= s[2]
-    beyond = invalid = unplaced = lost = lost_lo = lost_hi = 0
+    below = beyond = invalid = unplaced = lost = lost_lo = lost_hi = 0
     for (x, v) in zip(t, raw)
         low = bounds !== nothing && :lo in sides && !(bounds[1] <= v)
         high = bounds !== nothing && :hi in sides && !(v <= bounds[2])
@@ -220,7 +221,8 @@ function _panel_counts(t, raw, bounds, sides, edges, spans)
             continue
         end
         out = x < vlo || x > vhi
-        out && !(low || high) && continue
+        gathered = gather_low && x < vlo && !(low || high)
+        out && !(low || high || gathered) && continue
         i0 = x < vlo ? 1 : (x > vhi ? nb : min(searchsortedlast(edges, x), nb))
         agrees(i) = inside(spans.lo, i) == low && inside(spans.hi, i) == high
         i = agrees(i0) ? i0 : 0
@@ -236,14 +238,14 @@ function _panel_counts(t, raw, bounds, sides, edges, spans)
             (low || high) ? (lost += 1) : (unplaced += 1)
         else
             counts[i] += 1
-            out && (beyond += 1)
+            gathered ? (below += 1) : out && (beyond += 1)
         end
     end
-    return (; counts, beyond, invalid, unplaced, lost, lost_lo, lost_hi)
+    return (; counts, below, beyond, invalid, unplaced, lost, lost_lo, lost_hi)
 end
 
 """
-    _histogram_panel(window, series; density = false, floor = -Inf)
+    _histogram_panel(window, series; density = false, floor = -Inf, gather_low = false)
 
 Everything one fit_quality.png histogram panel draws, as data. `series` holds one
 `(; name, raw, bounds, sides, to_panel, bounds_to_panel)` per overlaid histogram: the original
@@ -252,9 +254,9 @@ their own (`(:lo, :hi)`; the precision panel shades only `(:hi,)`, since the fil
 max(σx, σy)), and the maps from original units to the panel's. Returns `(; view, edges, density,
 series)`, each series with its panel `values` and `pbounds`, `spans` (`lo`, `hi`), `lines`
 (bounds on shaded sides), `dashed` (bounds on unshaded sides), `notes` (rejecting bounds with
-no line), `counts`, `beyond`, `invalid`, `unplaced`, `lost`, `lost_lo` and `lost_hi`.
+no line), `counts`, `below`, `beyond`, `invalid`, `unplaced`, `lost`, `lost_lo` and `lost_hi`.
 """
-function _histogram_panel(window, series; density::Bool = false, floor = -Inf)
+function _histogram_panel(window, series; density::Bool = false, floor = -Inf, gather_low::Bool = false)
     prep = map(series) do s
         t = Float64[s.to_panel(v) for v in s.raw]
         pb = s.bounds === nothing ? nothing : s.bounds_to_panel(s.bounds)
@@ -270,10 +272,10 @@ function _histogram_panel(window, series; density::Bool = false, floor = -Inf)
         s = p.s
         if p.pb === nothing
             spans = (; lo = nothing, hi = nothing)
-            c = _panel_counts(p.t, s.raw, nothing, s.sides, g.edges, spans)
+            c = _panel_counts(p.t, s.raw, nothing, s.sides, g.edges, spans; gather_low)
             return (;
                 s.name, values = p.t, pbounds = nothing, s.sides, spans, lines = Float64[],
-                dashed = Float64[], notes = String[], c.counts, c.beyond, c.invalid, c.unplaced,
+                dashed = Float64[], notes = String[], c.counts, c.below, c.beyond, c.invalid, c.unplaced,
                 c.lost, c.lost_lo, c.lost_hi,
             )
         end
@@ -294,10 +296,10 @@ function _histogram_panel(window, series; density::Bool = false, floor = -Inf)
                 push!(notes, "lower limit $(_num_label(b)) on max(σ_x, σ_y) not drawn, rejects every fit below it")
             end
         end
-        c = _panel_counts(p.t, s.raw, s.bounds, s.sides, g.edges, spans)
+        c = _panel_counts(p.t, s.raw, s.bounds, s.sides, g.edges, spans; gather_low)
         return (;
             s.name, values = p.t, pbounds = p.pb, s.sides, spans, lines, dashed, notes,
-            c.counts, c.beyond, c.invalid, c.unplaced, c.lost, c.lost_lo, c.lost_hi,
+            c.counts, c.below, c.beyond, c.invalid, c.unplaced, c.lost, c.lost_lo, c.lost_hi,
         )
     end
     return (; g.view, g.edges, density, series = out)
@@ -360,7 +362,7 @@ function _quality_panels(emitters, cfg::FilterConfig, set_width = nothing)
     if _has_pvalue(emitters)
         p = Float64[e.pvalue for e in emitters]
         finite_logp = filter(isfinite, _pvalue_to_log10.(p))
-        # Down to 0.0001 at least, so that a pile of small p-values is seen beside those of good fits.
+        # Down to 0.0001 at least, with all smaller ones and p = 0 in the first bar, so that a pile of small p-values is seen beside those of good fits.
         pval_lo = min(_window_quantile(finite_logp, 0.02, -4.0), -4.0)
         panels[:pvalue] = _histogram_panel(
             (pval_lo, 0.0),
@@ -370,7 +372,7 @@ function _quality_panels(emitters, cfg::FilterConfig, set_width = nothing)
                     to_panel = _pvalue_to_log10, bounds_to_panel = _log10_pvalue_bounds,
                 ),
             ];
-            density = true
+            density = true, gather_low = true
         )
     end
 
@@ -788,7 +790,7 @@ function _filter_quality_figure(emitters, cfg::FilterConfig, set_width = nothing
     if haskey(panels, :pvalue)
         p = panels[:pvalue]
         pvalue = [e.pvalue for e in emitters]
-        ax4 = Axis(fig[2, 2], xlabel = "log10(p-value)", ylabel = "Density")
+        ax4 = Axis(fig[2, 2], xlabel = "log10(p-value)" * (p.series[1].below > 0 ? ", all smaller ones in the first bar" : ""), ylabel = "Density")
         d = draw!(ax4, p, [:steelblue], 0.7)
         ax4.title = "P-value Distribution" * d.note
         # Uniform p-values are exponential in log10 space.
@@ -951,12 +953,22 @@ function _save_fit_overlay(
     # Pre-resolve PSF sigma bounds (needed for box coloring)
     psf_bounds = _resolve_psf_bounds(smld.emitters, cfg, _set_width(smld))
 
-    # Color each ROI box by matching emitter quality
+    fit_colors = _fit_box_colors(sample_emitters, sample_roi_batch, sample_to_original, smld.camera, cfg, psf_bounds)
+    title = _fit_overlay_title(cfg, smld.emitters, _set_width(smld))
+    return _save_box_overlay(
+        dir, "fit_overlay.png", sample_images, sample_roi_batch, fit_colors;
+        title_prefix = "Frame", frame_labels = sample_original_frames, suptitle = title
+    )
+end
+
+# The color of each box: that of the fit nearest to its center in its frame, or gray when none lies within a box size.
+# `sample_emitters` holds pairs of an emitter and its absolute frame.
+function _fit_box_colors(sample_emitters, sample_roi_batch, sample_to_original, camera, cfg::FilterConfig, psf_bounds)
     fit_colors = Symbol[]
-    pitch_x = smld.camera.pixel_edges_x[2] - smld.camera.pixel_edges_x[1]
-    pitch_y = smld.camera.pixel_edges_y[2] - smld.camera.pixel_edges_y[1]
-    x_origin = smld.camera.pixel_edges_x[1]
-    y_origin = smld.camera.pixel_edges_y[1]
+    pitch_x = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
+    pitch_y = camera.pixel_edges_y[2] - camera.pixel_edges_y[1]
+    x_origin = camera.pixel_edges_x[1]
+    y_origin = camera.pixel_edges_y[1]
 
     for i in 1:length(sample_roi_batch)
         roi_frame_idx = sample_roi_batch.frame_indices[i]
@@ -985,12 +997,7 @@ function _save_fit_overlay(
             push!(fit_colors, :gray)
         end
     end
-
-    title = _fit_overlay_title(cfg, smld.emitters, _set_width(smld))
-    return _save_box_overlay(
-        dir, "fit_overlay.png", sample_images, sample_roi_batch, fit_colors;
-        title_prefix = "Frame", frame_labels = sample_original_frames, suptitle = title
-    )
+    return fit_colors
 end
 
 """

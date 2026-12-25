@@ -127,8 +127,8 @@ shrink `dr` only when both channels are dense.
 - **The edge correction uses only localizations inside the camera field.** Drift correction
   or alignment can move some outside it. They are left out, and the log and `stats.md` say how
   many. With `edge_correction = false` every localization counts.
-- **Distances beyond half the field's diagonal** are measured only by localizations far enough from the
-  middle: a circle around the others lies outside the field altogether.
+- **Distances beyond half the field's shorter side** are measured only by the localizations that have at least 1 % of
+  a circle of that size inside the field. Beyond the field's diagonal there is no pair, and ``g(r)`` is `NaN`.
 - **It does not relabel emitters.** This is an analysis-only step; downstream
   steps see the same SMLDs. Use it alongside [Composite Render](@ref) to *see*
   the overlap you are quantifying.

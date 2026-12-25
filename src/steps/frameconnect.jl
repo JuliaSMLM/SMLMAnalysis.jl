@@ -250,7 +250,7 @@ function _save_calibration_figures(
 
     _save_calibration_plot(dir, cal)
     _save_shift_histogram(dir, cal)
-    return _save_drift_jitter_plot(dir, smld_connected)
+    return _save_drift_jitter_plot(dir, smld_connected, cal.k_scale)
 end
 
 """
@@ -381,13 +381,14 @@ function _save_shift_histogram(dir, cal::SMLMFrameConnection.CalibrationResult)
 end
 
 """
-Plot frame-to-frame drift jitter and cumulative drift from linked emitters.
-Three panels: jitter X, jitter Y (top), cumulative drift (bottom).
-Uses global frame numbering (absolute_frame across datasets).
+    _linked_shifts(smld_connected) -> Dict(dataset => (; gframes, dx, dy, σ_dx, σ_dy))
+
+The weighted mean shift (nm) of the emitters linked from each frame to the next, and what the localization
+errors give for its σ, `1 / sqrt(Σ 1/(σ₁² + σ₂²))`, which grows where fewer emitters are linked. `gframes` are
+absolute frames.
 """
-function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
+function _linked_shifts(smld_connected::BasicSMLD)
     emitters = smld_connected.emitters
-    isempty(emitters) && return
     n_frames = smld_connected.n_frames
 
     # Group emitters by track_id
@@ -431,8 +432,6 @@ function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
         end
     end
 
-    isempty(shift_accum) && return
-
     # Build per-dataset arrays with global frame numbering
     datasets = sort(unique(first.(keys(shift_accum))))
 
@@ -469,6 +468,23 @@ function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
             σ_dx = σ_dx_nm[perm], σ_dy = σ_dy_nm[perm],
         )
     end
+    return dataset_data
+end
+
+# Twice the σ of each shift, averaged over 51 frames: about 95 % of the shifts lie within it when localization errors alone
+# cause them. It grows as molecules bleach. `k_scale` is the calibration's scale of the uncertainties of the fits.
+_shift_limit(σ, k_scale) = [2 * k_scale * mean(view(σ, max(1, i - 25):min(length(σ), i + 25))) for i in eachindex(σ)]
+
+"""
+    _save_drift_jitter_plot(dir, smld_connected, k_scale)
+
+Plot the mean shift of the linked emitters from each frame to the next, in x and in y, with the range that their
+localization errors explain (`_shift_limit`).
+"""
+function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD, k_scale)
+    dataset_data = _linked_shifts(smld_connected)
+    isempty(dataset_data) && return
+    datasets = sort!(collect(keys(dataset_data)))
 
     colors = [:blue, :red, :green, :orange, :purple, :cyan, :magenta, :brown]
 
@@ -487,9 +503,8 @@ function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
         c = colors[mod1(di, length(colors))]
         for (ax, d, σ) in ((ax1, dd.dx, dd.σ_dx), (ax2, dd.dy, dd.σ_dy))
             lines!(ax, dd.gframes, d, color = (c, 0.5), linewidth = 0.5)
-            # What the localization errors alone give: 95 % of the shifts lie within twice their usual σ.
-            for y in (-2 * median(σ), 2 * median(σ))
-                lines!(ax, [first(dd.gframes), last(dd.gframes)], [y, y], color = :black, linewidth = 1.5, label = "± 2 σ of the localization errors")
+            for sign in (-1, 1)
+                lines!(ax, dd.gframes, sign .* _shift_limit(σ, k_scale), color = :black, linewidth = 1.5, label = "± 2 σ of the localization errors")
             end
         end
     end

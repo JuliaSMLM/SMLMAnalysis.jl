@@ -96,7 +96,7 @@ _step_summary(info::CrossCorrInfo) = Dict{Symbol, Any}(
     :n_a => info.n_a,
     :n_b => info.n_b,
     :n_bins => length(info.r),
-    :peak_g => round(maximum(info.g; init = 0.0), digits = 3),
+    :peak_g => isempty(info.g) ? 0.0 : round(first(_crosscorr_peak(info.r, info.g)), digits = 3),
     :channel_a => info.channel_a,
     :channel_b => info.channel_b,
 )
@@ -190,10 +190,20 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
     counts = zeros(Float64, n_bins)
     density_b = n_b / area_b
 
+    # A localization with less than 1 % of a circle inside the field, the least weight there is, does not count at that distance: no
+    # weight makes up for what it cannot see. Up to half the field's shorter side a quarter of every circle is inside.
+    far = cfg.edge_correction ? ((searchsortedlast(r_centers, min(x_max - x_min, y_max - y_min) / 2) + 1):n_bins) : (1:0)
+    counted = trues(n_bins)
+    n_counted = fill(n_a, n_bins)
+
     point = zeros(2)   # reused query buffer — avoids a per-emitter [xa, ya] allocation
     for i in 1:n_a
         xa, ya = em_a[i].x, em_a[i].y
         point[1] = xa; point[2] = ya
+        for k in far
+            counted[k] = _ripley_edge_weight(xa, ya, r_centers[k], bounds) > 0.01
+            n_counted[k] -= !counted[k]
+        end
         idxs = inrange(tree_b, point, search_radius)
 
         for j in idxs
@@ -204,7 +214,7 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
             # (not a self-pair). It lands in bin 1.
 
             bin = floor(Int, dist / cfg.dr) + 1
-            bin > n_bins && continue
+            (bin > n_bins || !counted[bin]) && continue
 
             if cfg.edge_correction
                 w = _ripley_edge_weight(xa, ya, dist, bounds)
@@ -215,24 +225,18 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
         end
     end
 
-    # Normalize: g(r) = counts(r) / (n_A * density_B * annulus_area). A localization whose whole circle lies outside the
-    # field can have no partner at that distance, and no edge weight makes up for it, so it does not count there.
-    reach = cfg.edge_correction ? sort!([_farthest_corner(e.x, e.y, bounds) for e in em_a]) : Float64[]
+    # Normalize: g(r) = counts(r) / (n_A * density_B * annulus_area). NaN where the field holds no pair that far apart.
     g = zeros(Float64, n_bins)
     for k in 1:n_bins
-        r_inner = r_edges[k]
-        r_outer = r_edges[k + 1]
-        annulus_area = pi * (r_outer^2 - r_inner^2)
-        n_reaching = cfg.edge_correction ? n_a - searchsortedlast(reach, r_centers[k]) : n_a
-        expected = n_reaching * density_b * annulus_area
-        g[k] = expected > 0 ? counts[k] / expected : 1.0
+        annulus_area = pi * (r_edges[k + 1]^2 - r_edges[k]^2)
+        g[k] = n_counted[k] > 0 ? counts[k] / (n_counted[k] * density_b * annulus_area) : NaN
     end
 
     return (collect(r_centers), g, area, n_a, n_b)
 end
 
-# The largest distance from a point to a place in the field.
-_farthest_corner(x, y, (x_min, x_max, y_min, y_max)) = hypot(max(x - x_min, x_max - x), max(y - y_min, y_max - y))
+# The highest g(r) and its distance, without the distances at which nothing could be measured.
+_crosscorr_peak(r, g) = findmax(x -> isnan(x) ? -Inf : x, g) |> ((peak, k),) -> (peak, r[k])
 
 # The localizations inside the camera's field, edges included.
 function _in_field(smld::SMLMCore.BasicSMLD)
@@ -317,8 +321,7 @@ end
 
 function _write_crosscorr_stats(dir::String, cfg::CrossCorrConfig, info::CrossCorrInfo, left_out::NTuple{2, Int})
     filepath = joinpath(dir, "stats.md")
-    peak_g = maximum(info.g; init = 0.0)
-    peak_r = length(info.g) > 0 ? info.r[argmax(info.g)] : 0.0
+    peak_g, peak_r = isempty(info.g) ? (0.0, 0.0) : _crosscorr_peak(info.r, info.g)
 
     return open(filepath, "w") do io
         println(io, "# Cross-Correlation g(r) Statistics\n")
@@ -340,8 +343,7 @@ function _save_crosscorr_plot(
     )
     isempty(r) && return
 
-    peak_g = maximum(g)
-    peak_r = r[argmax(g)]
+    peak_g, peak_r = _crosscorr_peak(r, g)
 
     fig = Figure(size = (700, 450))
     ax = Axis(

@@ -384,18 +384,15 @@ function _save_drift_residual_variance(dir, corrected_smld, v::Int)
     hlines!(ax2, [0.0]; color = (:black, 0.6), linestyle = :dash)
 
     if inter !== nothing && inter.residuals_x !== nothing
-        ctrx, _, mmx = _bin_residuals(Float64.(inter.dataset_indices), inter.residuals_x .* 1000)
-        ctry, _, mmy = _bin_residuals(Float64.(inter.dataset_indices), inter.residuals_y .* 1000)
-        # Skip the panel entirely when binning yields nothing (e.g. metadata says
-        # n_datasets > 1 but every localization sits in one dataset): an axis with no
-        # labelled plots makes axislegend throw and would take the whole step down.
-        if !isempty(ctrx) || !isempty(ctry)
+        datasets, mmx = _mean_by_dataset(inter.dataset_indices, inter.residuals_x .* 1000)
+        _, mmy = _mean_by_dataset(inter.dataset_indices, inter.residuals_y .* 1000)
+        if length(datasets) > 1      # not when every localization sits in one
             ax3 = Axis(
                 fig[1, 3]; xlabel = "Dataset index", ylabel = "residual (nm)",
                 title = "Inter-dataset residual (registration)"
             )
-            isempty(ctrx) || lines!(ax3, ctrx, mmx; color = :steelblue, label = "x")
-            isempty(ctry) || lines!(ax3, ctry, mmy; color = :crimson, label = "y")
+            lines!(ax3, datasets, mmx; color = :steelblue, label = "x")
+            lines!(ax3, datasets, mmy; color = :crimson, label = "y")
             hlines!(ax3, [0.0]; color = (:black, 0.6), linestyle = :dash)
             axislegend(ax3; position = :lt, framevisible = false)
         end
@@ -437,6 +434,12 @@ function _bin_residuals(x::AbstractVector, y::AbstractVector; nbins::Int = 0)
         push!(ctr, l + w / 2); push!(vv, var(@view y[idx])); push!(mm, mean(@view y[idx]))
     end
     return (ctr, vv, mm)
+end
+
+# The datasets that hold values, in order, and the mean of each one's values.
+function _mean_by_dataset(dataset, values)
+    datasets = sort!(unique(dataset))
+    return (datasets, [mean(values[dataset .== d]) for d in datasets])
 end
 
 "rebuild an SMLD of the same type with a different emitter vector (for subsampling)"

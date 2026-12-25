@@ -248,7 +248,7 @@ where `P_on = k_on/(k_on+k_off)` is the duty cycle. To get true k_bleach:
 `frames` are the frames that were recorded; one without a localization is a count of zero.
 
 Returns `(k_bleach, N_0, offset, half_life, r_squared, valid_frames, smoothed)`
-or `nothing` if the fit fails.
+or `nothing` if the fit fails, its half-life is under one frame, or a constant describes the counts about as well.
 """
 function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(frame_counts))
     count(>(0), frame_counts) < 10 && return nothing
@@ -308,14 +308,21 @@ function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(
 
     half_life = log(2) / k_fit
 
-    # Degeneracy guards: reject fits that are effectively constant (no decay over window)
-    # or where the decaying component is negligible compared to baseline.
-    max_val = maximum(smoothed)
-    n_window = length(smoothed)
-    half_life > 5 * n_window && return nothing
-    b_fit < 0.01 * max_val && return nothing
+    # Nothing to report: one bright frame, which does not fix both the amplitude and the rate, or no decay within the movie.
+    1 <= half_life <= 5 * length(valid_counts) || return nothing
 
-    y_pred = smooth(a_fit .+ b_fit .* exp.(-k_fit .* t))
+    # The decay has to describe the counts better than a constant does: a gain in log-likelihood of 10, which Poisson counts
+    # without a decay reach in fewer than 1 movie in 1000. Counts of blinking molecules scatter more than Poisson counts, so
+    # the gain is divided by how much more: the χ² per degree of freedom of the counts in 20 blocks of frames.
+    expected = a_fit .+ b_fit .* exp.(-k_fit .* t)
+    step = cld(length(t), 20)
+    blocks = [i:min(i + step - 1, length(t)) for i in 1:step:length(t)]
+    chi2(r) = (E = sum(view(expected, r)); E > 0 ? (sum(view(valid_counts, r)) - E)^2 / E : 0.0)
+    scatter = max(1.0, sum(chi2, blocks) / max(1, length(blocks) - 3))
+    constant = sum(valid_counts) * (1 - log(mean(valid_counts)))
+    constant - Optim.minimum(result) > 10 * scatter || return nothing
+
+    y_pred = smooth(expected)
     ss_res = sum((smoothed .- y_pred) .^ 2)
     ss_tot = sum((smoothed .- mean(smoothed)) .^ 2)
     r_squared = ss_tot > 0 ? 1 - ss_res / ss_tot : 0.0

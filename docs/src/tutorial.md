@@ -155,7 +155,7 @@ Shows the number of localizations per track. The mean track length reflects blin
 
 ### Drift jitter
 
-The mean shift of the linked emitters from each frame to the next, with the range (black) that their localization errors explain. A stage that vibrates or jumps moves the lines far out of it. Slow drift does not show here: it is
+The mean shift of the linked emitters from each frame to the next, with the range (black) that their localization errors explain. The range widens as molecules bleach. A stage that vibrates or jumps moves the lines far out of it. Slow drift does not show here: it is
 far smaller from one frame to the next than the localization errors. The drift is measured in the next step.
 
 ![Drift jitter](assets/drift_jitter.png)

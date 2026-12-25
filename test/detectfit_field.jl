@@ -206,6 +206,15 @@ end
     @test frames == [1, 2, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18]
 end
 
+@testset "a box takes the color of its fit when pixels are not square" begin
+    # Pixels of 0.1 x 0.2 µm, a box of 7 pixels around x = 50, y = 60: its fit lies at (5, 12) µm. With the size along x for both it lay 60 pixels off.
+    camera = IdealCamera(100, 100, (0.1, 0.2))
+    fit = SMLMAnalysis.Emitter2DFit{Float64}(5.0, 12.0, 1000.0, 5.0, 0.01, 0.01, 10.0, 1.0)
+    boxes = SMLMAnalysis.ROIBatch(zeros(Float32, 7, 7, 1), [47], [57], [1], camera)
+    @test SMLMAnalysis._fit_box_colors([(fit, 4)], boxes, Dict(1 => 4), camera, FilterConfig(), nothing) == [:green]
+    @test SMLMAnalysis._fit_box_colors([(fit, 4)], boxes, Dict(1 => 5), camera, FilterConfig(), nothing) == [:gray]
+end
+
 @testset "DetectFit draws the boxes of a movie with thousands of spots in each frame" begin
     # 30,000 boxes in the 12 sampled frames. Joining them by cat(boxes...) overflowed the stack, after all the fitting.
     spot = [200 * exp(-(x^2 + y^2) / (2 * 1.3^2)) for y in -4:5, x in -4:5]
