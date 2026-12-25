@@ -106,6 +106,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   that file out, so photon numbers were wrong by the ratio of the gains. A file without a usable calibration is still fitted with that of the first file selected, now with a warning. The gain,
   offset and read noise of each dataset are recorded.
 - A camera on `DetectFitConfig` that differs from the pipeline's in gain, offset, read noise or quantum efficiency gives a warning; only different pixels did.
+- DetectFit with an output folder no longer hangs, after all the fitting, on a movie with more than about a thousand spots in a frame. The figures with the detected boxes take a second or two for them, not minutes.
 - The filter no longer draws its boxes on the images of an earlier run in the same folder when the detection step saved none.
 - The half-life of the localizations per frame, in the detection report and the figure, is fitted to the counts themselves. It was fitted to counts smoothed over 101 frames, or a fifth of a
   short movie, which made a fast decay too slow with a good R²: in simulated movies 2.9 times at a half-life of 10 frames, 1.2 times at 50, 2 % at 200.
@@ -133,6 +134,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - The quick start, the tutorial and the examples set the detection threshold from the background, 5 times the noise, with boxes of 7 pixels and the filter
   `psf_sigma = :single, precision = (0.0, 0.05)`, which drops fits of two molecules and failed fits. They used the default of 500 photons and a filter on photons and precision, which together lost most of the molecules
   in simulated movies. The default itself has not changed. The detection page has the rule and what it finds.
+- The quick start and the detection page give a smaller box for dense movies.
 - The quick start, the tutorial and the examples no longer set `precision = (0.0, 0.007)`. It removed dim molecules, and at the
   edge of the image, where only part of a spot is seen and the position is less certain, bright ones too. The filter's page explains this, and how
   to drop beads.

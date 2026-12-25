@@ -207,14 +207,11 @@ function _box_overlay_figure(
         heatmap!(ax, images[:, :, frame_num]', colormap = :grays, colorrange = _plot_colorrange(pmin, pmax))
 
         frame_mask = frame_indices .== frame_num
-        if any(frame_mask)
-            for (x, y, c) in zip(x_corners[frame_mask], y_corners[frame_mask], box_colors[frame_mask])
-                lines!(
-                    ax, [x, x + box_size, x + box_size, x, x],
-                    [y, y, y + box_size, y + box_size, y],
-                    color = c, linewidth = 0.5
-                )
-            end
+        # One line for all boxes of a color, broken by NaN: a plot for each box takes minutes with thousands of them.
+        for c in unique(box_colors[frame_mask])
+            corners = zip(x_corners[frame_mask .& (box_colors .== c)], y_corners[frame_mask .& (box_colors .== c)])
+            outline = [Point2f(x + dx, y + dy) for (x, y) in corners for (dx, dy) in ((0, 0), (box_size, 0), (box_size, box_size), (0, box_size), (0, 0), (NaN, NaN))]
+            lines!(ax, outline, color = c, linewidth = 0.5)
         end
         hidedecorations!(ax)
     end

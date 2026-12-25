@@ -206,6 +206,23 @@ end
     @test frames == [1, 2, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18]
 end
 
+@testset "DetectFit draws the boxes of a movie with thousands of spots in each frame" begin
+    # 30,000 boxes in the 12 sampled frames. Joining them by cat(boxes...) overflowed the stack, after all the fitting.
+    spot = [200 * exp(-(x^2 + y^2) / (2 * 1.3^2)) for y in -4:5, x in -4:5]
+    images = repeat(round.(UInt16, 20 .+ repeat(spot, 50, 50)), 1, 1, 12)
+    cfg = DetectFitConfig(
+        camera = IdealCamera(500, 500, 0.1),
+        boxer = BoxerConfig(boxsize = 5, psf_sigma = 0.13, min_photons = 500.0, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNB(0.13f0), iterations = 5, backend = :cpu)
+    )
+    mktempdir() do dir
+        smld, _ = Logging.with_logger(() -> analyze(images, cfg; outdir = dir, verbose = Verbosity.STANDARD), Logging.NullLogger())
+        @test length(smld.emitters) > 28_000
+        @test length(SMLMAnalysis.load_cache(dir, "detectfit_samples.jld2")["sample_roi_x"]) > 28_000
+        @test isfile(joinpath(dir, "01_detectfit", "detection_overlay.png"))
+    end
+end
+
 @testset "DetectFit warns when its camera differs from the pipeline's" begin
     cfg(cam) = DetectFitConfig(
         camera = cam, boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
