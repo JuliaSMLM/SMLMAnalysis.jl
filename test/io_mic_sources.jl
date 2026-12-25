@@ -15,7 +15,7 @@ _stack(nf; add = 0.0f0) = Float32[100y + x + 1000f + add for y in 1:_NY, x in 1:
 
 # blocks: [y, x, frame] arrays or [y, x] matrices (a one-frame block stored as 2-D),
 # written tagged with their layout; maps: write the three calibration maps.
-function _write_mic(path, blocks; maps = false, gain = 2.0f0)
+function _write_mic(path, blocks; maps = false, gain = 2.0f0, offset = 100.0f0, map_size = size(first(blocks))[1:2])
     H5 = SMLMAnalysis.HDF5
     return H5.h5open(path, "w") do f
         md = H5.create_group(f, "Metadata")
@@ -28,10 +28,9 @@ function _write_mic(path, blocks; maps = false, gain = 2.0f0)
         end
         if maps
             cg = H5.create_group(f, "Calibration")
-            shape = size(first(blocks))[1:2]
-            cg["CCDOffset"] = fill(100.0f0, shape)
-            cg["CCDVar"] = fill(4.0f0, shape)
-            cg["Gain"] = fill(gain, shape)       # counts per photoelectron
+            cg["CCDOffset"] = fill(offset, map_size)
+            cg["CCDVar"] = fill(4.0f0, map_size)
+            cg["Gain"] = fill(gain, map_size)       # counts per photoelectron
         end
     end
 end
@@ -107,7 +106,8 @@ end
 @testset "each MIC file is fitted with its own calibration" begin
     mktempdir() do dir
         # The same light in two files, the second recorded with half the counts per photoelectron.
-        file(name, gain; kwargs...) = (path = joinpath(dir, name); _write_mic(path, [_movie(1; kwargs...) .* gain .+ 100]; maps = true, gain = Float32(gain)); path)
+        file(name, gain; maps = true, ny = 40, kwargs...) =
+            (path = joinpath(dir, name); _write_mic(path, [_movie(1; ny) .* gain .+ 100]; maps, gain = Float32(gain), kwargs...); path)
         a, b = file("a.h5", 4.0), file("b.h5", 2.0)
         config(; kwargs...) = DetectFitConfig(;
             boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, min_photons = 300.0, backend = :cpu),
@@ -120,17 +120,27 @@ end
         @test photons(smld, 1) ≈ 1000 rtol = 0.05
         @test photons(smld, 2) ≈ photons(smld, 1) rtol = 0.02
         @test all(==(0.25), smld.camera.gain)              # the first file's
+        @test smld.metadata["camera_gain_by_dataset"] == [0.25, 0.5] && smld.metadata["camera_offset_by_dataset"] == [100.0, 100.0]
+        analyze(config(paths = [a, b], pixel_size = 0.1); outdir = joinpath(dir, "own"), quiet...)
+        record = TOML.parsefile(joinpath(dir, "own", only(readdir(joinpath(dir, "own"))), "config.toml"))["camera"]
+        @test record["gain_median"] == 0.25 && record["gain_by_dataset"] == [0.25, 0.5]
         # The first file is left out: its calibration is not used either.
         smld, _ = analyze(config(paths = [a, b], datasets = [2], pixel_size = 0.1); quiet...)
         @test photons(smld, 1) ≈ 1000 rtol = 0.05
         @test all(==(0.5), smld.camera.gain)
 
         # Images passed in memory with the files only to build the camera: one camera for all, and it says what is off.
-        @test_logs (:warn, r"b\.h5 has gain 0\.5") match_mode = :any analyze([Float32.(_movie(1) .* 4 .+ 100)], config(paths = [a, b], pixel_size = 0.1); quiet...)
+        stack(gain) = Float32.(_movie(1) .* gain .+ 100)
+        @test_logs (:warn, r"b\.h5 holds gain 0\.5") match_mode = :any analyze([stack(4), stack(2)], config(paths = [a, b], pixel_size = 0.1); quiet...)
+        # One stack for each file: `datasets` picks its file. Two stacks of one file: the first file stands for all.
+        smld, _ = @test_logs min_level = Logging.Warn analyze([stack(4), stack(2)], config(paths = [a, b], datasets = [2], pixel_size = 0.1); quiet...)
+        @test photons(smld, 1) ≈ 1000 rtol = 0.05
+        smld, _ = @test_logs min_level = Logging.Warn analyze([stack(4), stack(4), stack(2), stack(2)], config(paths = [a, b], datasets = [2], pixel_size = 0.1); quiet...)
+        @test photons(smld, 1) ≈ 1000 rtol = 0.05
 
         # One camera for both files, as in a pipeline: it is used as given, and the second file's photons are said to be off.
         camera = build_camera_from_mic_h5(a; pixel_size = 0.1)
-        said = r"median gain 0\.25 electrons per count, offset 100.0 counts\) does not have the calibration that the files hold: b\.h5 has gain 0\.5 and offset 100\.0, which makes the photons 0\.5 times as many"
+        said = r"camera \(gain 0\.25 electrons per count, offset 100\.0 counts, medians\) is not that .*: b\.h5 holds gain 0\.5, so photons come out 0\.5 times as many as with it\."
         out = joinpath(dir, "out")
         pipeline = AnalysisConfig(config(paths = [a, b]); camera, outdir = out, verbose = Verbosity.SILENT)
         result, _ = @test_logs (:warn, said) match_mode = :any analyze(pipeline)
@@ -145,8 +155,31 @@ end
         @test recorded()["gain_median"] == 0.25
         @test recorded()["gain"] == "matrix(40x48)"
 
-        # Files of another field cannot share a result.
-        c = file("c.h5", 2.0; ny = 44)
-        @test_throws r"the images of .*c\.h5 are 44 x 48 pixels \(height x width\), those of the first file 40 x 48" analyze(config(paths = [a, c], pixel_size = 0.1); quiet...)
+        # The offset alone changes the background, not the photons.
+        shifted = file("shifted.h5", 4.0; offset = 120.0f0)
+        @test_logs min_level = Logging.Warn (:warn, r": shifted\.h5 holds offset 120\.0, so the background comes out 5\.0 photoelectrons per pixel higher than with it\.") analyze(
+            AnalysisConfig(config(path = shifted); camera, quiet...)
+        )
+
+        # A calibration in the file that cannot be used, or stands for none, is a reason to give a camera: no error, no advice.
+        useless = [file("one.h5", 4.0; map_size = (1, 1)), file("sensor.h5", 4.0; map_size = (80, 96)), file("none.h5", 4.0; maps = false)]
+        placeholder = joinpath(dir, "placeholder.h5")
+        _write_mic(placeholder, [_movie(1) .* 4 .+ 100]; maps = true, gain = 1.0f0, offset = 0.0f0)
+        for path in [useless; placeholder]
+            result, _ = @test_logs min_level = Logging.Warn analyze(AnalysisConfig(config(path = path); camera, quiet...))
+            @test photons(result.smld, 1) ≈ 1000 rtol = 0.05
+        end
+        # Without a camera such a file is fitted with the first one's calibration, and it says so.
+        smld, _ = @test_logs min_level = Logging.Warn (:warn, r"one\.h5 is fitted with the calibration of a\.h5, because its own cannot be used: .*\(1, 1\)") analyze(
+            config(paths = [a, useless[1]], pixel_size = 0.1); quiet...
+        )
+        @test photons(smld, 2) ≈ 1000 rtol = 0.05
+
+        # Files of another field cannot share a result, which is said before the first fit.
+        for c in (file("c.h5", 2.0; ny = 44), file("d.h5", 2.0; ny = 44, maps = false))
+            out = joinpath(dir, "never")
+            @test_throws r"the images of .*[cd]\.h5 are 44 x 48 pixels \(height x width\), those of .*a\.h5 40 x 48" analyze(config(paths = [a, c], pixel_size = 0.1); outdir = out, quiet...)
+            @test !ispath(out)
+        end
     end
 end

@@ -141,8 +141,9 @@ any figures gated by the verbosity level. With `outdir = nothing` (the default) 
 pipeline runs in-memory only. For saving and reloading the `smld` itself across
 sessions, see [I/O & Resume](@ref).
 
-**Give each run a folder of its own.** A run writes over the files of an earlier one, but does not delete those it has no new version of: with a lower `checkpoint` or `verbose`
-the localizations or figures of the earlier run stay beside the new reports. The run warns about such files, and `summary.md` lists them.
+**Give each run a folder of its own.** A run writes over the files of an earlier one, but does not delete those it has no new version of: with a lower `checkpoint` or `verbose`, or with
+fewer steps, the localizations or figures of the earlier run stay beside the new reports. A pipeline warns about the files in its step folders that it did not write, and lists them in
+`summary.md`; a run for several channels warns. Steps called one by one with `outdir` do not.
 
 ## Verbosity levels
 

@@ -498,31 +498,51 @@ end
     end
 end
 
+struct _FailingStep <: SMLMAnalysis.AbstractSMLMConfig end
+SMLMAnalysis.analyze(::SMLMAnalysis.BasicSMLD, ::_FailingStep; kwargs...) = error("this step fails")
+
 @testset "a second run into the same folder names the files it did not write" begin
     cam = IdealCamera(16, 16, 0.1)
     emitters = [SMLMAnalysis.Emitter2DFit{Float64}(0.8, 0.8, 100.0 * i, 5.0, 0.01, 0.01, 10.0, 1.0; frame = i) for i in 1:10]
     smld = SMLMAnalysis.BasicSMLD(emitters, cam, 10, 1, Dict{String, Any}())
     mktempdir() do dir
-        run(least, checkpoint, verbose = Verbosity.STANDARD) = SMLMAnalysis._run_pipeline(
-            smld, SMLMAnalysis.AbstractSMLMConfig[FilterConfig(photons = (least, Inf))], cam, dir, verbose, checkpoint
+        run(least, checkpoint, verbose = Verbosity.STANDARD; then = ()) = SMLMAnalysis._run_pipeline(
+            smld, SMLMAnalysis.AbstractSMLMConfig[FilterConfig(photons = (least, Inf)), then...], cam, dir, verbose, checkpoint
         )
         summary() = read(joinpath(dir, "summary.md"), String)
         @test_logs min_level = Logging.Warn run(0.0, Checkpoint.ALL)
-        @test !occursin("earlier run", summary())
+        @test !occursin("before this run", summary())
         # The same again writes every file again.
         @test_logs min_level = Logging.Warn run(0.0, Checkpoint.ALL)
         # A stricter filter that saves no localizations: those of the first run stay, and it says so.
-        result, _ = @test_logs min_level = Logging.Warn (:warn, r"did not write \(not deleted\).*: 01_filter.smld_filtered\.h5\.") run(550.0, Checkpoint.EXPENSIVE)
+        result, _ = @test_logs min_level = Logging.Warn (:warn, r"which did not write them: 01_filter.smld_filtered\.h5\. .*Nothing was deleted") run(550.0, Checkpoint.EXPENSIVE)
         file = joinpath("01_filter", "smld_filtered.h5")
         @test length(result.smld.emitters) == 5
         @test length(load_smld(joinpath(dir, file)).emitters) == 10
-        @test occursin("## Files of an earlier run", summary()) && occursin("- `$file`", summary())
+        @test occursin("## Files from before this run", summary()) && occursin("- `$file`", summary())
         @test occursin("smld_filtered.h5", read(joinpath(dir, "log.txt"), String))
         # Less output leaves the figures too; the localizations are named first.
         @test_logs min_level = Logging.Warn (:warn, r"01_filter.smld_filtered\.h5, 01_filter.*fit_quality\.png") run(550.0, Checkpoint.EXPENSIVE, Verbosity.SILENT)
-        # Files outside the folders of this run's steps are not its business.
-        rm(joinpath(dir, "01_filter"); recursive = true)
+        # A run that fails names them as well, and the summary of the run before does not stand for it.
+        @test_logs min_level = Logging.Warn (:warn, r"01_filter.smld_filtered\.h5") match_mode = :any begin
+            @test_throws Exception run(550.0, Checkpoint.EXPENSIVE; then = (_FailingStep(),))
+        end
+        @test occursin("has not finished", summary()) && occursin("- `$file`", summary()) && !occursin("## ", first(split(summary(), "## Files")))
+        # So does a run without the step that left them.
+        mv(joinpath(dir, "01_filter"), joinpath(dir, "02_filter"))
+        @test_logs min_level = Logging.Warn (:warn, r"02_filter.smld_filtered\.h5") match_mode = :any run(550.0, Checkpoint.EXPENSIVE)
+        @test occursin("- `$(joinpath("02_filter", "smld_filtered.h5"))`", summary())
+        # Files outside the step folders, and those a computer hides, are not its business.
+        foreach(d -> rm(joinpath(dir, d); recursive = true), ("01_filter", "02_filter"))
         write(joinpath(dir, "notes.txt"), "mine")
+        mkpath(joinpath(dir, "01_filter"))
+        write(joinpath(dir, "01_filter", ".DS_Store"), "")
         @test_logs min_level = Logging.Warn run(550.0, Checkpoint.EXPENSIVE)
+        # A folder that cannot be read costs nobody the run.
+        locked = mkpath(joinpath(dir, "03_locked", "inside"))
+        chmod(locked, 0o000)
+        result, _ = run(550.0, Checkpoint.EXPENSIVE)
+        chmod(locked, 0o700)
+        @test length(result.smld.emitters) == 5
     end
 end

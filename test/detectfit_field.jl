@@ -219,6 +219,10 @@ end
     # Cameras with the same pixels but another gain give other photon numbers.
     scmos(gain) = SMLMAnalysis.SCMOSCamera(40, 32, 0.1, 1.5; offset = 0.0, gain = gain, qe = 1.0)
     @test SMLMAnalysis._camera_differences(scmos(2.0), scmos(2.0)) == []
+    @test SMLMAnalysis._camera_differences(scmos(2.0), scmos(fill(2.0, 32, 40))) == []        # one value, or a map of it
+    dead = [i == 1 ? NaN : 0.3 for _ in 1:32, i in 1:40]
+    @test SMLMAnalysis._camera_differences(scmos(dead), scmos(copy(dead))) == []
+    @test SMLMAnalysis._camera_differences(scmos(0.3), scmos(Float64(0.3f0))) == []
     @test SMLMAnalysis._camera_differences(scmos(2.0), scmos(1.0)) == ["gain"]
     @test SMLMAnalysis._camera_differences(scmos(2.0), IdealCamera(40, 32, 0.2)) == ["pixels", "offset", "gain", "read noise", "quantum efficiency"]
     @test_logs (:warn, r"differs from AnalysisConfig's in gain\. The fit uses DetectFitConfig's") match_mode = :any SMLMAnalysis._inject_camera(cfg(scmos(2.0)), scmos(1.0))

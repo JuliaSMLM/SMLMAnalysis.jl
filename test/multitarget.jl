@@ -1,3 +1,4 @@
+using Logging
 using SMLMAnalysis
 using SMLMFrameConnection
 using SMLMDriftCorrection
@@ -334,4 +335,20 @@ end
 
     foreach(e -> e.x += 10, b.emitters)
     @test_logs (:warn, r"no localizations to correlate in channel Ch2") analyze([a, b], cfg; verbose = Verbosity.SILENT)
+end
+
+@testset "a second multi-channel run into the same folder names the files it did not write" begin
+    smld(x) = SMLMAnalysis.BasicSMLD([SMLMAnalysis.Emitter2DFit{Float64}(x, 0.5, 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0)], IdealCamera(16, 16, 0.1), 1, 1, Dict{String, Any}())
+    channel(x) = (nothing, AnalysisConfig(_FakeChannelStep(smld(x)); camera = IdealCamera(16, 16, 0.1), verbose = Verbosity.SILENT))
+    mktempdir() do dir
+        run(labels, steps...) = analyze(
+            [channel(0.4), channel(1.2)], MultiTargetConfig(; labels, colors = [:cyan, :magenta], outdir = dir, verbose = Verbosity.SILENT, steps = collect(steps))
+        )
+        composites = (CompositeRenderConfig(zoom = 2.0), CompositeRenderConfig(zoom = 4.0))
+        @test_logs min_level = Logging.Warn run([:actin, :tubulin], composites...)
+        @test_logs min_level = Logging.Warn run([:actin, :tubulin], composites...)
+        # Another second channel and one composite less
+        @test_logs min_level = Logging.Warn (:warn, r"smld_tubulin\.h5, composite.02_compositerender") run([:actin, :membrane], first(composites))
+        @test isfile(joinpath(dir, "smld_tubulin.h5"))
+    end
 end
