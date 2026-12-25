@@ -29,7 +29,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   `Float32` are recognized only by their noise, and only over a low background.
 - DetectFit's `stats.md` says how many times the noise the detection threshold `min_photons` is at the fitted background, and what 5 times is. The log says so
   when the threshold is above 10 times, where dim molecules are lost, or below 4, where noise is detected.
-- Drift correction warns when a chunk holds fewer than 500 localizations: it can then be laid on the wrong structure. The log called the resulting shift accumulated drift.
+- The drift log no longer calls every large shift between chunks accumulated drift: a chunk with few localizations can be laid on the wrong structure.
 - The messages for a TIFF opened with TiffImages say how to get its counts, both for its gray pixels
   and for the fractions from 0 to 1 they turn into.
 

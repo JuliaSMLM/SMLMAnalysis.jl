@@ -81,7 +81,7 @@ config = AnalysisConfig(
 once: its report, `stats.md`, gives that value, from the background it measured and your camera. With the camera, pixels and PSF width above it is about 130 at a background of 10 photoelectrons per pixel, 200 at 30,
 and 290 at 60. Take boxes about 5 PSF widths wide.
 
-**Drift.** The chunks of 2500 frames need at least 500 localizations each after frame connection. With fewer, leave out `chunk_frames`; the drift correction page of the documentation says more.
+**Drift.** The chunks of 2500 frames need at least 500 localizations each after frame connection. With fewer, leave out `chunk_frames` and take `degree=5`; the drift correction page of the documentation says more.
 
 ![Super-resolution render](docs/src/assets/render_gaussian.png)
 

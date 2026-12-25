@@ -10,18 +10,6 @@ PROGRESS verbosity.
 # Override step_name to keep backward-compatible output directory naming
 step_name(::SMLMDriftCorrection.DriftConfig) = "driftcorrect"
 
-# Fewest localizations at which a chunk of a movie finds its place among the others (the guide's drift page).
-const _MIN_PER_CHUNK = 500
-
-# Localizations in the emptiest chunk, for datasets split into `n` chunks of equal length.
-function _fewest_in_a_chunk(smld, n)
-    counts = zeros(Int, n, smld.n_datasets)
-    for e in smld.emitters
-        counts[clamp(cld(e.frame * n, max(smld.n_frames, 1)), 1, n), e.dataset] += 1
-    end
-    return minimum(counts)
-end
-
 """
     driftcorrect_step(smld, cfg; outdir, step_number, verbose) -> (corrected_smld, DriftInfo, summary)
 
@@ -79,11 +67,6 @@ function driftcorrect_step(
     max_drift = _calc_max_drift(drift_model, cfg.dataset_mode)
 
     # Diagnostic warnings (always check, warn at PROGRESS level)
-    if part == "chunk" && v >= Verbosity.PROGRESS
-        fewest = _fewest_in_a_chunk(smld, n_model ÷ smld.n_datasets)
-        fewest < _MIN_PER_CHUNK && @warn "  One of the $n_model chunks holds only $fewest localizations. With fewer than about $_MIN_PER_CHUNK, a chunk " *
-            "can be laid on the wrong structure. Use fewer chunks, or one polynomial over the whole movie (no chunk_frames)"
-    end
     intershift_threshold_nm = 500.0
     if cfg.dataset_mode == :registered && max_intershift > intershift_threshold_nm
         v >= Verbosity.PROGRESS && @warn "  Large inter-dataset shifts detected ($(round(max_intershift, digits = 1))nm). " *
