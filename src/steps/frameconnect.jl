@@ -109,10 +109,6 @@ function _save_frameconnect_outputs!(
     end
 end
 
-# A rate measured on the tracks, with its standard error; NaN where they hold no answer.
-_rate_text(rate, error) = isnan(rate) ? "not measured (the tracks hold no blinks of several frames, or max_frame_gap is below 2)" :
-    "$(round(rate, digits = 3)) ± $(round(error, digits = 3))"
-
 function _write_frameconnect_stats(dir, cfg, info, t, mean_length = NaN)
     n_before, n_after, n_filtered, cal = info.n_input, info.n_combined, info.n_filtered, info.calibration
     compression = n_after == 0 ? 0.0 : n_before / n_after
@@ -131,10 +127,8 @@ function _write_frameconnect_stats(dir, cfg, info, t, mean_length = NaN)
 
         if n_after > 0
             println(io, "")
-            println(io, "## Blinks (measured on the tracks)")
+            println(io, "## Tracks")
             isnan(mean_length) || println(io, "- **Localizations per track**: mean $(round(mean_length, digits = 2))")
-            println(io, "- **k_off, the rate per frame at which a blink ends, dark or bleached**: $(_rate_text(info.k_off, info.k_off_sigma))")
-            println(io, "- **Share of a blink's localizations that are missed**: $(_rate_text(info.p_miss, info.p_miss_sigma))")
             println(io, "- **Scatter of linked localizations**: $(round(info.uncertainty_scale, digits = 2)) times what their uncertainties allow (from 1, when these are right, to 3)")
         end
 
@@ -178,11 +172,11 @@ end
 
 # Saves the histogram of localizations per track; returns their mean.
 function _save_frameconnect_figures(dir, info)
-    emitters = info.connected.emitters
-    isempty(emitters) && return NaN
+    # A failed fit is in no track and has track_id 0.
+    track_ids = [e.track_id for e in info.connected.emitters if e.track_id > 0]
+    isempty(track_ids) && return NaN
 
     # Track size histogram
-    track_ids = [e.track_id for e in emitters]
     counts = Dict{Int, Int}()
     for tid in track_ids
         counts[tid] = get(counts, tid, 0) + 1
@@ -200,10 +194,9 @@ function _save_frameconnect_figures(dir, info)
     vlines!(ax, [median(locs_per_track)], color = :red, linestyle = :dash, label = "Median")
     vlines!(ax, [mean_length], color = :blue, linestyle = :dot, label = "Mean")
 
-    k_off = isnan(info.k_off) ? "not measured" : "$(_rate_text(info.k_off, info.k_off_sigma)) /frame"
     text!(
         ax, 0.95, 0.95,
-        text = "Mean: $(round(mean_length, digits = 2)) localizations\nk_off: $k_off",
+        text = "Mean: $(round(mean_length, digits = 2)) localizations",
         align = (:right, :top),
         space = :relative,
         fontsize = 12

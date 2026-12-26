@@ -391,9 +391,9 @@ end
             name === :warning ? warning : name === :calibration_applied ? applied : type <: Number ? type(3) : type()
         end...
     )
-    function report(cal; k_off = 0.21)
+    function report(cal)
         return mktempdir() do dir
-            info = (; n_input = 100, n_combined = 60, n_filtered = 0, k_off, k_off_sigma = 0.01, p_miss = 0.05, p_miss_sigma = 0.01, uncertainty_scale = 1.4, calibration = cal)
+            info = (; n_input = 100, n_combined = 60, n_filtered = 0, uncertainty_scale = 1.4, calibration = cal)
             SMLMAnalysis._write_frameconnect_stats(dir, FrameConnectConfig(), info, 0.1, 1.7)
             read(joinpath(dir, "stats.md"), String)
         end
@@ -403,9 +403,17 @@ end
     @test occursin("- **Warning**: $moving", report(result(true, moving)))
     @test !occursin("Warning", report(result(true, "")))
     @test occursin("- **Status**: skipped ($moving)", report(result(false, moving)))
-    # The rates come from the tracks themselves; NaN where these hold no answer.
-    @test occursin("dark or bleached**: 0.21 ± 0.01\n", report(nothing)) && occursin("1.4 times what their uncertainties allow", report(nothing))
-    @test occursin("dark or bleached**: not measured", report(nothing; k_off = NaN))
+    @test occursin("- **Localizations per track**: mean 1.7\n", report(nothing)) && occursin("1.4 times what their uncertainties allow", report(nothing))
+end
+
+@testset "a failed fit is in no track" begin
+    # Frame connection leaves out a localization with an infinite uncertainty and gives it track_id 0.
+    fit(frame, track_id, σ) = SMLMAnalysis.Emitter2DFit{Float64}(1.0, 1.0, 1000.0, 10.0, σ, σ, 30.0, 1.0; frame, track_id)
+    smld(emitters) = BasicSMLD(emitters, IdealCamera(32, 32, 0.1), 10, 1)
+    mean_length(emitters) = mktempdir(dir -> SMLMAnalysis._save_frameconnect_figures(dir, (; connected = smld(emitters))))
+    failed = [fit(f, 0, Inf) for f in 1:5]
+    @test mean_length([[fit(1, 1, 0.01), fit(2, 1, 0.01), fit(7, 2, 0.01), fit(8, 2, 0.01)]; failed]) == 2.0
+    @test isnan(mean_length(failed))
 end
 
 @testset "the drift report does not judge a correction by its residual correlation" begin

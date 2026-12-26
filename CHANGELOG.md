@@ -14,7 +14,7 @@ Four things that ran in 0.2.0 now stop with an error:
 - **A 3D analysis with a `BaGoLConfig` step.** 0.2.0 grouped the localizations of an astigmatic fit in 2D, and wrongly. Leave the step out of a 3D analysis.
 - **BaGoL with `se_adjust = :auto`, the default, when the localizations scatter by about 8 nm or more beyond their uncertainties.** Measure this extra error on molecules that lie well apart and give it as a number in µm, `BaGoLConfig(se_adjust = 0.012)` for 12 nm, or pass `0.0`.
 - **`GaussMLEConfig(device = ...)`.** Write `backend = :cpu`, `:gpu` or `:auto`.
-- **`k_on`, `k_bleach` and `initial_density` in the info of the frame connection step.** They were wrong and are gone, also from its `info.toml`. `k_off` and `p_miss` are now measured on the tracks, so do not compare them with those in the folders of an earlier version.
+- **`k_on`, `k_off`, `k_bleach`, `p_miss` and `initial_density` in the info of the frame connection step.** They were wrong and are gone, also from its `info.toml`. Nothing replaces them, because the tracks do not tell them: where two molecules overlap, one hides the other, and that looks like the end of a blink. Do not use these values from the folders of an earlier version.
 
 Several settings that 0.2.0 ignored without a word stop with an error too, which names them. Other scripts run without a change, and these results differ from those of 0.2.0; the entries below give the details:
 
@@ -123,11 +123,10 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
   `build_camera_from_mic_h5(path; pixel_size, qe)` instead.
 - Requires SMLMFrameConnection 0.4 (was 0.3) and SMLMDriftCorrection 0.2.10 (was 0.2.9),
   whose reports the documentation describes. Results change with them:
-  - Frame connection decides links by what the data show, not by fitted rates, so tracks change in every data set. In its simulations fewer blinks are split into several tracks and,
-    in dense movies, fewer neighbors are joined. The log warns when linked localizations scatter 1.3 or more times as far as their uncertainties allow.
-  - The step's info has no `k_on`, `k_bleach` and `initial_density` any more: they were wrong. `k_off` and `p_miss` are now measured on the tracks and have errors, `k_off_sigma` and `p_miss_sigma`; `NaN`
-    where the tracks hold no answer. In `info.toml` the keys change in the same way, and `k_off` and `p_miss` have other values under the same names: do not compare them with those in the folders of an earlier version.
-    `stats.md` and the figure `track_histogram.png` took `k_off` as one over the mean track length, which is not the rate; they now give the measured one. `stats.md` gives `uncertainty_scale` too.
+  - Frame connection decides links by what the data show, not by fitted rates, so tracks change in every data set. In its simulations of localizations fewer blinks are split into several tracks and,
+    in dense data, fewer neighbors are joined; in a dense movie that is detected and fitted both stay about the same, because overlapping images cut the blinks. The log warns when linked localizations scatter 1.3 or more times as far as their uncertainties allow.
+  - The step's info has no `k_on`, `k_off`, `k_bleach`, `p_miss` and `initial_density` any more, and `info.toml` has no such keys: they were wrong, and the tracks do not tell them.
+    `stats.md` and the figure `track_histogram.png` gave one over the mean track length as `k_off`, which is not the rate; it is gone from both. `stats.md` gives `uncertainty_scale` instead.
   - Frame connection with `calibration` on gives larger uncertainties where the fits'
     own are too small. The older version left most of that error uncorrected: for simulated
     localizations scattered 1.3 times wider than their reported uncertainty, plus 5 nm of

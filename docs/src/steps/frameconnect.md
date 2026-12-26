@@ -11,7 +11,7 @@ higher-precision localization — the average of a track is more precise than an
 one blink. It is selected by a `FrameConnectConfig` and backed by
 [SMLMFrameConnection](https://github.com/JuliaSMLM/SMLMFrameConnection.jl), which
 solves a spatiotemporal **Linear Assignment Problem** (LAP) over proximity and
-estimated blinking kinetics.
+what the data show about gaps between localizations.
 
 ```julia
 analyze(smld, FrameConnectConfig(max_frame_gap = 5))   # → (combined_smld, StepInfo)
@@ -40,7 +40,7 @@ analyze(smld, FrameConnectConfig(max_frame_gap = 5))   # → (combined_smld, Ste
   track-level analysis.
 - **Artifacts** (when `outdir` is set): the config and `FrameConnectInfo` are
   written; at `STANDARD` verbosity `track_histogram.png` (localizations-per-track
-  distribution with mean and median, and `k_off`, the rate at which blinks end) and `stats.md` are
+  distribution with mean and median) and `stats.md` are
   added. The combined SMLD is checkpointed to `smld_combined.h5` at
   `Checkpoint.EXPENSIVE`. When calibration is enabled, `uncertainty_calibration.png`,
   `shift_histogram.png`, and `drift_jitter.png` are also written. The last shows the mean
@@ -118,9 +118,11 @@ may be too tight, or the data is genuinely sparse. When calibration runs,
 means they were already right, a larger value is what the calibration corrects,
 and `k_scale ≥ 1` reflects CRLB being a lower bound.
 
-`stats.md` also gives what the tracks say about the blinks, from `info.info`: `k_off`, the rate per frame at which a blink ends because the
-molecule goes dark or bleaches, and `p_miss`, the share of a blink's localizations that are missed, each with its error. They are not measured where no blink lasts several frames.
-A bead counts as much as many blinks: remove beads first. `uncertainty_scale` says how many times farther linked
+A track is not always a whole blink. Where the images of two molecules overlap, one or both are not localized as long as both are lit, so a
+blink can become several tracks, and tracks end more often than blinks do. The step therefore reports no rates of blinking or bleaching: do
+not take the length of a track for the length of a blink.
+
+`stats.md` also gives `info.info.uncertainty_scale`: how many times farther linked
 localizations scatter than their uncertainties allow. From 1.3 on the log warns: the uncertainties are too small, the sample shakes, the
 molecules move, or neighbors are linked. The links allow for it; the uncertainties are corrected only with `calibration`.
 
@@ -130,7 +132,7 @@ molecules move, or neighbors are linked. The links allow for it; the uncertainti
   `calibration=CalibrationConfig(...)`; its results appear on
   `FrameConnectInfo.calibration`, never as a standalone `StepInfo`.
 - **Combined vs. connected.** The returned `smld` is the *combined* set (one loc
-  per track). If you need per-blink localizations with their track assignment,
+  per track). If you need the single localizations with their track assignment,
   use `info.info.connected` / [`AnalysisResult`](@ref)`.smld_connected`.
 - **Tune `max_frame_gap` to the dye.** dSTORM dyes with long dark states want a
   larger gap (10–20); too large over-links distinct emitters, too small fragments

@@ -146,7 +146,7 @@ cal.mean_chi2                     # from the uncertainties BEFORE calibration; ~
 
 ### Track size distribution
 
-Shows the number of localizations per track, and `k_off`, the rate per frame at which blinks end, measured on the tracks:
+Shows the number of localizations per track. A blink can be more than one track where the images of two molecules overlap, so this is not the length of the blinks:
 
 ![Track histogram](assets/track_histogram.png)
 
@@ -205,7 +205,7 @@ DensityFilterConfig(
 
 ### Neighbor histogram
 
-The step's figure shows how many neighbors the positions have, with the limit. After frame connection a position is one blink, so `min_neighbors = 1` keeps nearly every molecule that blinked at least twice (98 % of those that blinked exactly twice, if the position errors are right), and drops those seen once: leave this step out to count molecules. The
+The step's figure shows how many neighbors the positions have, with the limit. After frame connection a position is mostly one blink, so `min_neighbors = 1` keeps nearly every molecule that blinked at least twice (98 % of those that blinked exactly twice, if the position errors are right), and drops those seen once: leave this step out to count molecules. The
 default, `min_neighbors = :auto`, finds the limit from the neighbors that random places have; see [Density Filter](@ref "Density Filter").
 
 ![Neighbor histogram](assets/neighbor_histogram.png)
