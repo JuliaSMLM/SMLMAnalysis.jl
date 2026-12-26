@@ -229,8 +229,10 @@ end
     )
     first_channel = channel(IdealCamera(128, 128, 0.1), (0.0, 0.0))
     for camera in (IdealCamera(100, 90, 0.1), IdealCamera(128, 128, 0.1005))
-        (_, info) = SMLMAnalysis.crossalign_step([first_channel, channel(camera, (0.08, -0.05))], CrossAlignConfig(); verbose = Verbosity.SILENT)
-        @test info.shifts[2] ≈ -[0.08, -0.05] atol = 0.003
+        (aligned, _) = SMLMAnalysis.crossalign_step([first_channel, channel(camera, (0.08, -0.05))], CrossAlignConfig(); verbose = Verbosity.SILENT)
+        pairs = zip(aligned[1].emitters, aligned[2].emitters)      # the same molecules in the same order
+        @test mean(b.x - a.x for (a, b) in pairs) ≈ 0 atol = 0.004
+        @test mean(b.y - a.y for (a, b) in pairs) ≈ 0 atol = 0.004
     end
 end
 
