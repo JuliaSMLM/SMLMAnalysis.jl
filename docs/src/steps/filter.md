@@ -115,7 +115,7 @@ verbosity) shows which single criterion is responsible for most of the loss.
 
 ## Precision limits and the edge of the image
 
-**Always drop failed fits,** with `precision = (0.0, 0.05)`. About 0.5 % of the fits find no molecule and report an uncertainty up to many micrometers; `psf_sigma = :single` keeps them, because their width is
+**Always drop failed fits,** with `precision = (0.0, 0.05)`. Up to 0.2 % of the fits in simulated movies reported an uncertainty above 50 nm, the largest 0.2 µm; `psf_sigma = :single` keeps them, because their width is
 uncertain too. One such fit can join the tracks of several molecules, and [Bayesian grouping](@ref "Bayesian Grouping (BaGoL)") can run out of memory on it. In simulated movies at backgrounds of 5 to 60 photons per pixel
 no more than 0.15 % of the molecules had an uncertainty above 50 nm, most of them within 0.1 µm of the edge.
 
@@ -231,16 +231,12 @@ of the image, when the field is curved; a loss in one corner gives no warning.
 
 The warnings also stand in the filter's `stats.md`.
 
-**Hot pixels.** A pixel that is bright in every frame is fitted in every frame, as a very narrow spot. `:single`
-drops only wide fits, so it keeps these. Many of them in a sparse movie also shift the usual width, without a
-warning: in a simulated movie with 25 hot pixels and 3 molecules per frame, more than nine in ten fits were hot
-pixels, the usual width came out 6 % too small, and 13 % of the good fits were dropped. Few hot pixels rarely do it: of 120 simulated
-movies with 3 or 10 of them, 4 lost more than 20 % of the good fits. The signs are fits at the
-same place in every frame and a large share of low p-values in the detection report. SMLMAnalysis has no pixel
-mask, so replace such pixels in the images before detection, for example by the median of their neighbors. If that
-is not possible, give the width as a number: in that movie none of the good fits was then dropped. A second
-filter with a lower limit, such as `psf_sigma = (0.08, Inf)` for a PSF of 0.13 µm, then removes most of the fits of
-the hot pixels.
+**Hot pixels.** A pixel that is bright in every frame is detected in every frame. The fit of a single one ends at the smallest width it may have, and detection removes it: `stats.md` counts these
+among the fits without a finite result, and the log warns when they are more than 1 % of all. Two hot pixels in the same box are fitted as one spot, which stays and can shift the usual
+width without a warning: in a simulated movie with 25 hot pixels and 3 molecules per frame, 85 % of the fits were removed, but the usual width came out 6 % too small, and
+13 % of the good fits were dropped. Few hot pixels rarely do it: of 120 simulated movies with 3 or 10 of them, 4 lost more than 20 % of the good fits. The sign is many fits at the
+same places in every frame. SMLMAnalysis has no pixel mask, so replace such pixels in the images before detection, for example by the median of their neighbors. If that
+is not possible, give the width as a number: in that movie none of the good fits was then dropped.
 
 Two kinds of molecule with different widths are not told apart: the more common one sets the width, and the
 wider one is dropped if it is the rarer. Beads and other spots that are on in every frame count in every frame, so a

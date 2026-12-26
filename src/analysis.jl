@@ -569,7 +569,7 @@ function _write_camera!(io::IO, cam::SMLMCore.AbstractCamera)
             println(io, "$f = $v")
         elseif v isa AbstractMatrix
             println(io, "$f = \"matrix($(size(v, 1))x$(size(v, 2)))\"")
-            println(io, "$(f)_median = $(_toml_value(median(v)))")
+            println(io, "$(f)_median = $(_toml_value(convert(float(eltype(v)), _usual_value(v))))")
         end
     end
     return

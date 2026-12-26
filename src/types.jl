@@ -224,7 +224,7 @@ value that cannot be measured is NaN.
   molecules are fitted as one or missed, and the true density is higher.
 - `n_isolated`: fits of usual width with no other fit within 8 widths in their frame.
 - `isolated_low_pvalue`: share of them with a p-value below 0.001.
-- `problem`: why the usual width was not found in some datasets; empty when it was found in all.
+- `problem`: why the usual width was not found in some datasets, or may be too small; empty when it was found in all with precise widths.
 """
 @kwdef struct WidthStats
     set_width::Float64 = NaN

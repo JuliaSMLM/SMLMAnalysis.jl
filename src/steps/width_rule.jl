@@ -69,6 +69,8 @@ _is_measured(rule::WidthRule) = isfinite(rule.spread)
 # square the rule dropped up to a fifth of the single molecules over a high background.
 # The limit of 3 uncertainties holds while the error is below about a tenth of the width; above,
 # the scatter is skewed to wide spots and more single molecules fail.
+# All this is for boxes of 5 PSF widths or more. A box of 4 cuts wide spots off, so their error grows much faster, and the
+# rule removes only a few percent of the fits of two molecules there; the detection page says so.
 
 # How far a width lies above the usual one, in uncertainties. The filter's limit is 3. A width
 # whose error is not finite says nothing about the molecule: Inf, so it does not pass.
@@ -266,7 +268,7 @@ function _width_stats(smld::BasicSMLD, frames_per_dataset, set_width)
     typical = isempty(active) ? NaN : median(relative_error(emitters[i]) for i in active)
     typical > _UNCERTAIN_WIDTH && isempty(problem) && (
         problem = "The usual width may be too small: the widths it is measured on are typically uncertain by $(round(Int, 100 * typical)) %. " *
-            "The molecules are too dim for their background to have a precise width; do not set detection to it."
+            "The molecules are too dim for their background, or the boxes too small, for a precise width; do not set detection to it."
     )
     before = cumsum([0; frames_per_dataset])
     n_frames = before[end]

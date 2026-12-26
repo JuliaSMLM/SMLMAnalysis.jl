@@ -192,7 +192,7 @@ end
     fit(x, y, dataset, i) = SA.GaussMLE.Emitter2DFitSigmaXY{Float64}(
         5.0, 5.0, 1000.0, 5.0, x[1], y[1], 0.01, 0.01, 0.0, 30.0, 1.0, x[2], y[2], 0.5, i, dataset, 0, i
     )
-    known, unknown, wide = (0.13, 0.002), (0.13, 0.02), (0.18, 0.002)    # a width and its error
+    known, unknown, wide = (0.13, 0.002), (0.13, 1.5 * SA._PRECISE_WIDTH * 0.13), (0.18, 0.002)    # a width and its error
     # 20 molecules and one wide fit in each dataset: 1 lacks the width along y, 2 the one along x, 3 none.
     emitters = [fit(i > 20 && a == known ? wide : a, i > 20 && b == known ? wide : b, d, i) for (d, (a, b)) in enumerate([(known, unknown), (unknown, known), (known, known)]) for i in 1:21]
     smld = SA.BasicSMLD(emitters, IdealCamera(PIXELS, PIXELS, 0.1), 21, 3, Dict{String, Any}(SA._SET_WIDTH_KEY => WIDTH))

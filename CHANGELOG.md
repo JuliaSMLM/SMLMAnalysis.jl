@@ -44,12 +44,13 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - Requires GaussMLE 0.5 (was 0.4). Every fit runs until it has converged, where 0.4 took 20 steps and stopped short for some,
   so positions, photons, widths, uncertainties and p-values change; p-values come from Pearson's chi-squared statistic. The default
   `fitter` no longer sets `iterations = 20`, and nor should scripts: it is now a limit that some fits reach before they converge.
-  A fit whose position ends at the limit of its box has an infinite uncertainty and is removed; `stats.md` counts these fits and those that
-  converged, and the log warns only when they are more than 1 % of all. The GaussMLE change log lists the rest.
-- Requires SMLMBaGoL 0.5 (was 0.4). `BaGoLConfig` has the same settings. It refuses localizations with a z position, which 0.4 grouped in 2D: a 3D
-  analysis with a `BaGoLConfig` step now stops there with an error. The number of molecules is closer to the truth when each blinks
-  many times: of 96 simulated molecules with about 100 blinks each it finds 95, where 0.4 found 99 to 105. A run takes longer,
-  26 s where 0.4 took 10 s on a small simulated movie, most of it for the posterior image, which `posterior_pixel_size = 0.0` turns off.
+  A fit whose position, width or photon number ends at its limit has an infinite uncertainty and is removed, as are the fits of single bright pixels; `stats.md` counts these fits and those that
+  converged, and the log warns only when they are more than 1 % of all. `GaussMLEConfig(device = ...)` is gone: write `backend = :cpu`, `:gpu` or `:auto`. A window on the width, such as `FilterConfig(psf_sigma = (0.10, 0.16))`, that was set on results of 0.2.0 can drop more fits, because fitted widths now scatter
+  as far as their uncertainties say: set it again. The GaussMLE change log lists the rest.
+- Requires SMLMBaGoL 0.5 (was 0.4). `BaGoLConfig` has the same settings. Two kinds of analysis now stop at this step with an error. One is an analysis of localizations with a z position, whose groups 0.4
+  did not make right: leave the step out. The other is a run with `se_adjust = :auto`, the default, whose localizations scatter by about 8 nm or more beyond their uncertainties, which cannot be told from molecules
+  that lie very close together: measure the extra error on molecules that lie well apart and give it as a number in µm, or pass `0.0`. The search for the extra error is much faster when molecules blink many times:
+  with 96 simulated molecules of about 100 blinks each a run took 35 to 50 s and found 96, where 0.4 had not finished after 15 minutes on one thread.
 - `IntensityFilterConfig`: `p2_estimate` is `nothing` unless the model behind it describes the photon counts and
   there are at least 5000 localizations of molecules that do not differ too much in brightness. The model takes the counts of single molecules for a Gamma distribution; for
   blinking molecules, which do not follow one, the estimate was near zero whatever the true share of doubles. The new field `p2_misfit`
@@ -144,7 +145,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - The quick start, the tutorial and the examples set the detection threshold from the background, 5 times the noise, with boxes of 7 pixels and the filter
   `psf_sigma = :single, precision = (0.0, 0.05)`, which drops fits of two molecules and failed fits. They used the default of 500 photons and a filter on photons and precision, which together lost most of the molecules
   in simulated movies. The default itself has not changed. The detection page has the rule and what it finds.
-- The quick start and the detection page give a smaller box for dense movies.
+- The quick start and the detection page give a smaller box for dense movies, and what it costs.
 - The quick start, the tutorial and the examples no longer set `precision = (0.0, 0.007)`. It removed dim molecules, and at the
   edge of the image, where only part of a spot is seen and the position is less certain, bright ones too. The filter's page explains this, and how
   to drop beads.
@@ -183,7 +184,6 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   file's user metadata, and `load_smld` gives a file's own header precedence over them.
 - `save_smld` passes HDF5's `deflate` keyword in place of the deprecated `compress`, with the
   same compression; with deprecation warnings on (as under `Pkg.test`) it no longer warns.
-- Automatic density filtering preserves sparse populations with low neighbor-count peaks, rejecting only localizations without neighbors.
 - DetectFit skips datasets with no detections while retaining their dataset indices and fit info; all-empty runs report the detection settings error.
 - Quality filtering and diagnostics support emitters without p-values; requesting `pvalue` filtering warns and skips that criterion.
 - DetectFitConfig rejects conflicting data-source keywords (`path` with `paths`, or `dataset_frames` without `path`) instead of silently ignoring them.
@@ -201,7 +201,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - Diagnostic plots no longer throw when their data has a single value (a flat sample frame in the detection or fit overlay, or constant photon counts in the intensity-filter figures) with Makie older than 0.24.14.
 - The color range of a diagnostic plot stays finite and distinct when the data's value is too large for Makie's single-precision range (above about 3.4e38).
 - Filter and intensity-filter figures no longer throw on axis limits that collapse to one value or go infinite: one localization, zero background, zero photons, or an open filter bound such as `FilterConfig(precision = (0, Inf))`. An open bound draws no rejected region.
-- The filter p-value panel no longer throws when every p-value is 1; it spans one decade, and its bars, density axis and limits use the same bin edges.
+- The filter p-value panel no longer throws when every p-value is 1, and its bars, density axis and limits use the same bin edges.
 - The filter precision panel no longer throws when every precision is above its 1 µm display cutoff.
 - The detection and fit overlays no longer throw on sample frames that contain NaN pixels; the contrast stretch uses the finite pixels.
 - The fit overlay applies an explicit `FilterConfig(psf_sigma = (0, hi))`: fits the filter rejects for PSF width are drawn cyan, not green. Only `:auto` is skipped when no PSF-width mode can be found.

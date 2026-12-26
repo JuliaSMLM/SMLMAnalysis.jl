@@ -88,7 +88,8 @@ config = AnalysisConfig(
 
 **Set `min_photons` for your movie.** Dimmer molecules are not detected, and far below the right value noise is. A good threshold is 5 times the noise. Run the detection step
 once: its report, `stats.md`, gives that value, from the background it measured and your camera. With the camera, pixels and PSF width above it is about 130 at a background of 10 photoelectrons per pixel, 200 at 30,
-and 290 at 60. Take boxes about 5 PSF widths wide, or 4 (`boxsize=5` here) for a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame.
+and 290 at 60. Take boxes about 5 PSF widths wide. In a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame, boxes of 4 (`boxsize=5` here) find more molecules, but the filter then keeps
+most fits of two molecules, so do not count or group molecules with them.
 
 **Drift.** The chunks of 2500 frames need at least 500 localizations each after frame connection. With fewer, leave out `chunk_frames` and take `degree=5`; the drift correction page of the documentation says more.
 

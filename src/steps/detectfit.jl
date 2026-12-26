@@ -148,8 +148,8 @@ const _NONFINITE_CHECK_FIELDS = (
     _drop_nonfinite_emitters(emitters) -> (kept, n_dropped)
 
 Drop every emitter with a non-finite value (NaN/Inf) in any of `_NONFINITE_CHECK_FIELDS`
-that its concrete type has. GaussMLE gives an infinite uncertainty to a fit whose position
-ends at the limit of its box, and non-finite values on an ill-conditioned ROI; keeping them poisons every downstream step that assumes finite
+that its concrete type has. GaussMLE gives an infinite uncertainty to a fit whose position, width or
+photon number ends at its limit, and non-finite values on an ill-conditioned ROI; keeping them poisons every downstream step that assumes finite
 floats (rendering, filtering, drift correction). Checking a fixed tuple of field names
 via `hasfield`/`getfield` (rather than looping over `fieldnames(typeof(e))` and testing
 `isa AbstractFloat`) lets this constant-fold per concrete emitter type.
@@ -476,8 +476,8 @@ function _detectfit_core(
     emitters, n_nonfinite = _drop_nonfinite_emitters(all_emitters)
     # A few are usual: stats.md counts them. 1 % is a choice.
     n_nonfinite > max(10, total_fits / 100) && @warn "detectfit: dropped $n_nonfinite of $total_fits fits without a finite result. " *
-        "A fit whose position ends at the limit of its box has an infinite uncertainty. So many of them " *
-        "point to fits of noise or a wrong BoxerConfig boxsize or psf_sigma."
+        "A fit whose position, width or photon number ends at its limit has an infinite uncertainty. So many of them " *
+        "point to fits of noise, single bright pixels of the camera, or a wrong BoxerConfig boxsize or psf_sigma."
     if isempty(emitters)
         @warn "detectfit: every fit was removed during cleanup ($n_nonfinite non-finite, " *
             "$total_out_of_field outside the camera); returning an empty result."
@@ -595,7 +595,9 @@ function _file_cameras(cfg::DetectFitConfig, paths, first_camera)
     for path in unique(paths)
         path == first_path && continue
         camera, reason = try
-            _camera_from_file(cfg, path), ""
+            c = _camera_from_file(cfg, path)
+            bad = _unusable_pixels(c)
+            bad == 0 ? (c, "") : (nothing, "$bad of its pixels have no usable gain, read noise or offset, such as a gain of 0")
         catch err
             err isa InterruptException && rethrow()
             nothing, sprint(showerror, err)
@@ -619,6 +621,8 @@ function _file_cameras(cfg::DetectFitConfig, paths, first_camera)
     end
 end
 _n_pixels(camera) = (length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1)
+# Detection and the fit refuse a camera with such a pixel, which would stop the run at the file, after the fits of the files before it.
+_unusable_pixels(c) = count(((g, r, o),) -> !(isfinite(g) && g > 0 && isfinite(r) && r > 0 && isfinite(o)), zip(c.gain, c.readnoise, c.offset))
 function _image_size(path)
     info = Logging.with_logger(() -> load_mic_h5_info(path), Logging.NullLogger())
     return (info.height, info.width)
