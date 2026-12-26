@@ -338,26 +338,44 @@ function _save_final_checkpoint(smld::SMLMCore.BasicSMLD, dir::String, step_numb
 end
 
 # ============================================================
-# Stale step directories
+# Files of an earlier run in the output folder
 # ============================================================
 
-"""
-    _warn_stale_step_dirs(outdir, steps)
-
-`@warn` once, listing them, if `outdir` already contains `NN_*` step directories
-(the `step_outdir` naming convention) that this run will not (re)write -- e.g. a
-leftover directory from an earlier, differently-shaped pipeline run into the same
-`outdir` (fewer steps, reordered steps, a renamed step). Never deletes anything;
-this is a heads-up, not a cleanup.
-"""
-function _warn_stale_step_dirs(outdir::String, steps::Vector{SMLMCore.AbstractSMLMConfig})
-    isdir(outdir) || return
-    produced = Set(lpad(i, 2, '0') * "_" * step_name(cfg) for (i, cfg) in enumerate(steps))
-    stale = filter(readdir(outdir)) do entry
-        isdir(joinpath(outdir, entry)) && occursin(r"^\d\d_", entry) && !(entry in produced)
+# The files in the step folders `NN_name` of `dirs`, by their path from `outdir`, with their time and size, which change
+# when a file is written again. (The number of a file does not serve: some network drives make up a new one at will.)
+const _FoundFiles = Dict{String, Tuple{Float64, Int}}
+function _step_files(outdir::String, dirs = (outdir,))
+    files = _FoundFiles()
+    for dir in dirs, folder in (isdir(dir) ? readdir(dir; join = true) : String[])
+        occursin(r"^\d\d+_", basename(folder)) && isdir(folder) || continue
+        for (root, _, names) in walkdir(folder; onerror = Returns(nothing)), name in names
+            startswith(name, '.') && continue
+            s = stat(joinpath(root, name))
+            files[relpath(joinpath(root, name), outdir)] = (s.mtime, s.size)
+        end
     end
-    isempty(stale) && return
-    return @warn "outdir already contains step directories this run does not produce (not deleted)" outdir stale = sort(stale)
+    return files
+end
+
+# What `f` gives, or `default` when a folder cannot be read: looking for old files must not cost anyone a run.
+function _or_default(f, default)
+    return try
+        f()
+    catch err
+        err isa InterruptException && rethrow()
+        default
+    end
+end
+
+# Which of the files found `before` the run are still there as they were, localizations first; warns when there are any.
+# A run leaves them that has fewer steps, a lower `checkpoint` or `verbose`, or that fails. Nothing is deleted.
+function _warn_leftover_files(outdir::String, before, after)
+    left = sort!([f for (f, s) in before if get(after, f, nothing) == s]; by = f -> (!startswith(basename(f), "smld"), f))
+    isempty(left) && return left
+    shown = join(first(left, 5), ", ") * (length(left) > 5 ? " and $(length(left) - 5) more" : "")
+    @warn "outdir holds files that were in its step folders before this run, which did not write them: $shown. They may not belong " *
+        "to its results. Nothing was deleted; a folder of its own for each run keeps them apart." outdir
+    return left
 end
 
 # ============================================================
@@ -389,9 +407,11 @@ function _run_pipeline(
     _validate_checkpoint(cp_level)
 
     t_start = time_ns()
+    step_files() = _or_default(() -> _step_files(outdir), _FoundFiles())
+    files_before = outdir === nothing ? nothing : step_files()
     if outdir !== nothing
         mkpath(outdir)
-        _warn_stale_step_dirs(outdir, steps)
+        _write_unfinished_summary(outdir, String[])
         # Write orchestration-level config up-front, so provenance survives a mid-pipeline failure.
         _save_pipeline_config!(outdir, steps, camera, roi, v, cp_level)
     end
@@ -404,43 +424,53 @@ function _run_pipeline(
     step_infos = StepInfo[]
     state = initial_state
     last_smld = nothing
+    leftover = String[]
+    finished = false
 
     _with_log_file(outdir) do
-        for (i, cfg) in enumerate(steps)
-            cfg = _prepare_step(cfg, camera)
+        try
+            for (i, cfg) in enumerate(steps)
+                cfg = _prepare_step(cfg, camera)
 
-            # END-mode translation: only the final SMLD-producing step gets ALL,
-            # everything else gets NONE. Other levels pass through unchanged.
-            cp = if cp_level == Checkpoint.END
-                i == final_smld_idx ? Checkpoint.ALL : Checkpoint.NONE
-            else
-                cp_level
-            end
-
-            run_step() = analyze(
-                state, cfg;
-                outdir = outdir, step_number = i, verbose = v, checkpoint = cp
-            )
-
-            # END-mode guarantee: if the final writer saves nothing into the run's
-            # folder (a user-defined step that never calls save_smld there), the
-            # pipeline saves that step's output itself, as smld.h5 in its folder.
-            watch = cp_level == Checkpoint.END && i == final_smld_idx && outdir !== nothing
-            if watch
-                recorder = _CheckpointRecorder(outdir)
-                (state, step_info) = with(run_step, _CHECKPOINT_RECORDERS => (_CHECKPOINT_RECORDERS[]..., recorder))
-                if !recorder.saved[] && state isa SMLMCore.BasicSMLD
-                    _save_final_checkpoint(state, step_outdir(outdir, i, cfg), i, cfg, v)
+                # END-mode translation: only the final SMLD-producing step gets ALL,
+                # everything else gets NONE. Other levels pass through unchanged.
+                cp = if cp_level == Checkpoint.END
+                    i == final_smld_idx ? Checkpoint.ALL : Checkpoint.NONE
+                else
+                    cp_level
                 end
-            else
-                (state, step_info) = run_step()
+
+                run_step() = analyze(
+                    state, cfg;
+                    outdir = outdir, step_number = i, verbose = v, checkpoint = cp
+                )
+
+                # END-mode guarantee: if the final writer saves nothing into the run's
+                # folder (a user-defined step that never calls save_smld there), the
+                # pipeline saves that step's output itself, as smld.h5 in its folder.
+                watch = cp_level == Checkpoint.END && i == final_smld_idx && outdir !== nothing
+                if watch
+                    recorder = _CheckpointRecorder(outdir)
+                    (state, step_info) = with(run_step, _CHECKPOINT_RECORDERS => (_CHECKPOINT_RECORDERS[]..., recorder))
+                    if !recorder.saved[] && state isa SMLMCore.BasicSMLD
+                        _save_final_checkpoint(state, step_outdir(outdir, i, cfg), i, cfg, v)
+                    end
+                else
+                    (state, step_info) = run_step()
+                end
+
+                push!(step_infos, step_info)
+
+                # Track last SMLD for result construction
+                if state isa SMLMCore.BasicSMLD
+                    last_smld = state
+                end
             end
-
-            push!(step_infos, step_info)
-
-            # Track last SMLD for result construction
-            if state isa SMLMCore.BasicSMLD
-                last_smld = state
+            finished = true
+        finally
+            if outdir !== nothing
+                leftover = _warn_leftover_files(outdir, files_before, step_files())
+                finished || _or_default(() -> _write_unfinished_summary(outdir, leftover), nothing)
             end
         end
     end
@@ -464,7 +494,7 @@ function _run_pipeline(
     info = AnalysisInfo(elapsed_s, step_infos)
 
     if outdir !== nothing
-        _write_summary(outdir, step_infos, last_smld)
+        _write_summary(outdir, step_infos, last_smld, leftover)
     end
 
     v >= Verbosity.PROGRESS && @info "Pipeline complete: $(length(last_smld.emitters)) localizations ($(round(elapsed_s, digits = 2))s)"
@@ -519,7 +549,7 @@ end
 
 Write a compact `[camera]` provenance block: type, pixel grid dimensions, and
 pixel size derived from the edge vectors (rather than dumping the full edges).
-sCMOS calibration fields are written as scalars, or summarized by shape if maps.
+sCMOS calibration fields are written as scalars, or as the shape and the median if maps.
 """
 function _write_camera!(io::IO, cam::SMLMCore.AbstractCamera)
     println(io, "\n[camera]")
@@ -539,6 +569,7 @@ function _write_camera!(io::IO, cam::SMLMCore.AbstractCamera)
             println(io, "$f = $v")
         elseif v isa AbstractMatrix
             println(io, "$f = \"matrix($(size(v, 1))x$(size(v, 2)))\"")
+            println(io, "$(f)_median = $(_toml_value(median(v)))")
         end
     end
     return
@@ -548,7 +579,7 @@ end
 # Pipeline summary
 # ============================================================
 
-function _write_summary(outdir::String, step_infos::Vector{StepInfo}, smld)
+function _write_summary(outdir::String, step_infos::Vector{StepInfo}, smld, leftover = String[])
     filepath = joinpath(outdir, "summary.md")
     return open(filepath, "w") do io
         println(io, "# Analysis Summary\n")
@@ -587,5 +618,23 @@ function _write_summary(outdir::String, step_infos::Vector{StepInfo}, smld)
             println(io, "")
             println(io, "**Final**: $(length(smld.emitters)) localizations")
         end
+
+        _write_leftover(io, leftover)
     end
+end
+
+# In place of the summary of an earlier run until this one has its own.
+function _write_unfinished_summary(outdir::String, leftover)
+    return open(joinpath(outdir, "summary.md"), "w") do io
+        println(io, "# Analysis Summary\n")
+        println(io, "The run started $(Dates.now()) has not finished. `log.txt` says how far it came.")
+        _write_leftover(io, leftover)
+    end
+end
+
+function _write_leftover(io::IO, files)
+    isempty(files) && return
+    println(io, "\n## Files from before this run\n")
+    println(io, "These were in the step folders before, and this run did not write them. They may not belong to its results.\n")
+    return foreach(f -> println(io, "- `$f`"), files)
 end

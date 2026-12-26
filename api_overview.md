@@ -277,7 +277,7 @@ Filter by local neighbor density.
 ```julia
 DensityFilterConfig(;
     n_sigma=2.0,              # Neighbor search radius (sigma units)
-    min_neighbors=:auto,      # set 1 after frame connection, 3 before; :auto (valley method) can drop most molecules
+    min_neighbors=:auto,      # :auto finds it from the neighbors that random places in the field have
 )
 ```
 

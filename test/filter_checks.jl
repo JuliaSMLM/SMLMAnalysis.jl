@@ -53,7 +53,8 @@ _drawn_in(s, edges, span) = sum((s.counts[i] for i in eachindex(s.counts) if _in
 # values. Every bound that rejects a fit lies strictly inside the view, on a bar edge. Each
 # shaded span holds exactly the fits that side of the range rejects (those beyond the view on
 # that side included), every rejected fit with no value is counted, and every passing fit in
-# the view is drawn once outside the spans (or counted as unplaced at coincident bounds).
+# the view is drawn once outside the spans (or counted as unplaced at coincident bounds). In the
+# p-value panel the first bar also holds the passing fits below the view.
 function _check_quality_panels(emitters, cfg)
     panels = SMLMAnalysis._quality_panels(emitters, cfg)
     oracle = _panel_oracle(emitters, cfg)
@@ -65,9 +66,10 @@ function _check_quality_panels(emitters, cfg)
         for (s, (raw, b, sides)) in zip(p.series, oracle[key])
             @test s.sides == sides
             ok = filter(k -> !isnan(raw[k]) && !isnan(s.values[k]), eachindex(raw))
+            shown(k) = s.values[k] <= vhi && (key === :pvalue || s.values[k] >= vlo)
             if b === nothing
                 @test s.spans == (; lo = nothing, hi = nothing)
-                @test sum(s.counts) == count(k -> vlo <= s.values[k] <= vhi, ok)
+                @test sum(s.counts) == count(shown, ok)
                 continue
             end
             lo, hi = b
@@ -77,7 +79,7 @@ function _check_quality_panels(emitters, cfg)
             @test _drawn_in(s, p.edges, s.spans.lo) + s.lost_lo == count(lowc, ok)
             @test _drawn_in(s, p.edges, s.spans.hi) + s.lost_hi == count(highc, ok)
             @test s.invalid == count(k -> isnan(raw[k]) || isnan(s.values[k]), eachindex(raw))
-            passing_in_view = count(k -> !lowc(k) && !highc(k) && vlo <= s.values[k] <= vhi, ok)
+            passing_in_view = count(k -> !lowc(k) && !highc(k) && shown(k), ok)
             @test sum(s.counts) + s.unplaced + s.lost == passing_in_view + count(k -> lowc(k) || highc(k), ok)
             @test s.unplaced <= passing_in_view
             # Placement, checked independently: when every fit's own bin (or end bar, for a
@@ -88,7 +90,7 @@ function _check_quality_panels(emitters, cfg)
             for k in ok
                 t = s.values[k]
                 rej = lowc(k) || highc(k)
-                i = vlo <= t <= vhi ? min(searchsortedlast(p.edges, t), nb) : (rej ? (t < vlo ? 1 : nb) : 0)
+                i = vlo <= t <= vhi ? min(searchsortedlast(p.edges, t), nb) : (rej || shown(k) ? (t < vlo ? 1 : nb) : 0)
                 i == 0 && continue
                 agree &= _in_span(p.edges, i, s.spans.lo) == lowc(k) && _in_span(p.edges, i, s.spans.hi) == highc(k)
                 natural[i] += 1

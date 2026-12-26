@@ -88,6 +88,49 @@ end
     @test info.info.threshold <= mode_count
 end
 
+@testset "Density auto threshold keeps molecules seen different numbers of times" begin
+    rng = MersenneTwister(8)
+    σ = 0.01
+    L = 10.0
+    cam = IdealCamera(100, 100, 0.1)
+    at(x, y) = SMLMAnalysis.Emitter2DFit{Float64}(x, y, 1000.0, 10.0, σ, σ, 30.0, 1.0)
+    # Molecules at `places`, each localized 1, 2, 3, ... times with a mean of `seen`, and false localizations at random
+    function sample(places, seen, false_share, width = L)
+        real_ = [at(x + σ * randn(rng), y + σ * randn(rng)) for (x, y) in places for _ in 1:(1 + floor(Int, (seen - 0.5) * randexp(rng)))]
+        false_ = [at(width * rand(rng), L * rand(rng)) for _ in 1:round(Int, false_share / (1 - false_share) * length(real_))]
+        smld = SMLMAnalysis.BasicSMLD([real_; false_], cam, 1, 1, Dict{String, Any}())
+        kept, info = analyze(smld, DensityFilterConfig(); verbose = Verbosity.SILENT)
+        ids = Set((e.x, e.y) for e in kept.emitters)
+        left(v) = isempty(v) ? 0.0 : count(e -> (e.x, e.y) in ids, v) / length(v)
+        return left(real_), left(false_), info.info.threshold
+    end
+    even(density, width = L) = [(width * rand(rng), L * rand(rng)) for _ in 1:round(Int, density * width * L)]
+    clusters = [(x + 0.05 * randn(rng), y + 0.05 * randn(rng)) for (x, y) in even(0.3) for _ in 1:12]
+    # The valley of the histogram, the rule before, kept 5 % of the molecules in the first case and 3 % in the third.
+    for (places, false_share) in ((even(1.0), 0.0), (even(3.0), 0.2), (clusters, 0.0), (clusters, 0.2))
+        molecules, false_ones, limit = sample(places, 10, false_share)
+        @test molecules > 0.96
+        @test false_ones < 0.15
+        @test limit >= 1
+    end
+    # A cell on a part of the field, with the false localizations on it too
+    molecules, false_ones, _ = sample(even(3.0, 4.0), 10, 0.2, 4.0)
+    @test molecules > 0.96
+    @test false_ones < 0.3
+    # Molecules seen once, spread evenly, look the same as false localizations: keep all, and say so
+    single = SMLMAnalysis.BasicSMLD([at(L * rand(rng), L * rand(rng)) for _ in 1:20_000], cam, 1, 1, Dict{String, Any}())
+    kept, info = @test_logs (:warn, r"cannot be told from molecules; keeping all") match_mode = :any analyze(single, DensityFilterConfig(); verbose = Verbosity.SILENT)
+    @test length(kept.emitters) == 20_000 && info.info.threshold == 0
+    # The report says what it assumed; the same data give the same limit
+    smld = SMLMAnalysis.BasicSMLD([at(x + σ * randn(rng), y + σ * randn(rng)) for (x, y) in even(1.0) for _ in 1:5], cam, 1, 1, Dict{String, Any}())
+    mktempdir() do dir
+        a = analyze(smld, DensityFilterConfig(); outdir = dir, step_number = 1)[2].info.threshold
+        @test a == analyze(smld, DensityFilterConfig(); verbose = Verbosity.SILENT)[2].info.threshold
+        @test occursin(r"- \*\*False localizations\*\*: at most \d+\.\d% of the input", read(joinpath(dir, "01_densityfilter", "stats.md"), String))
+        @test isfile(joinpath(dir, "01_densityfilter", "neighbor_histogram.png"))
+    end
+end
+
 @testset "Filter diagnostics without p-values" begin
     # DEBUG writes every file STANDARD writes and the detailed stats; the STANDARD run is in
     # long/step_numerics.jl.
@@ -183,6 +226,62 @@ end
         @test !occursin("Improvement", txt)
         @test !occursin("%", split(txt, "## Entropy History")[2])
     end
+end
+
+@testset "Bleaching fit gives a fast decay its half-life" begin
+    # A fit to the smoothed counts made these 2.9, 1.6 and 1.2 times too long, with R² above 0.9.
+    rng = MersenneTwister(4)
+    for half_life in (10, 25, 50, 200), n in (500, 2000)
+        fits = [SMLMAnalysis._estimate_bleaching_rate([rand(rng, SMLMAnalysis.Poisson(5 + 100 * 2.0^(-t / half_life))) for t in 1:n]) for _ in 1:12]
+        @test all(!isnothing, fits)
+        @test median(f.half_life for f in fits) ≈ half_life rtol = 0.1
+        @test all(f -> f.r_squared > 0.9, fits)
+    end
+end
+
+@testset "Bleaching fit reports no half-life without a decay" begin
+    rng = MersenneTwister(5)
+    half_lives(movies) = count(!isnothing, SMLMAnalysis._estimate_bleaching_rate.(movies))
+    # Constant counts, of molecules that are on for one frame and for five in a row, which scatter more: 6 to 13 of 100 got a half-life.
+    for level in (1, 20, 500)
+        @test half_lives([[rand(rng, SMLMAnalysis.Poisson(level)) for _ in 1:500] for _ in 1:100]) <= 1
+    end
+    five(level) = (starts = [rand(rng, SMLMAnalysis.Poisson(level / 5)) for _ in 1:504]; [sum(view(starts, t:(t + 4))) for t in 1:500])
+    @test half_lives([five(20) for _ in 1:100]) <= 3
+    # One bright frame does not tell a rate: "0.0 frames" was reported.
+    @test half_lives([[300; [rand(rng, SMLMAnalysis.Poisson(2)) for _ in 1:499]] for _ in 1:20]) == 0
+end
+
+@testset "the residual figure has every dataset" begin
+    # Rounding left the last of 8, 15, 24, … datasets out, and above 40 neighbors shared a value.
+    for n in (2, 8, 15, 24, 40, 41, 100)
+        dataset = repeat(1:n; inner = 3)
+        @test SMLMAnalysis._mean_by_dataset(dataset, [d == n ? 100.0 : 0.0 for d in dataset]) == (1:n, [zeros(n - 1); 100.0])
+    end
+    @test SMLMAnalysis._mean_by_dataset([5, 2, 5], [1.0, 7.0, 3.0]) == ([2, 5], [7.0, 2.0])
+    @test last(SMLMAnalysis._bin_residuals(repeat(1.0:8.0; inner = 200), repeat([zeros(7); 100.0]; inner = 200); nbins = 8)[3]) == 100.0
+end
+
+@testset "the shift figure's lines hold the shifts of a movie that bleaches" begin
+    # Without motion 95 % of the shifts lie within 2 σ, also at the end, where few molecules are left. A single σ for the whole movie held 80 %.
+    rng = MersenneTwister(6)
+    σ, id = 0.01, 0
+    emitters = SMLMAnalysis.Emitter2DFit{Float64}[]
+    for t in 1:1500, _ in 1:rand(rng, SMLMAnalysis.Poisson(3 + 20 * 2.0^(-t / 500)))
+        id += 1
+        append!(emitters, [SMLMAnalysis.Emitter2DFit{Float64}(1 + σ * randn(rng), 1 + 2σ * randn(rng), 1000.0, 5.0, σ, 2σ, 10.0, 1.0; frame = t + k, dataset = 2, track_id = id) for k in 0:1])
+    end
+    smld = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(32, 32, 0.1), 1501, 2, Dict{String, Any}())
+    shifts = SMLMAnalysis._linked_shifts(smld)
+    @test collect(keys(shifts)) == [2]
+    d = shifts[2]
+    @test first(d.gframes) == 1502
+    inside(x, σ, part, k = 1.0) = mean(abs.(x[part]) .<= SMLMAnalysis._shift_limit(σ, k)[part])
+    for part in (1:375, 1125:length(d.dx)), (x, s) in ((d.dx, d.σ_dx), (d.dy, d.σ_dy))
+        @test 0.91 < inside(x, s, part) < 0.985
+    end
+    # Fits whose uncertainties are half the true ones: the calibration's scale makes up for it.
+    @test inside(d.dx, d.σ_dx ./ 2, 1:375) < 0.8 && inside(d.dx, d.σ_dx ./ 2, 1:375, 2.0) == inside(d.dx, d.σ_dx, 1:375)
 end
 
 @testset "Bleaching fit counts frames without a localization" begin

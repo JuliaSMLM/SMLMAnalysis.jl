@@ -134,24 +134,29 @@ function _width_fields(emitters)
 end
 
 """
-    _width_rules(emitters, set_width; given = false) -> Vector{(; width, error, rules)}
+    _width_rules(emitters, set_width; given = false) -> Vector{(; width, error, rules, measured)}
 
 The width rules of a set of fits: one entry per free width, naming the width's field, its error's
 field and the `WidthRule` of each dataset by number, since the focus can differ between datasets.
+`measured` holds the datasets in which every free width was measured, the only ones filtered: where
+the width along x was found and the one along y was not, both let every fit pass.
 Empty when the fits have no free width.
 """
 function _width_rules(emitters, set_width; given = false)
     members = Dict{Int, Vector{Int}}()
     foreach(i -> push!(get!(members, emitters[i].dataset, Int[]), i), eachindex(emitters))
-    return map(collect(_width_fields(emitters))) do f
+    fields = map(collect(_width_fields(emitters))) do f
         w = Float64[getproperty(e, f.width) for e in emitters]
         s = Float64[getproperty(e, f.error) for e in emitters]
         (; f.width, f.error, rules = Dict(d => _measure_width_rule(w[m], s[m], Float64(set_width); given) for (d, m) in members))
     end
+    measured = Set(d for d in keys(members) if all(f -> _is_measured(f.rules[d]), fields))
+    return [(; f..., measured) for f in fields]
 end
 
-# How far each width of a fit lies above the usual one of its dataset, in uncertainties.
-_width_excess(e, r::NamedTuple) = _width_excess(r.rules[e.dataset], getproperty(e, r.width), getproperty(e, r.error))
+# How far a width of a fit lies above the usual one of its dataset, in uncertainties.
+_width_excess(e, r::NamedTuple) =
+    e.dataset in r.measured ? _width_excess(r.rules[e.dataset], getproperty(e, r.width), getproperty(e, r.error)) : -Inf
 
 _passes_width_rules(e, rules) = all(r -> _width_excess(e, r) <= _WIDTH_RULE_LIMIT, rules)
 
@@ -249,7 +254,9 @@ function _width_stats(smld::BasicSMLD, frames_per_dataset, set_width)
     (set_width === nothing || isempty(_width_fields(emitters))) && return WidthStats()
     rules = _width_rules(emitters, set_width)
     problem = _width_problem(rules, set_width)
-    usual = [mean(x) for x in zip(_measured_widths.(rules)...)]      # the mean of the two axes
+    measured = _measured_widths.(rules)      # by dataset, those without a fit left out
+    usual = fill(NaN, length(frames_per_dataset))
+    usual[sort!(collect(keys(first(rules).rules)))] = [mean(x) for x in zip(measured...)]      # the mean of the two axes
     all(isnan, usual) && return WidthStats(; set_width, usual_width = usual, problem)
     passes = [_passes_width_rules(e, rules) for e in emitters]
 
