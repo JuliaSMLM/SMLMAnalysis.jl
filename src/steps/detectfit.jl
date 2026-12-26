@@ -357,6 +357,7 @@ function _detectfit_core(
                 counts_problem = _counts_problem(camera_ds, images, from_file)
                 isempty(counts_problem) || @warn "detectfit: $counts_problem"
             end
+            camera_ds = _mark_stuck_pixels(camera_ds)
 
             v >= Verbosity.PROGRESS && @info "  Dataset $ds: $(size(images)) images"
 
@@ -621,7 +622,15 @@ function _file_cameras(cfg::DetectFitConfig, paths, first_camera)
     end
 end
 _n_pixels(camera) = (length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1)
-_has_usable_pixel(c) = any(((g, r),) -> isfinite(g) && g > 0 && isfinite(r), zip(c.gain, c.readnoise))
+_has_usable_pixel(c) = any(((g, r),) -> isfinite(g) && g > 0 && isfinite(r) && r > 0, zip(c.gain, c.readnoise))
+
+# A read noise of 0 in a map belongs to a pixel whose counts never changed in the calibration. Detection refuses it, so the pixel is marked dead.
+_mark_stuck_pixels(camera) = camera
+function _mark_stuck_pixels(c::SCMOSCamera{T}) where {T}
+    stuck = iszero.(c.readnoise)
+    (any(stuck) && !all(stuck)) || return c
+    return SCMOSCamera{T}(c.pixel_edges_x, c.pixel_edges_y, c.offset, ifelse.(stuck, zero(T), c.gain), c.readnoise, c.qe)
+end
 
 function _image_size(path)
     info = Logging.with_logger(() -> load_mic_h5_info(path), Logging.NullLogger())

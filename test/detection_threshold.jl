@@ -133,7 +133,7 @@ end
         @test length(near) == n
         return 1000 * (sum(e.x for e in near) / n - x)
     end
-    for marks in ((; gain = 0.0), (; gain = NaN), (; qe = 0.0), (; qe = NaN), (; offset = NaN), (; readnoise = Inf), (; readnoise = NaN), (; gain = Inf, readnoise = Inf))
+    for marks in ((; gain = 0.0), (; gain = NaN), (; qe = 0.0), (; qe = NaN), (; offset = NaN), (; readnoise = Inf), (; readnoise = NaN), (; readnoise = 0.0), (; gain = Inf, readnoise = Inf))
         @test abs(bias(marks)) < 2.5       # nm; the mean of 200 fits has an error of about 0.4
     end
     # It can hold any number, also in the movies of the frames.

@@ -191,10 +191,10 @@ A given width is used as it is. It is needed for localizations that do not carry
 such as those from a file of an earlier version; `:single` then stops with an error that says so.
 
 **What it does.** In simulated movies with 1,000 photons per molecule on average and a background of 10
-photons per pixel, it removes about three quarters of the fused fits and at most 0.7 % of the others, at
-0.03 to 0.3 active molecules per µm² per frame. At 1 molecule it removes 61 to 64 %. A cut at
-`pvalue = (1e-3, 1.0)` removes 80 to 90 %, but takes 2 % of the good fits at 0.03 molecules per
-µm² per frame, 7 % at 0.1, 17 % at 0.3 and 47 % at 1, because light from a neighbor at the edge of the box lowers the p-value of
+photons per pixel, it removes about 70 % of the fused fits and at most 2 % of the fits of one molecule, at
+0.03 to 0.3 active molecules per µm² per frame. At 1 molecule it removes about 60 %. A cut at
+`pvalue = (1e-3, 1.0)` removes 60 to 90 %, but takes 2 % of the good fits at 0.03 molecules per
+µm² per frame, 6 % at 0.1, 17 % at 0.3 and 47 % at 1, because light from a neighbor at the edge of the box lowers the p-value of
 a good fit. It also removes bright single molecules whenever the real PSF is not the model's.
 
 **What it misses.** Two molecules closer than about 150 nm at 1,000 photons look like one. A wide PSF or
@@ -233,10 +233,16 @@ The warnings also stand in the filter's `stats.md`.
 
 **Hot pixels.** A pixel that is bright in every frame is detected in every frame. The fit of a single one ends at the smallest width it may have, and detection removes it: `stats.md` counts these
 among the fits without a finite result, and the log warns when they are more than 1 % of all. Two hot pixels in the same box are fitted as one spot, which stays and can shift the usual
-width without a warning: in a simulated movie with 25 hot pixels and 3 molecules per frame, 85 % of the fits were removed, but the usual width came out 6 % too small, and
-13 % of the good fits were dropped. Few hot pixels rarely do it: of 120 simulated movies with 3 or 10 of them, 4 lost more than 20 % of the good fits. The sign is many fits at the
-same places in every frame. SMLMAnalysis has no pixel mask, so replace such pixels in the images before detection, for example by the median of their neighbors. If that
-is not possible, give the width as a number: in that movie none of the good fits was then dropped.
+width without a warning. The sign is many fits at the same places in every frame. Mark such pixels as dead in the camera, and detection and fits leave them out:
+
+```julia
+gain = fill(0.46, ny, nx)                      # electrons per count, one value for each pixel
+gain[row, column] = 0                          # for each hot pixel
+camera = SCMOSCamera(nx, ny, 0.1, 1.6; offset = 100.0, gain)
+```
+
+In a simulated movie with 25 hot pixels and 3 molecules per frame, `psf_sigma = :single` then left 889 good fits and 1 other. Without the marks it left 665 good ones and 1,005 others,
+and the usual width came out 6 % too small. Few hot pixels rarely do that much: of 120 simulated movies with 3 or 10 of them, 4 lost more than 20 % of the good fits.
 
 Two kinds of molecule with different widths are not told apart: the more common one sets the width, and the
 wider one is dropped if it is the rarer. Beads and other spots that are on in every frame count in every frame, so a

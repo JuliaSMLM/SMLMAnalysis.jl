@@ -216,6 +216,24 @@ end
     @test aligned[1].metadata["edge_cells"][1].outer == cells_a[1].outer
 end
 
+@testset "channels align when their cameras see different fields" begin
+    # The same molecules in both channels, the second shifted by (80, -50) nm. Its camera sees a part of the first
+    # one's field, or has pixels of another size.
+    rng = Xoshiro(3)
+    sites = [(1 + 10rand(rng), 1 + 10rand(rng)) for _ in 1:200]
+    channel(camera, shift) = SMLMAnalysis.BasicSMLD(
+        [
+            SMLMAnalysis.Emitter2DFit{Float64}(x + shift[1] + 0.01randn(rng), y + shift[2] + 0.01randn(rng), 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0; frame)
+                for (x, y) in sites for frame in 1:5 if 2 < x < 8 && 2 < y < 8
+        ], camera, 5, 1
+    )
+    first_channel = channel(IdealCamera(128, 128, 0.1), (0.0, 0.0))
+    for camera in (IdealCamera(100, 90, 0.1), IdealCamera(128, 128, 0.1005))
+        (_, info) = SMLMAnalysis.crossalign_step([first_channel, channel(camera, (0.08, -0.05))], CrossAlignConfig(); verbose = Verbosity.SILENT)
+        @test info.shifts[2] ≈ -[0.08, -0.05] atol = 0.003
+    end
+end
+
 @testset "cross-align drops edge geometry under :affine alignment" begin
     # align_smld's :affine transform composes two sequential affine passes,
     # but info.diagnostic only records each pass's own coefficients summed

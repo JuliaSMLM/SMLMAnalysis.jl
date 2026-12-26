@@ -16,17 +16,17 @@ Four things that ran in 0.2.0 now stop with an error:
 - **`GaussMLEConfig(device = ...)`.** Write `backend = :cpu`, `:gpu` or `:auto`.
 - **`k_on`, `k_off`, `k_bleach`, `p_miss` and `initial_density` in the info of the frame connection step.** They were wrong and are gone, also from its `info.toml`. Nothing replaces them, because the tracks do not tell them: where two molecules overlap, one hides the other, and that looks like the end of a blink. Do not use these values from the folders of an earlier version.
 
-Several settings that 0.2.0 ignored without a word stop with an error too, which names them. Other scripts run without a change, and these results differ from those of 0.2.0; the entries below give the details:
+Several settings that 0.2.0 ignored without a word stop with an error too, which names them. So do images whose number of pixels is not their camera's, and a `NaN` in an image, except in a dead pixel. Other scripts run without a change, and these results differ from those of 0.2.0; the entries below give the details:
 
 - **Fits** run until they have converged (GaussMLE 0.5), so positions, photons, widths, uncertainties and p-values change a little. Leave `iterations = 20` out of a script, since it now stops some fits too early, and set a window on the width, `FilterConfig(psf_sigma = (0.10, 0.16))`, again.
 - **Detection** finds more spots at the same `min_photons`: the threshold is now the photon count it says, where 0.2.0 needed about 1.19 times as many. The default box is 9 pixels, not 11.
 - **Fits outside the camera** are dropped.
 - **Several MIC files** in one run are fitted each with its own calibration. Photon numbers of 0.2.0 are wrong for the files whose gain differs from the first one's.
-- **Frame connection** (SMLMFrameConnection 0.4) decides links by what the data show, so tracks change in every data set. With its calibration on it gives larger uncertainties where those of the fits are too small.
+- **Frame connection** (SMLMFrameConnection 0.4) decides links by what the data show, so tracks change in every data set. With its calibration on it gives larger uncertainties than versions before 0.3.5 where those of the fits are too small.
 - **Drift correction** can give other shifts between registered datasets.
 - **The intensity filter** gives no estimate of the share of doubles where its model does not describe the data. The localizations it keeps are the same.
 - **The density filter** with `min_neighbors = :auto`, its default, keeps many more molecules.
-- **Cross-correlation** of cameras that see different fields is 1 for unrelated channels; it was 0.25 to 0.5.
+- **Cross-correlation** of cameras that see different fields is 1 for unrelated channels. It was 0.25 to 0.5 where the first camera saw more than the second, and up to 1.3 where it saw less.
 
 ### Added
 
@@ -34,8 +34,8 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
   single molecule by more than three uncertainties. The width of a single molecule is measured on
   each dataset, as the most common one within 1.5 times the `psf_sigma` that detection was set to; a
   number, `FilterConfig(psf_sigma = 0.13)`, gives it in microns. In simulated movies with 0.03 to 0.3
-  molecules per µm² per frame it removes about three quarters of such fits and at most 0.7 % of the
-  others, where a cut on the p-value takes 17 % of the good fits at 0.3. The filter warns, in the
+  molecules per µm² per frame it removes about 70 % of such fits and at most 2 % of the
+  fits of one molecule, where a cut on the p-value takes 17 % of these at 0.3. The filter warns, in the
   log and in its `stats.md`, when the width is not found, when a given width is far from the detection
   setting, and when it drops more than a quarter of a dataset or of a tenth of its frames. A dataset without a usual width is kept whole,
   also when only one of the widths along x and y is missing. Off by default; the filter
@@ -128,7 +128,7 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
   - The step's info has no `k_on`, `k_off`, `k_bleach`, `p_miss` and `initial_density` any more, and `info.toml` has no such keys: they were wrong, and the tracks do not tell them.
     `stats.md` and the figure `track_histogram.png` gave one over the mean track length as `k_off`, which is not the rate; it is gone from both. `stats.md` gives `uncertainty_scale` instead.
   - Frame connection with `calibration` on gives larger uncertainties where the fits'
-    own are too small. The older version left most of that error uncorrected: for simulated
+    own are too small. Versions before 0.3.5 left most of that error uncorrected: for simulated
     localizations scattered 1.3 times wider than their reported uncertainty, plus 5 nm of
     motion, the mean combined uncertainty goes from 5.1 to 6.5 nm. Uncertainties that were
     already right stay as they were.
@@ -180,9 +180,9 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
   1 % beyond what these explain; when nothing tells the two apart, it warns and keeps everything (threshold 0). `stats.md` gives the share of false
   localizations. Results with `:auto` change; a number for `min_neighbors` does what it did.
 - `CrossCorrConfig` with cameras that see different fields gives g(r) = 1 for unrelated channels. It counted localizations of the first channel where the second
-  camera does not look, so that unrelated channels read 0.25 to 0.5 at every distance, as if they avoided each other. Equal fields give the same result as before. `CrossCorrInfo.area` is the
+  camera does not look, so that unrelated channels read 0.25 to 0.5 at every distance, as if they avoided each other. Where the second camera saw more than the first, they read up to 1.3 at 1 µm, as if they attracted each other. Equal fields give the same result as before. `CrossCorrInfo.area` is the
   field of the second channel's camera.
-- A dead camera pixel is left out of detection and of the fits: one with a gain or quantum efficiency of 0 or `NaN`, or an offset or read noise that is not finite. Detection took a pixel of gain 0 in the calibration of a MIC file for a bright one and found false spots around it.
+- A dead camera pixel is left out of detection and of the fits: one with a gain, quantum efficiency or read noise of 0 or `NaN` in the camera's maps, or with an infinite value or an offset of `NaN`. Detection took a pixel of gain 0 in the calibration of a MIC file for a bright one and found false spots around it.
 - The guide corrects the drift of one long movie with `degree = 3` in chunks of 2500 frames; `degree = 2` over the whole movie left
   tens of nanometers in simulated movies. The drift page says how many localizations chunks need, and when the entropy can choose between
   settings.
@@ -229,7 +229,7 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
 - Filter and intensity-filter figures no longer throw on axis limits that collapse to one value or go infinite: one localization, zero background, zero photons, or an open filter bound such as `FilterConfig(precision = (0, Inf))`. An open bound draws no rejected region.
 - The filter p-value panel no longer throws when every p-value is 1, and its bars, density axis and limits use the same bin edges.
 - The filter precision panel no longer throws when every precision is above its 1 µm display cutoff.
-- The detection and fit overlays no longer throw on sample frames that contain NaN pixels; the contrast stretch uses the finite pixels.
+- The detection and fit overlays no longer throw on sample frames that contain NaN pixels, as a dead pixel can; the contrast stretch uses the finite pixels.
 - The fit overlay applies an explicit `FilterConfig(psf_sigma = (0, hi))`: fits the filter rejects for PSF width are drawn cyan, not green. Only `:auto` is skipped when no PSF-width mode can be found.
 - The filter figures draw every bound that rejects a fit, and the fits it rejects: an upper photon bound, a lower `sigma_z` bound, an upper p-value bound and the anisotropic PSF bounds were applied but not shown, and a shaded region could hold none of its rejected fits because the histogram stopped at the data's 2-98% range. Each fit is now placed by the filter's own test on its original value: a shaded region holds exactly the fits that side of the range rejects, every bound is a bar edge, and bars are drawn on the exact edges. Rejected fits beyond the axis are counted in the end bar; passing fits outside the panel's view are clipped, as before. The panel title names every other fit not drawn where it sits: rejected fits with a NaN value (a NaN p-value, which DetectFit keeps), rejected fits a transform leaves no place for (p = 0 under an upper p-value bound of 0), and passing fits at coincident bounds (panels that overlay σ_x and σ_y count each component's values by name); and it names a rejecting bound too large to draw, including a lower precision bound. A positive lower `z` bound or negative upper one no longer falls outside the view. A lower precision bound is a dashed line, not a shaded region, because the filter tests the larger of σ_x and σ_y.
 - The fit overlay legend prints each range exactly as the filter tests it, in the filter's units (μm for precision and PSF width), including the p-value range (which a NaN p-value also fails), the PSF-width bounds the filter applies, and ranges that reject everything. It and the photon panel no longer throw on a photon bound or count too large for an integer, such as `FilterConfig(photons = (200, 1e20))`. The legend wraps to the figure's width, and the figure widens when a frame is too narrow for it, so a long legend (the tutorial's filter with `psf_sigma = :auto`) is no longer cut off.
