@@ -391,9 +391,10 @@ end
             name === :warning ? warning : name === :calibration_applied ? applied : type <: Number ? type(3) : type()
         end...
     )
-    function report(cal)
+    function report(cal; k_off = 0.21)
         return mktempdir() do dir
-            SMLMAnalysis._write_frameconnect_stats(dir, FrameConnectConfig(), 100, 60, 0, 0.1, nothing, cal)
+            info = (; n_input = 100, n_combined = 60, n_filtered = 0, k_off, k_off_sigma = 0.01, p_miss = 0.05, p_miss_sigma = 0.01, uncertainty_scale = 1.4, calibration = cal)
+            SMLMAnalysis._write_frameconnect_stats(dir, FrameConnectConfig(), info, 0.1, 1.7)
             read(joinpath(dir, "stats.md"), String)
         end
     end
@@ -402,6 +403,9 @@ end
     @test occursin("- **Warning**: $moving", report(result(true, moving)))
     @test !occursin("Warning", report(result(true, "")))
     @test occursin("- **Status**: skipped ($moving)", report(result(false, moving)))
+    # The rates come from the tracks themselves; NaN where these hold no answer.
+    @test occursin("dark or bleached**: 0.21 ± 0.01\n", report(nothing)) && occursin("1.4 times what their uncertainties allow", report(nothing))
+    @test occursin("dark or bleached**: not measured", report(nothing; k_off = NaN))
 end
 
 @testset "the drift report does not judge a correction by its residual correlation" begin

@@ -149,7 +149,7 @@ cal.mean_chi2                     # from the uncertainties BEFORE calibration; ~
 
 ### Track size distribution
 
-Shows the number of localizations per track. The mean track length reflects blinking kinetics (k_off):
+Shows the number of localizations per track, and `k_off`, the rate per frame at which blinks end, measured on the tracks:
 
 ![Track histogram](assets/track_histogram.png)
 

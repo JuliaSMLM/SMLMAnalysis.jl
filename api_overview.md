@@ -410,15 +410,16 @@ struct FrameConnectInfo{T}
     n_tracks::Int
     n_combined::Int
     n_filtered::Int                     # tracks dropped by FrameConnectConfig.track_length
-    k_on::Float64
-    k_off::Float64
-    k_bleach::Float64
-    p_miss::Float64
-    initial_density::Vector{Float64}
+    k_off::Float64                      # rate per frame at which a blink ends; NaN where the tracks hold no answer
+    k_off_sigma::Float64
+    p_miss::Float64                     # share of a blink's localizations that are missed
+    p_miss_sigma::Float64
     elapsed_s::Float64
     algorithm::Symbol
     n_preclusters::Int
     calibration                         # SMLMFrameConnection.CalibrationResult, or nothing when no CalibrationConfig was set
+    gap_probabilities::Vector{Float64}  # share of the localizations whose blink goes on 1, 2, ... frames later
+    uncertainty_scale::Float64          # scatter of linked localizations over what their uncertainties allow, 1 to 3
 end
 ```
 

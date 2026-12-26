@@ -40,7 +40,7 @@ analyze(smld, FrameConnectConfig(max_frame_gap = 5))   # → (combined_smld, Ste
   track-level analysis.
 - **Artifacts** (when `outdir` is set): the config and `FrameConnectInfo` are
   written; at `STANDARD` verbosity `track_histogram.png` (localizations-per-track
-  distribution with mean/median and an estimated `k_off`) and `stats.md` are
+  distribution with mean and median, and `k_off`, the rate at which blinks end) and `stats.md` are
   added. The combined SMLD is checkpointed to `smld_combined.h5` at
   `Checkpoint.EXPENSIVE`. When calibration is enabled, `uncertainty_calibration.png`,
   `shift_histogram.png`, and `drift_jitter.png` are also written. The last shows the mean
@@ -49,10 +49,11 @@ analyze(smld, FrameConnectConfig(max_frame_gap = 5))   # → (combined_smld, Ste
 
 ## Concept
 
-After preclustering spatially/temporally adjacent detections, the algorithm
-estimates the fluorophore's on/off/bleach rates and emitter density from the data
-itself, then assigns localizations to emitters by solving a LAP whose costs trade
-off spatial distance against blinking probability. Connected localizations are
+Localizations close in space and time are candidates for a link. What a link is worth
+follows from the data: how often a localization has the next one of its blink 1, 2, … `max_frame_gap` frames
+later, how far linked localizations scatter compared with their uncertainties, and how many
+blinks start per area and frame nearby. These are measured on the links and the links made
+again, a few times; the links with the largest total worth are chosen (a LAP). Connected localizations are
 then combined by an MLE weighted mean. See the SMLMFrameConnection documentation
 for the full algorithm; the method is from Schodt & Lidke (2021).
 
@@ -78,7 +79,7 @@ the config" idiom). The fields you set most often:
 | `max_sigma_dist` | `5.0` | distance threshold as a multiple of localization error; higher links over larger distances |
 | `track_length` | `nothing` | inclusive `(min, max)` locs-per-track filter; `(2.0, Inf)` drops single-frame blinks |
 | `max_neighbors` | `2` | nearest neighbors inspected during preclustering |
-| `n_density_neighbors` | `2` | preclusters used for the local density estimate |
+| `n_density_neighbors` | `2` | neighbors, at least, from which the local density of blinks is taken |
 | `calibration` | `nothing` | a `CalibrationConfig` to enable uncertainty calibration (see above) |
 
 `CalibrationConfig` fields: `clamp_k_to_one` (default `true`, since CRLB is a
@@ -116,6 +117,12 @@ may be too tight, or the data is genuinely sparse. When calibration runs,
 `mean_chi2` is computed from the uncertainties before calibration: near `2.0` (two axes)
 means they were already right, a larger value is what the calibration corrects,
 and `k_scale ≥ 1` reflects CRLB being a lower bound.
+
+`stats.md` also gives what the tracks say about the blinks, from `info.info`: `k_off`, the rate per frame at which a blink ends because the
+molecule goes dark or bleaches, and `p_miss`, the share of a blink's localizations that are missed, each with its error. They are not measured where no blink lasts several frames.
+A bead counts as much as many blinks: remove beads first. `uncertainty_scale` says how many times farther linked
+localizations scatter than their uncertainties allow. From 1.3 on the log warns: the uncertainties are too small, the sample shakes, the
+molecules move, or neighbors are linked. The links allow for it; the uncertainties are corrected only with `calibration`.
 
 ## Notes & caveats
 

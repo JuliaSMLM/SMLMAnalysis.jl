@@ -60,6 +60,7 @@ SMLMAnalysis.FilterInfo
 SMLMAnalysis.IntensityFilterInfo
 SMLMAnalysis.DensityFilterInfo
 SMLMAnalysis.BaGoLInfo
+SMLMAnalysis.SMLMFrameConnection.FrameConnectInfo
 ```
 
 These info structs are not exported (reached via `.info` on a `StepInfo`, not
@@ -67,7 +68,7 @@ typed directly) — use `SMLMAnalysis.Name` when a type annotation is needed.
 
 !!! note "Upstream info types"
     Some steps return their upstream packages' info structs:
-    `SMLMFrameConnection.FrameConnectInfo`, `SMLMDriftCorrection.DriftInfo`,
+    `SMLMFrameConnection.FrameConnectInfo` (above), `SMLMDriftCorrection.DriftInfo`,
     `SMLMRender.RenderInfo`, and the clustering `ClusterInfo` /
     `ClusterStatisticsInfo` — documented in those packages. The connected tracks
     and drift model are also surfaced on [`AnalysisResult`](@ref) as

@@ -100,8 +100,13 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - `DetectFitConfig` now throws `ArgumentError` when `camera` is given together with
   `pixel_size` or `qe != 1.0`. Those values were ignored before; build the camera with
   `build_camera_from_mic_h5(path; pixel_size, qe)` instead.
-- Requires SMLMFrameConnection 0.3.5 (was 0.3.4) and SMLMDriftCorrection 0.2.10 (was 0.2.9),
+- Requires SMLMFrameConnection 0.4 (was 0.3) and SMLMDriftCorrection 0.2.10 (was 0.2.9),
   whose reports the documentation describes. Results change with them:
+  - Frame connection decides links by what the data show, not by fitted rates, so tracks change in every data set. In its simulations fewer blinks are split into several tracks and,
+    in dense movies, fewer neighbors are joined. The log warns when linked localizations scatter 1.3 or more times as far as their uncertainties allow.
+  - The step's info has no `k_on`, `k_bleach` and `initial_density` any more: they were wrong. `k_off` and `p_miss` are now measured on the tracks and have errors, `k_off_sigma` and `p_miss_sigma`; `NaN`
+    where the tracks hold no answer. In `info.toml` the keys change in the same way, and `k_off` and `p_miss` have other values under the same names: do not compare them with those in the folders of an earlier version.
+    `stats.md` and the figure `track_histogram.png` took `k_off` as one over the mean track length, which is not the rate; they now give the measured one. `stats.md` gives `uncertainty_scale` too.
   - Frame connection with `calibration` on gives larger uncertainties where the fits'
     own are too small. The older version left most of that error uncorrected: for simulated
     localizations scattered 1.3 times wider than their reported uncertainty, plus 5 nm of
