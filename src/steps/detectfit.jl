@@ -352,6 +352,7 @@ function _detectfit_core(
             push!(frames_per_dataset, n_frames_ds)
             camera_ds = camera_of === nothing ? camera : camera_of(ds)
             camera_of === nothing || push!(calibrations, map(_usual_value, (; camera_ds.gain, camera_ds.offset, camera_ds.readnoise)))
+            camera_ds = _mark_dead_pixels(camera_ds)
             if isempty(counts_problem)
                 counts_problem = _counts_problem(camera_ds, images, from_file)
                 isempty(counts_problem) || @warn "detectfit: $counts_problem"
@@ -596,8 +597,7 @@ function _file_cameras(cfg::DetectFitConfig, paths, first_camera)
         path == first_path && continue
         camera, reason = try
             c = _camera_from_file(cfg, path)
-            bad = _unusable_pixels(c)
-            bad == 0 ? (c, "") : (nothing, "$bad of its pixels have no usable gain, read noise or offset, such as a gain of 0")
+            _has_usable_pixel(c) ? (c, "") : (nothing, "none of its pixels has a usable gain")
         catch err
             err isa InterruptException && rethrow()
             nothing, sprint(showerror, err)
@@ -621,8 +621,18 @@ function _file_cameras(cfg::DetectFitConfig, paths, first_camera)
     end
 end
 _n_pixels(camera) = (length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1)
-# Detection and the fit refuse a camera with such a pixel, which would stop the run at the file, after the fits of the files before it.
-_unusable_pixels(c) = count(((g, r, o),) -> !(isfinite(g) && g > 0 && isfinite(r) && r > 0 && isfinite(o)), zip(c.gain, c.readnoise, c.offset))
+_has_usable_pixel(c) = any(((g, r),) -> isfinite(g) && g > 0 && isfinite(r), zip(c.gain, c.readnoise))
+
+# The reader divides by the gain in a MIC file, so a pixel whose gain is 0 there gets an infinite gain and read noise. The fit refuses such a
+# read noise. A gain of 0 with any read noise tells detection and the fit to leave the pixel out.
+_mark_dead_pixels(camera) = camera
+function _mark_dead_pixels(c::SCMOSCamera{T}) where {T}
+    c.readnoise isa AbstractMatrix || return c
+    dead = .!isfinite.(c.readnoise)
+    (any(dead) && !all(dead)) || return c
+    usual = T(median(c.readnoise[.!dead]))
+    return SCMOSCamera{T}(c.pixel_edges_x, c.pixel_edges_y, c.offset, ifelse.(dead, zero(T), c.gain), ifelse.(dead, usual, c.readnoise), c.qe)
+end
 function _image_size(path)
     info = Logging.with_logger(() -> load_mic_h5_info(path), Logging.NullLogger())
     return (info.height, info.width)

@@ -34,16 +34,11 @@ function frameconnect_step(
     # Config dispatch: returns (combined, FrameConnectInfo) where FrameConnectInfo contains .connected
     t = @elapsed (combined, connect_info) = SMLMFrameConnection.frameconnect(smld, cfg)
 
-    smld_connected = connect_info.connected
-
     n_after = length(combined.emitters)
     compression = n_after == 0 ? 0.0 : n_before / n_after
 
     if dir !== nothing
-        _save_frameconnect_outputs!(
-            dir, cfg, v, t, n_before, n_after,
-            smld_connected, connect_info
-        )
+        _save_frameconnect_outputs!(dir, cfg, v, t, connect_info)
 
         if checkpoint >= Checkpoint.EXPENSIVE
             _save_step_smld(dir, combined; filename = "smld_combined.h5")
@@ -96,10 +91,7 @@ function analyze(
 end
 
 function _save_frameconnect_outputs!(
-        dir::String, cfg::SMLMFrameConnection.FrameConnectConfig,
-        v::Int, t::Float64,
-        n_before::Int, n_after::Int,
-        smld_connected::BasicSMLD, connect_info
+        dir::String, cfg::SMLMFrameConnection.FrameConnectConfig, v::Int, t::Float64, connect_info
     )
     mkpath(dir)
     _save_config!(dir, cfg)
@@ -109,15 +101,20 @@ function _save_frameconnect_outputs!(
     end
 
     return if v >= Verbosity.STANDARD
-        koff_stats = _save_frameconnect_figures(dir, smld_connected)
-        _write_frameconnect_stats(dir, cfg, n_before, n_after, connect_info.n_filtered, t, koff_stats, connect_info.calibration)
+        mean_length = _save_frameconnect_figures(dir, connect_info)
+        _write_frameconnect_stats(dir, cfg, connect_info, t, mean_length)
         if connect_info.calibration !== nothing
-            _save_calibration_figures(dir, connect_info.calibration, smld_connected)
+            _save_calibration_figures(dir, connect_info.calibration, connect_info.connected)
         end
     end
 end
 
-function _write_frameconnect_stats(dir, cfg, n_before, n_after, n_filtered, t, koff_stats = nothing, cal = nothing)
+# A rate measured on the tracks, with its standard error; NaN where they hold no answer.
+_rate_text(rate, error) = isnan(rate) ? "not measured (the tracks hold no blinks of several frames, or max_frame_gap is below 2)" :
+    "$(round(rate, digits = 3)) ± $(round(error, digits = 3))"
+
+function _write_frameconnect_stats(dir, cfg, info, t, mean_length = NaN)
+    n_before, n_after, n_filtered, cal = info.n_input, info.n_combined, info.n_filtered, info.calibration
     compression = n_after == 0 ? 0.0 : n_before / n_after
 
     filepath = joinpath(dir, "stats.md")
@@ -132,12 +129,13 @@ function _write_frameconnect_stats(dir, cfg, n_before, n_after, n_filtered, t, k
         println(io, "- **Compression**: $(round(compression, digits = 1))x")
         println(io, "- **Time**: $(round(t, digits = 2))s")
 
-        # k_off estimation from track lengths
-        if koff_stats !== nothing && !isnan(koff_stats.k_off)
+        if n_after > 0
             println(io, "")
-            println(io, "## Blinking Kinetics (from track lengths)")
-            println(io, "- **Mean track length**: $(round(koff_stats.mean_length, digits = 2)) frames")
-            println(io, "- **Estimated k_off**: $(round(koff_stats.k_off, digits = 3)) /frame")
+            println(io, "## Blinks (measured on the tracks)")
+            isnan(mean_length) || println(io, "- **Localizations per track**: mean $(round(mean_length, digits = 2))")
+            println(io, "- **k_off, the rate per frame at which a blink ends, dark or bleached**: $(_rate_text(info.k_off, info.k_off_sigma))")
+            println(io, "- **Share of a blink's localizations that are missed**: $(_rate_text(info.p_miss, info.p_miss_sigma))")
+            println(io, "- **Scatter of linked localizations**: $(round(info.uncertainty_scale, digits = 2)) times what their uncertainties allow (from 1, when these are right, to 3)")
         end
 
         # Calibration results
@@ -178,22 +176,10 @@ function _write_frameconnect_stats(dir, cfg, n_before, n_after, n_filtered, t, k
     end
 end
 
-"""
-Estimate k_off from track length distribution.
-For geometric distribution: mean = 1/k_off, so k_off = 1/mean
-"""
-function _estimate_koff(locs_per_track::Vector{Int})
-    isempty(locs_per_track) && return (mean_length = NaN, k_off = NaN)
-
-    mean_length = mean(locs_per_track)
-    k_off = 1.0 / mean_length
-
-    return (mean_length = mean_length, k_off = k_off)
-end
-
-function _save_frameconnect_figures(dir, smld_connected)
-    emitters = smld_connected.emitters
-    isempty(emitters) && return nothing
+# Saves the histogram of localizations per track; returns their mean.
+function _save_frameconnect_figures(dir, info)
+    emitters = info.connected.emitters
+    isempty(emitters) && return NaN
 
     # Track size histogram
     track_ids = [e.track_id for e in emitters]
@@ -202,9 +188,7 @@ function _save_frameconnect_figures(dir, smld_connected)
         counts[tid] = get(counts, tid, 0) + 1
     end
     locs_per_track = collect(values(counts))
-
-    # Estimate k_off from track lengths
-    koff_stats = _estimate_koff(locs_per_track)
+    mean_length = mean(locs_per_track)
 
     fig = Figure(size = (800, 500))
     ax = Axis(fig[1, 1], xlabel = "Localizations per Track", ylabel = "Count", title = "Track Size Distribution")
@@ -214,12 +198,12 @@ function _save_frameconnect_figures(dir, smld_connected)
     # Tracks longer than `max_locs` are clamped into the last bar.
     hist!(ax, clamp.(locs_per_track, 1, max_locs), bins = 0.5:1:(max_locs + 0.5))
     vlines!(ax, [median(locs_per_track)], color = :red, linestyle = :dash, label = "Median")
-    vlines!(ax, [koff_stats.mean_length], color = :blue, linestyle = :dot, label = "Mean")
+    vlines!(ax, [mean_length], color = :blue, linestyle = :dot, label = "Mean")
 
-    # Add k_off annotation
+    k_off = isnan(info.k_off) ? "not measured" : "$(_rate_text(info.k_off, info.k_off_sigma)) /frame"
     text!(
         ax, 0.95, 0.95,
-        text = "Mean: $(round(koff_stats.mean_length, digits = 2)) frames\nk_off: $(round(koff_stats.k_off, digits = 3)) /frame",
+        text = "Mean: $(round(mean_length, digits = 2)) localizations\nk_off: $k_off",
         align = (:right, :top),
         space = :relative,
         fontsize = 12
@@ -230,7 +214,7 @@ function _save_frameconnect_figures(dir, smld_connected)
     axislegend(ax, position = :rb)
     save(joinpath(dir, "track_histogram.png"), fig)
 
-    return koff_stats
+    return mean_length
 end
 
 # ============================================================

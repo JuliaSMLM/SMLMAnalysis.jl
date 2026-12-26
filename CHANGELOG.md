@@ -9,11 +9,12 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ## [0.3.0] - 2026-12-26
 
-Three things that worked in 0.2.0 now stop with an error:
+Four things that ran in 0.2.0 now stop with an error:
 
 - **A 3D analysis with a `BaGoLConfig` step.** 0.2.0 grouped the localizations of an astigmatic fit in 2D, and wrongly. Leave the step out of a 3D analysis.
 - **BaGoL with `se_adjust = :auto`, the default, when the localizations scatter by about 8 nm or more beyond their uncertainties.** Measure this extra error on molecules that lie well apart and give it as a number in µm, `BaGoLConfig(se_adjust = 0.012)` for 12 nm, or pass `0.0`.
 - **`GaussMLEConfig(device = ...)`.** Write `backend = :cpu`, `:gpu` or `:auto`.
+- **`k_on`, `k_bleach` and `initial_density` in the info of the frame connection step.** They were wrong and are gone, also from its `info.toml`. `k_off` and `p_miss` are now measured on the tracks, so do not compare them with those in the folders of an earlier version.
 
 Several settings that 0.2.0 ignored without a word stop with an error too, which names them. Other scripts run without a change, and these results differ from those of 0.2.0; the entries below give the details:
 
@@ -21,7 +22,7 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
 - **Detection** finds more spots at the same `min_photons`: the threshold is now the photon count it says, where 0.2.0 needed about 1.19 times as many. The default box is 9 pixels, not 11.
 - **Fits outside the camera** are dropped.
 - **Several MIC files** in one run are fitted each with its own calibration. Photon numbers of 0.2.0 are wrong for the files whose gain differs from the first one's.
-- **Frame connection** with its calibration on gives larger uncertainties where those of the fits are too small.
+- **Frame connection** (SMLMFrameConnection 0.4) decides links by what the data show, so tracks change in every data set. With its calibration on it gives larger uncertainties where those of the fits are too small.
 - **Drift correction** can give other shifts between registered datasets.
 - **The intensity filter** gives no estimate of the share of doubles where its model does not describe the data. The localizations it keeps are the same.
 - **The density filter** with `min_neighbors = :auto`, its default, keeps many more molecules.
@@ -120,8 +121,13 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
 - `DetectFitConfig` now throws `ArgumentError` when `camera` is given together with
   `pixel_size` or `qe != 1.0`. Those values were ignored before; build the camera with
   `build_camera_from_mic_h5(path; pixel_size, qe)` instead.
-- Requires SMLMFrameConnection 0.3.5 (was 0.3.4) and SMLMDriftCorrection 0.2.10 (was 0.2.9),
+- Requires SMLMFrameConnection 0.4 (was 0.3) and SMLMDriftCorrection 0.2.10 (was 0.2.9),
   whose reports the documentation describes. Results change with them:
+  - Frame connection decides links by what the data show, not by fitted rates, so tracks change in every data set. In its simulations fewer blinks are split into several tracks and,
+    in dense movies, fewer neighbors are joined. The log warns when linked localizations scatter 1.3 or more times as far as their uncertainties allow.
+  - The step's info has no `k_on`, `k_bleach` and `initial_density` any more: they were wrong. `k_off` and `p_miss` are now measured on the tracks and have errors, `k_off_sigma` and `p_miss_sigma`; `NaN`
+    where the tracks hold no answer. In `info.toml` the keys change in the same way, and `k_off` and `p_miss` have other values under the same names: do not compare them with those in the folders of an earlier version.
+    `stats.md` and the figure `track_histogram.png` took `k_off` as one over the mean track length, which is not the rate; they now give the measured one. `stats.md` gives `uncertainty_scale` too.
   - Frame connection with `calibration` on gives larger uncertainties where the fits'
     own are too small. The older version left most of that error uncorrected: for simulated
     localizations scattered 1.3 times wider than their reported uncertainty, plus 5 nm of
@@ -177,6 +183,7 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
 - `CrossCorrConfig` with cameras that see different fields gives g(r) = 1 for unrelated channels. It counted localizations of the first channel where the second
   camera does not look, so that unrelated channels read 0.25 to 0.5 at every distance, as if they avoided each other. Equal fields give the same result as before. `CrossCorrInfo.area` is the
   field of the second channel's camera.
+- A pixel whose gain is 0 in the calibration of a MIC file is left out of detection and of the fits. One such pixel gave thousands of false spots.
 - The guide corrects the drift of one long movie with `degree = 3` in chunks of 2500 frames; `degree = 2` over the whole movie left
   tens of nanometers in simulated movies. The drift page says how many localizations chunks need, and when the entropy can choose between
   settings.
