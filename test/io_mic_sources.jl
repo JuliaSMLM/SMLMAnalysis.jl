@@ -174,13 +174,17 @@ end
             config(paths = [a, useless[1]], pixel_size = 0.1); quiet...
         )
         @test photons(smld, 2) ≈ 1000 rtol = 0.05
-        # So is one with a pixel of gain 0, which the fit would refuse after it has fitted the first file.
-        dead = joinpath(dir, "dead.h5")
-        _write_mic(dead, [_movie(1) .* 4 .+ 100]; maps = true, gain = [i == j == 1 ? 0.0f0 : 4.0f0 for i in 1:40, j in 1:48])
-        smld, _ = @test_logs min_level = Logging.Warn (:warn, r"dead\.h5 is fitted with the calibration of a\.h5, .*: 1 of its pixels have no usable gain") analyze(
-            config(paths = [a, dead], pixel_size = 0.1); quiet...
+        # A pixel of gain 0 is left out, and the file keeps its own calibration; a file without any other pixel does not.
+        gains(g) = [i == j == 1 ? 0.0f0 : g for i in 1:40, j in 1:48]
+        dead, zeros_only = joinpath(dir, "dead.h5"), joinpath(dir, "zeros.h5")
+        _write_mic(dead, [_movie(1) .* 2 .+ 100]; maps = true, gain = gains(2.0f0))
+        _write_mic(zeros_only, [_movie(1) .* 4 .+ 100]; maps = true, gain = 0.0f0)
+        smld, _ = @test_logs min_level = Logging.Warn (:warn, r"zeros\.h5 is fitted with the calibration of a\.h5, .*: none of its pixels has a usable gain") match_mode = :any analyze(
+            config(paths = [a, dead, zeros_only], pixel_size = 0.1); quiet...
         )
-        @test photons(smld, 2) ≈ 1000 rtol = 0.05
+        @test all(d -> isapprox(photons(smld, d), 1000; rtol = 0.05), 1:3)
+        smld, _ = analyze(config(path = dead, pixel_size = 0.1); quiet...)
+        @test photons(smld, 1) ≈ 1000 rtol = 0.05
 
         # Files of another field cannot share a result, which is said before the first fit.
         for c in (file("c.h5", 2.0; ny = 44), file("d.h5", 2.0; ny = 44, maps = false))

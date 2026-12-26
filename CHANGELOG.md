@@ -162,6 +162,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - `CrossCorrConfig` with cameras that see different fields gives g(r) = 1 for unrelated channels. It counted localizations of the first channel where the second
   camera does not look, so that unrelated channels read 0.25 to 0.5 at every distance, as if they avoided each other. Equal fields give the same result as before. `CrossCorrInfo.area` is the
   field of the second channel's camera.
+- A pixel whose gain is 0 in the calibration of a MIC file is left out of detection and of the fits. One such pixel gave thousands of false spots.
 - The guide corrects the drift of one long movie with `degree = 3` in chunks of 2500 frames; `degree = 2` over the whole movie left
   tens of nanometers in simulated movies. The drift page says how many localizations chunks need, and when the entropy can choose between
   settings.
