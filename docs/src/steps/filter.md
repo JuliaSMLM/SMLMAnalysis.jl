@@ -135,7 +135,8 @@ With `precision = (0.0, 0.007)` these molecules, 3.8 nm in the middle, are lost 
 - **To measure distances between neighbors,** leave out the outermost 0.1 µm by position, which treats all brightnesses alike and takes the shifted positions out:
 
 ```julia
-inside(e) = 0.1 < e.x < width - 0.1 && 0.1 < e.y < height - 0.1      # width and height of the image in µm
+(x1, x2), (y1, y2) = extrema(smld.camera.pixel_edges_x), extrema(smld.camera.pixel_edges_y)      # the image in µm; a crop does not start at 0
+inside(e) = x1 + 0.1 < e.x < x2 - 0.1 && y1 + 0.1 < e.y < y2 - 0.1
 smld = SMLMAnalysis.BasicSMLD(filter(inside, smld.emitters), smld.camera, smld.n_frames, smld.n_datasets, smld.metadata)
 ```
 
@@ -218,7 +219,8 @@ of the image, when the field is curved; a loss in one corner gives no warning.
 
 - the width of a single molecule was not found in a dataset: fewer than 20 fits have a precise width in the
   range, or the most common one lies at its end. Either `BoxerConfig(psf_sigma)` is wrong, or most fits are not
-  single molecules in focus. Every fit of that dataset is kept;
+  single molecules in focus. Every fit of that dataset is kept, also when a fit with a width along x and one along y
+  lacks only one of them;
 - a width given as a number is more than 1.5 times away from the detection setting, such as `130` for `0.13`;
 - it drops more than a quarter of a dataset, or of the fits in a tenth of its frames. The movie is then very
   crowded, shows a bright edge or lost its focus, or the width is wrong. The message gives the width that was

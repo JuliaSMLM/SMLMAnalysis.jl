@@ -85,6 +85,20 @@ camera options:
 
 With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold; see [Detection threshold](@ref).
 
+**Which calibration a file gets.** With `pixel_size` and no camera, each file of `paths` is fitted with the calibration it holds; a file that holds none is fitted with the first
+one's, with a warning. All files must have the same number of pixels. The result carries the camera of the first file selected, and the step's `config.toml` and the metadata of the
+localizations (`camera_gain_by_dataset` and so on) hold the medians of gain, offset and read noise of every dataset. With a camera, as in every pipeline, that camera counts for all files. Detection then compares it with the calibrations in
+the MIC files, and warns when the gain differs by more than 2 %, which changes the photon numbers by the same factor, or the offset by more than 5 counts, which changes the background.
+Files with different calibrations can be fitted by themselves first:
+
+```julia
+(smld, info) = analyze(DetectFitConfig(paths = ["d1.h5", "d2.h5"], pixel_size = 0.1, qe = 0.8,
+                                       boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))      # and the other steps
+```
+
+A camera on the `DetectFitConfig` of a pipeline wins over the pipeline's; detection warns when they differ. The step's `config.toml` records the camera of the fit.
+
 Choose either `path` or `paths`. `dataset_frames` requires `path` to split one
 file. These conflicting combinations raise `ArgumentError` at construction.
 
@@ -139,6 +153,10 @@ With fewer molecules the share of false detections is larger, because their numb
 
 **Box size.** Take boxes about 5 PSF widths wide, 7 pixels for the values above. Larger boxes hold more neighbors: in the same simulations boxes of 9 pixels gave more false and less exact fits, above all in
 crowded movies. Astigmatic 3D spots are wider and need larger boxes.
+
+For a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame, take boxes of 4 PSF widths, 5 pixels here, and leave the rest as it is. In simulated movies with 1 molecule on
+per µm² they found 72 % of the molecules, not 62 %, when all were equally bright, and 57 to 63 %, not 53 to 57 %, when their brightness varied. The positions were about 1 nm less exact. At 0.3 per µm²,
+which the report gives as 0.2, and below they gained little or nothing. One molecule is fitted in each box, so in such movies many that overlap are missed with any setting.
 
 ## Output & interpretation
 

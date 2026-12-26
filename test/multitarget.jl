@@ -1,3 +1,4 @@
+using Logging
 using SMLMAnalysis
 using SMLMFrameConnection
 using SMLMDriftCorrection
@@ -39,6 +40,22 @@ function SMLMAnalysis.analyze(
         checkpoint::Int = Checkpoint.EXPENSIVE
     )
     return (cfg.smld, SMLMAnalysis.StepInfo(step_number, cfg, 0.0, Dict{Symbol, Any}()))
+end
+
+@testset "a second multi-channel run into the same folder names the files it did not write" begin
+    smld(x) = SMLMAnalysis.BasicSMLD([SMLMAnalysis.Emitter2DFit{Float64}(x, 0.5, 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0)], IdealCamera(16, 16, 0.1), 1, 1, Dict{String, Any}())
+    channel(x) = (nothing, AnalysisConfig(_FakeChannelStep(smld(x)); camera = IdealCamera(16, 16, 0.1), verbose = Verbosity.SILENT))
+    mktempdir() do dir
+        run(labels, steps...) = analyze(
+            [channel(0.4), channel(1.2)], MultiTargetConfig(; labels, colors = [:cyan, :magenta], outdir = dir, verbose = Verbosity.SILENT, steps = collect(steps))
+        )
+        composites = (CompositeRenderConfig(zoom = 2.0), CompositeRenderConfig(zoom = 4.0))
+        @test_logs min_level = Logging.Warn run([:actin, :tubulin], composites...)
+        @test_logs min_level = Logging.Warn run([:actin, :tubulin], composites...)
+        # Another second channel and one composite less
+        @test_logs min_level = Logging.Warn (:warn, r"smld_tubulin\.h5, composite.02_compositerender") run([:actin, :membrane], first(composites))
+        @test isfile(joinpath(dir, "smld_tubulin.h5"))
+    end
 end
 
 @testset "Multi-target step types" begin
@@ -359,4 +376,43 @@ end
     @test_logs (:warn, r"no localizations to correlate in channel Ch1") match_mode = :any analyze(
         [channel(0.0, 0.0, 32, 32), channel(6.4, 0.0, 32, 32)], CrossCorrConfig(); verbose = Verbosity.SILENT
     )
+end
+
+@testset "the composite's README names the colors each image was drawn with" begin
+    smld(x) = SMLMAnalysis.BasicSMLD([SMLMAnalysis.Emitter2DFit{Float64}(x, 0.5, 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0)], IdealCamera(16, 16, 0.1), 1, 1, Dict{String, Any}())
+    channel(x) = (nothing, AnalysisConfig(_FakeChannelStep(smld(x)); camera = IdealCamera(16, 16, 0.1), verbose = Verbosity.SILENT))
+    mktempdir() do dir
+        config = MultiTargetConfig(
+            labels = [:actin, :tubulin], colors = [:cyan, :magenta], outdir = dir, verbose = Verbosity.SILENT,
+            steps = [CompositeRenderConfig(zoom = 2.0), CompositeRenderConfig(zoom = 4.0, colors = [:magenta, :cyan])]
+        )
+        analyze([channel(0.4), channel(1.2)], config)
+        lines = filter(contains("colors:"), readlines(joinpath(dir, "composite", "README.md")))
+        @test lines == ["  - colors: actin is cyan, tubulin is magenta", "  - colors: actin is magenta, tubulin is cyan"]
+    end
+end
+
+@testset "crosscorr stays within r_max, and at 1 where circles leave a small field" begin
+    at(x, y) = SMLMAnalysis.Emitter2DFit{Float64}(x, y, 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0)
+    smld(emitters, n) = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(n, n, 0.1), 1, 1, Dict{String, Any}())
+    # 0.07 / 0.01 is a little above 7: an eighth bin counted pairs 75 nm apart.
+    r, g, _ = SMLMAnalysis._compute_crosscorr(smld([at(1.0, 1.0)], 20), smld([at(1.075, 1.0)], 20), CrossCorrConfig(r_max = 0.07, dr = 0.01))
+    @test length(r) == 7 && all(iszero, g)
+    @test all(k -> length(SMLMAnalysis._compute_crosscorr(smld([at(1.0, 1.0)], 20), smld([at(1.0, 1.0)], 20), CrossCorrConfig(r_max = k / 100, dr = 0.01))[1]) == k, 1:60)
+    @test length(SMLMAnalysis._compute_crosscorr(smld([at(1.0, 1.0)], 20), smld([at(1.0, 1.0)], 20), CrossCorrConfig(r_max = 0.075, dr = 0.01))[1]) == 8
+    # In a field of 1 µm the circles of the middle have no part inside it beyond 0.71 µm; g fell to 0.72 at 0.98 µm and 0.4 at 1.2 µm.
+    rng = MersenneTwister(9)
+    points() = smld([at(rand(rng), rand(rng)) for _ in 1:1000], 10)
+    g = mean(SMLMAnalysis._compute_crosscorr(points(), points(), CrossCorrConfig(r_max = 1.25, dr = 0.05))[2] for _ in 1:60)
+    @test all(isapprox.(g[1:20], 1; atol = 0.03)) && all(isapprox.(g[21:25], 1; atol = 0.08))
+    # The field's diagonal is 1.41 µm: nothing can be measured beyond it, and the peak is not looked for there.
+    a = points()
+    r, g, _ = SMLMAnalysis._compute_crosscorr(a, a, CrossCorrConfig(r_max = 1.6, dr = 0.1))
+    @test all(isnan, g[r .> 1.42]) && !any(isnan, g[r .< 1.3])
+    @test SMLMAnalysis._crosscorr_peak(r, g) == (maximum(filter(!isnan, g)), r[1])
+    mktempdir() do dir
+        (_, si) = analyze([a, a], CrossCorrConfig(r_max = 1.6, dr = 0.1); outdir = dir, verbose = Verbosity.STANDARD)
+        @test si.summary[:peak_g] == round(maximum(filter(!isnan, g)), digits = 3)
+        @test isfile(joinpath(only(readdir(dir; join = true)), "crosscorr_gr.png"))
+    end
 end

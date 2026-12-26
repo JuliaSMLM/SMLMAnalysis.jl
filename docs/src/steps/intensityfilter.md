@@ -110,7 +110,7 @@ Photon counts alone do not determine ``p``: any distribution of counts could be 
 molecules. The estimate is therefore as good as the Gamma model. Blinking molecules do not follow
 it, and the fit then gives a share near zero whatever the true one is. So the filter measures how well the
 model describes the counts (`p2_misfit`, about 1 when it does) and gives **no estimate** when that is above 1.5,
-when molecules differ in brightness by more than about 45 %, since a bright one then looks like two, or with fewer than 5000 localizations. Expect none for most movies. A missing estimate says nothing about
+when molecules differ in brightness by more than about 45 %, since a bright one then looks like two, or by less than about 7 %, which the model does not cover, or with fewer than 5000 localizations. Expect none for most movies. A missing estimate says nothing about
 how many doubles there are, and is no reason to leave the filter out.
 
 The legacy `:tail` method takes the ratio of bright-tail mass above
@@ -128,7 +128,7 @@ tail to doubles); it is kept for comparison.
 | `rate_percentile` | `0.95` | per-bin percentile taken as the single-emitter rate; higher = more permissive. Below one minus the share of doubles expected |
 | `estimate_p2` | `true` | also estimate the double-emitter fraction p₂ (info only) |
 | `p2_method` | `:mixture` | p₂ estimator: `:mixture` (mixture fit, given only when its model describes the counts; default) or `:tail` (legacy tail ratio, biased high) |
-| `p2_tail_threshold`, `p2_n_bins` | `1.0`, `200` | tail threshold τ (units of λ) for `:tail` and the tail diagnostics; histogram bins for the estimators |
+| `p2_tail_threshold`, `p2_n_bins` | `1.0`, `200` | tail threshold τ (units of λ) for `:tail` and the tail diagnostics; histogram bins of the mixture fit |
 
 ```julia
 (filtered, info) = analyze(smld,
@@ -149,7 +149,7 @@ info.info.p2_estimate    # estimated double-emitter fraction (or nothing)
 | `field_fit_r2` | goodness of the field fit |
 | `p2_estimate` | estimated fraction of double-emitter events, or `nothing` when the counts do not support an estimate |
 | `p2_misfit` | misfit of the model behind the estimate, about 1 when it describes the counts |
-| `p2_tail_obs`, `p2_tail_f2` | observed vs. modeled bright-tail mass |
+| `p2_tail_obs`, `p2_tail_f2` | share of the localizations at or above the tail threshold, and of the sums of two of them |
 
 Sanity checks: `field_fit_r2` should be high for a clean `:gaussian` fit — if it
 is poor, the beam assumption may not hold and `:uniform` is the safer choice. When molecules are unequally

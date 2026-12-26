@@ -84,7 +84,7 @@ function crosscorr_step(
 
     v >= Verbosity.PROGRESS && any(>(0), left_out) &&
         @info "  localizations outside the field that both cameras see left out: $(left_out[1]) in $label_a, $(left_out[2]) in $label_b"
-    v >= Verbosity.PROGRESS && @info "  -> g(r) computed: $(length(r)) bins, peak=$(round(maximum(g; init = 0.0), digits = 2)) ($(round(t, digits = 2))s)"
+    v >= Verbosity.PROGRESS && @info "  -> g(r) computed: $(length(r)) bins, peak=$(round(first(_crosscorr_peak(r, g)), digits = 2)) ($(round(t, digits = 2))s)"
 
     info = CrossCorrInfo(r, g, n_a, n_b, area, cfg.r_max, cfg.dr, label_a, label_b, t)
     return (smlds, info)
@@ -94,7 +94,7 @@ _step_summary(info::CrossCorrInfo) = Dict{Symbol, Any}(
     :n_a => info.n_a,
     :n_b => info.n_b,
     :n_bins => length(info.r),
-    :peak_g => round(maximum(info.g; init = 0.0), digits = 3),
+    :peak_g => isempty(info.g) ? 0.0 : round(first(_crosscorr_peak(info.r, info.g)), digits = 3),
     :channel_a => info.channel_a,
     :channel_b => info.channel_b,
 )
@@ -147,7 +147,8 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
     # Bin edges — use dr as the step so the pair-counting width (floor(dist/dr)),
     # the annulus areas, and the r_centers all share one width. When r_max is not
     # an integer multiple of dr the last edge (n_bins*dr) extends just past r_max.
-    n_bins = ceil(Int, cfg.r_max / cfg.dr)
+    ratio = cfg.r_max / cfg.dr
+    n_bins = ratio ≈ round(ratio) ? round(Int, ratio) : ceil(Int, ratio)     # 0.07 / 0.01 is a little above 7
     r_edges = range(0.0, step = cfg.dr, length = n_bins + 1)
     r_centers = [(r_edges[i] + r_edges[i + 1]) / 2 for i in 1:n_bins]
     search_radius = last(r_edges)   # = n_bins*dr, the outer edge of the last bin
@@ -169,10 +170,20 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
     counts = zeros(Float64, n_bins)
     density_b = n_b / area
 
+    # A localization with less than 1 % of a circle inside the field, the least weight there is, does not count at that distance: no
+    # weight makes up for what it cannot see. Up to half the field's shorter side a quarter of every circle is inside.
+    far = cfg.edge_correction ? ((searchsortedlast(r_centers, min(x_max - x_min, y_max - y_min) / 2) + 1):n_bins) : (1:0)
+    counted = trues(n_bins)
+    n_counted = fill(n_a, n_bins)
+
     point = zeros(2)   # reused query buffer — avoids a per-emitter [xa, ya] allocation
     for i in 1:n_a
         xa, ya = em_a[i].x, em_a[i].y
         point[1] = xa; point[2] = ya
+        for k in far
+            counted[k] = _ripley_edge_weight(xa, ya, r_centers[k], bounds_b) > 0.01
+            n_counted[k] -= !counted[k]
+        end
         idxs = inrange(tree_b, point, search_radius)
 
         for j in idxs
@@ -183,7 +194,7 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
             # (not a self-pair). It lands in bin 1.
 
             bin = floor(Int, dist / cfg.dr) + 1
-            bin > n_bins && continue
+            (bin > n_bins || !counted[bin]) && continue
 
             if cfg.edge_correction
                 w = _ripley_edge_weight(xa, ya, dist, bounds_b)
@@ -194,14 +205,11 @@ function _compute_crosscorr(smld_a::SMLMCore.BasicSMLD, smld_b::SMLMCore.BasicSM
         end
     end
 
-    # Normalize: g(r) = counts(r) / (n_A * density_B * annulus_area)
+    # Normalize: g(r) = counts(r) / (n_A * density_B * annulus_area). NaN where the field holds no pair that far apart.
     g = zeros(Float64, n_bins)
     for k in 1:n_bins
-        r_inner = r_edges[k]
-        r_outer = r_edges[k + 1]
-        annulus_area = pi * (r_outer^2 - r_inner^2)
-        expected = n_a * density_b * annulus_area
-        g[k] = expected > 0 ? counts[k] / expected : 1.0
+        annulus_area = pi * (r_edges[k + 1]^2 - r_edges[k]^2)
+        g[k] = n_counted[k] > 0 ? counts[k] / (n_counted[k] * density_b * annulus_area) : NaN
     end
 
     return (collect(r_centers), g, area, n_a, n_b)
@@ -212,6 +220,9 @@ _field_bounds(camera) = (extrema(camera.pixel_edges_x)..., extrema(camera.pixel_
 
 # The localizations inside a field, its edges included.
 _in_bounds(emitters, (x_min, x_max, y_min, y_max)) = filter(e -> x_min <= e.x <= x_max && y_min <= e.y <= y_max, emitters)
+
+# The highest g(r) and its distance, without the distances at which nothing could be measured.
+_crosscorr_peak(r, g) = findmax(x -> isnan(x) ? -Inf : x, g) |> ((peak, k),) -> (peak, r[k])
 
 """
     _ripley_edge_weight(x, y, r, bounds) -> Float64
@@ -289,8 +300,7 @@ end
 
 function _write_crosscorr_stats(dir::String, cfg::CrossCorrConfig, info::CrossCorrInfo, left_out::NTuple{2, Int})
     filepath = joinpath(dir, "stats.md")
-    peak_g = maximum(info.g; init = 0.0)
-    peak_r = length(info.g) > 0 ? info.r[argmax(info.g)] : 0.0
+    peak_g, peak_r = isempty(info.g) ? (0.0, 0.0) : _crosscorr_peak(info.r, info.g)
 
     return open(filepath, "w") do io
         println(io, "# Cross-Correlation g(r) Statistics\n")
@@ -312,8 +322,7 @@ function _save_crosscorr_plot(
     )
     isempty(r) && return
 
-    peak_g = maximum(g)
-    peak_r = r[argmax(g)]
+    peak_g, peak_r = _crosscorr_peak(r, g)
 
     fig = Figure(size = (700, 450))
     ax = Axis(

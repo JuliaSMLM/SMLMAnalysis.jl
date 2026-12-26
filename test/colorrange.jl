@@ -264,6 +264,14 @@ end
     p = _check_quality_panels(es, cfg)[:pvalue]
     @test shaded(p.series[1], p.edges) + p.series[1].invalid == removed(cfg) == 50 + 6 + 4
     @test occursin("4 with NaN rejected", SMLMAnalysis._panel_note(p))
+    # Without a limit on p too, a pile of p = 0 or of very small values stands in the first bar. They were not drawn, and the bars looked perfect.
+    for small in (0.0, 1.0e-6, 1.0e-200)
+        pile = [_fit2d(pvalue = i <= 100 ? small : (i - 100) / 9900, i = i) for i in 1:10_000]
+        p = _check_quality_panels(pile, FilterConfig())[:pvalue]
+        @test p.view[1] <= -4 && sum(p.series[1].counts) == 10_000
+        @test maximum(p.series[1].counts[1:2]) >= 100
+        _check_quality_figure(pile, FilterConfig())
+    end
     # The precision lower bound (on max(σx, σy)) is a dashed line, the upper bound shaded.
     p = _check_quality_panels(es, FilterConfig(precision = (0.01, 0.02)))[:precision]
     @test all(s -> s.dashed == [10.0] && s.lines == [20.0], p.series)

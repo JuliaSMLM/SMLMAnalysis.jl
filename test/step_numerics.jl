@@ -228,6 +228,62 @@ end
     end
 end
 
+@testset "Bleaching fit gives a fast decay its half-life" begin
+    # A fit to the smoothed counts made these 2.9, 1.6 and 1.2 times too long, with R² above 0.9.
+    rng = MersenneTwister(4)
+    for half_life in (10, 25, 50, 200), n in (500, 2000)
+        fits = [SMLMAnalysis._estimate_bleaching_rate([rand(rng, SMLMAnalysis.Poisson(5 + 100 * 2.0^(-t / half_life))) for t in 1:n]) for _ in 1:12]
+        @test all(!isnothing, fits)
+        @test median(f.half_life for f in fits) ≈ half_life rtol = 0.1
+        @test all(f -> f.r_squared > 0.9, fits)
+    end
+end
+
+@testset "Bleaching fit reports no half-life without a decay" begin
+    rng = MersenneTwister(5)
+    half_lives(movies) = count(!isnothing, SMLMAnalysis._estimate_bleaching_rate.(movies))
+    # Constant counts, of molecules that are on for one frame and for five in a row, which scatter more: 6 to 13 of 100 got a half-life.
+    for level in (1, 20, 500)
+        @test half_lives([[rand(rng, SMLMAnalysis.Poisson(level)) for _ in 1:500] for _ in 1:100]) <= 1
+    end
+    five(level) = (starts = [rand(rng, SMLMAnalysis.Poisson(level / 5)) for _ in 1:504]; [sum(view(starts, t:(t + 4))) for t in 1:500])
+    @test half_lives([five(20) for _ in 1:100]) <= 3
+    # One bright frame does not tell a rate: "0.0 frames" was reported.
+    @test half_lives([[300; [rand(rng, SMLMAnalysis.Poisson(2)) for _ in 1:499]] for _ in 1:20]) == 0
+end
+
+@testset "the residual figure has every dataset" begin
+    # Rounding left the last of 8, 15, 24, … datasets out, and above 40 neighbors shared a value.
+    for n in (2, 8, 15, 24, 40, 41, 100)
+        dataset = repeat(1:n; inner = 3)
+        @test SMLMAnalysis._mean_by_dataset(dataset, [d == n ? 100.0 : 0.0 for d in dataset]) == (1:n, [zeros(n - 1); 100.0])
+    end
+    @test SMLMAnalysis._mean_by_dataset([5, 2, 5], [1.0, 7.0, 3.0]) == ([2, 5], [7.0, 2.0])
+    @test last(SMLMAnalysis._bin_residuals(repeat(1.0:8.0; inner = 200), repeat([zeros(7); 100.0]; inner = 200); nbins = 8)[3]) == 100.0
+end
+
+@testset "the shift figure's lines hold the shifts of a movie that bleaches" begin
+    # Without motion 95 % of the shifts lie within 2 σ, also at the end, where few molecules are left. A single σ for the whole movie held 80 %.
+    rng = MersenneTwister(6)
+    σ, id = 0.01, 0
+    emitters = SMLMAnalysis.Emitter2DFit{Float64}[]
+    for t in 1:1500, _ in 1:rand(rng, SMLMAnalysis.Poisson(3 + 20 * 2.0^(-t / 500)))
+        id += 1
+        append!(emitters, [SMLMAnalysis.Emitter2DFit{Float64}(1 + σ * randn(rng), 1 + 2σ * randn(rng), 1000.0, 5.0, σ, 2σ, 10.0, 1.0; frame = t + k, dataset = 2, track_id = id) for k in 0:1])
+    end
+    smld = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(32, 32, 0.1), 1501, 2, Dict{String, Any}())
+    shifts = SMLMAnalysis._linked_shifts(smld)
+    @test collect(keys(shifts)) == [2]
+    d = shifts[2]
+    @test first(d.gframes) == 1502
+    inside(x, σ, part, k = 1.0) = mean(abs.(x[part]) .<= SMLMAnalysis._shift_limit(σ, k)[part])
+    for part in (1:375, 1125:length(d.dx)), (x, s) in ((d.dx, d.σ_dx), (d.dy, d.σ_dy))
+        @test 0.91 < inside(x, s, part) < 0.985
+    end
+    # Fits whose uncertainties are half the true ones: the calibration's scale makes up for it.
+    @test inside(d.dx, d.σ_dx ./ 2, 1:375) < 0.8 && inside(d.dx, d.σ_dx ./ 2, 1:375, 2.0) == inside(d.dx, d.σ_dx, 1:375)
+end
+
 @testset "Bleaching fit counts frames without a localization" begin
     # Poisson counts from 2*exp(-t/2000) with no offset: most frames hold no localization.
     # Leaving the empty frames out gave an offset near 1 and an amplitude near 1.2.

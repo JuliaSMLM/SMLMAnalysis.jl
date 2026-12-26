@@ -174,6 +174,25 @@ end
     @test all(kept[(end - 9):end]) && !all(kept)
 end
 
+@testset "a dataset without a fit has a place in the widths of the report" begin
+    fit(dataset, i) = SA.GaussMLE.Emitter2DFitSigma{Float64}(5.0, 5.0, 1000.0, 5.0, WIDTH, 0.01, 0.01, 0.0, 30.0, 1.0, 0.002, 0.5, i, dataset, 0, i)
+    smld = SA.BasicSMLD([fit(2, i) for i in 1:20], IdealCamera(PIXELS, PIXELS, 0.1), 20, 3, Dict{String, Any}())
+    @test isequal(SA._width_stats(smld, [20, 20, 20], WIDTH).usual_width, [NaN, WIDTH, NaN])
+end
+
+@testset "a dataset with one of its two widths not found is kept whole" begin
+    fit(x, y, dataset, i) = SA.GaussMLE.Emitter2DFitSigmaXY{Float64}(
+        5.0, 5.0, 1000.0, 5.0, x[1], y[1], 0.01, 0.01, 0.0, 30.0, 1.0, x[2], y[2], 0.5, i, dataset, 0, i
+    )
+    known, unknown, wide = (0.13, 0.002), (0.13, 0.02), (0.18, 0.002)    # a width and its error
+    # 20 molecules and one wide fit in each dataset: 1 lacks the width along y, 2 the one along x, 3 none.
+    emitters = [fit(i > 20 && a == known ? wide : a, i > 20 && b == known ? wide : b, d, i) for (d, (a, b)) in enumerate([(known, unknown), (unknown, known), (known, known)]) for i in 1:21]
+    smld = SA.BasicSMLD(emitters, IdealCamera(PIXELS, PIXELS, 0.1), 21, 3, Dict{String, Any}(SA._SET_WIDTH_KEY => WIDTH))
+    @test occursin(r"not found in 2 of 3 dataset\(s\) \(1, 2\)\..*keeps every fit", only(_warnings(() -> @test _kept(smld, SINGLE) == [trues(62); false])))
+    # A given width needs no measurement, so it drops the wide fit of each dataset.
+    @test _kept(smld, FilterConfig(psf_sigma = WIDTH)) == repeat([trues(20); false], 3)
+end
+
 @testset "the wrong fits do not set the usual width" begin
     # 20 to 30 wide fits of a bright edge in every frame, one or two molecules. The molecules lie at
     # least 1 µm inside it: closer, the uneven background widens the spot of a single one too.

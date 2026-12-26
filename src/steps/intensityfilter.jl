@@ -493,39 +493,14 @@ end
 """
     _p2_tail_masses(normalized, cfg) -> (tail_obs, tail_f2)
 
-Diagnostic tail masses at `τ = cfg.p2_tail_threshold`: the observed mass above τ and
-the self-convolution (double-emitter) mass above τ, using a `[0, p99.5]` histogram with
-`cfg.p2_n_bins` bins. These populate `IntensityFilterInfo` and back the legacy `:tail`
-estimator. Returns `(nothing, nothing)` on failure.
+Shares at or above `τ = cfg.p2_tail_threshold`: of the localizations, and of all sums of two of them, which stand for
+two molecules. These populate `IntensityFilterInfo` and back the legacy `:tail` estimator.
 """
 function _p2_tail_masses(normalized, cfg::IntensityFilterConfig)
-    upper = quantile(normalized, 0.995)
-    upper <= 0 && return (nothing, nothing)
-
-    n_bins = cfg.p2_n_bins
-    bin_width = upper / n_bins
-    τ = cfg.p2_tail_threshold
-
-    h = zeros(Float64, n_bins)
-    n_in_range = 0
-    for v in normalized
-        if 0 <= v < upper
-            idx = clamp(floor(Int, v / bin_width) + 1, 1, n_bins)
-            h[idx] += 1.0
-            n_in_range += 1
-        end
-    end
-    n_in_range == 0 && return (nothing, nothing)
-    h ./= n_in_range
-
-    f2 = _convolve_1d(h)
-
-    τ_bin = clamp(floor(Int, τ / bin_width) + 1, 1, n_bins)
-    tail_obs = sum(h[τ_bin:end])
-    τ_bin_f2 = clamp(floor(Int, τ / bin_width) + 1, 1, length(f2))
-    tail_f2 = sum(f2[τ_bin_f2:end])
-
-    return (tail_obs, tail_f2)
+    τ, n = cfg.p2_tail_threshold, length(normalized)
+    x = sort(normalized)
+    above(v) = n - searchsortedfirst(x, v) + 1
+    return (above(τ) / n, sum(v -> above(τ - v) / n, x) / n)
 end
 
 """
