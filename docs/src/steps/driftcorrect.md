@@ -52,9 +52,7 @@ SMLMDriftCorrection documentation.
 [Multi-Dataset](@ref "Multi-Dataset Acquisitions")):
 
 - **`:continuous`** — one long, uninterrupted movie. Split a long acquisition
-  into chunks (`chunk_frames`), see [Choosing degree and chunks](@ref). With SMLMDriftCorrection 0.2.10, chunks need
-  [frame connection](@ref "Frame Connection") first: they throw on single fits, whose type
-  carries a PSF width or p-value.
+  into chunks (`chunk_frames`), see [Choosing degree and chunks](@ref).
 
   ```julia
   DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500)
@@ -112,13 +110,13 @@ if that leaves at least 500 localizations in every chunk; the last one of a movi
   with 300 to 600 localizations it left 2 to 3 nm (median) of a drift that is straight or turns a few times, where degree 3 left up to 10 nm and degree 1 up to 35 nm; the worst movie was 18 nm off. Of waves it left 20 nm, and 118 nm in the worst movie. Chunks of 2,500 frames
   ended more than 100 nm off in 14 of 18 fits with 600 to 1,000 localizations. For a drift known to be straight take degree 1.
 - **With fewer than 300 localizations** the drift cannot be measured from them.
-- **3D localizations** cannot go through frame connection, and with SMLMDriftCorrection 0.2.10 they cannot be corrected in chunks either. Use one polynomial over the whole movie.
+- **3D localizations** cannot go through frame connection, so correct the single fits. Chunks need much memory on a wide field: about 10 to 16 GB for a field 15 µm wide and
+  0.6 µm deep, 70 to 80 GB for one 49 µm wide, however few the localizations are. Without that memory use one polynomial over the whole movie.
 
 **Trying several settings.** With at least 2,000 localizations after frame connection, the setting with the lowest `entropy` is within 1 nm of the best one you try, among degrees up to 12 on the
 whole movie and chunks of at least 500 localizations. With fewer, the entropy favors settings that follow noise: do not choose by it. Compare runs on the same localizations with the same `maxn` only.
 
-These numbers are from simulated movies, corrected with the version of SMLMDriftCorrection that follows 0.2.10; those for degree 5 with a prototype of its fit. The entropy of that version counts each localization's own term, so the rule for the entropy
-is not checked for 0.2.10.
+These numbers are from simulated movies, corrected with development versions of SMLMDriftCorrection 0.2.11; those for degree 5 with a prototype of its fit.
 
 ## Output & interpretation
 
@@ -144,6 +142,13 @@ acquisition; the `drift_trajectory.png` should look like a smooth wander, not
 noise. The step **warns** (at `PROGRESS`) when these shifts exceed
 ~500 nm. Between chunks they are accumulated drift, or a chunk with few localizations that was laid on the wrong structure; between datasets it is usually a sign the wrong `dataset_mode` was chosen (e.g.
 `:registered` on data acquired as one continuous movie).
+
+The correction also compares stretches of the corrected data with all the rest. It warns when one lies beside the rest, because the polynomial does not follow the drift or the stage jumped, and when
+the data cannot tell, for example with fewer than 200 localizations in a dataset or chunk. It finds many wrong corrections, not all.
+
+In `:registered` another warning names datasets that "bring no more of their sites within 30 nm of the other datasets than chance does".
+Nothing in the data then shows that their shifts are right, and they can be micrometers off: their molecules hardly return in the other datasets,
+or the stage was somewhere else. Three or more beads that are seen in every dataset are enough to align them.
 
 ## Notes & caveats
 

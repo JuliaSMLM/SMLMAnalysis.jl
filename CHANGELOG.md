@@ -23,7 +23,7 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
 - **Fits outside the camera** are dropped.
 - **Several MIC files** in one run are fitted each with its own calibration. Photon numbers of 0.2.0 are wrong for the files whose gain differs from the first one's.
 - **Frame connection** (SMLMFrameConnection 0.4) decides links by what the data show, so tracks change in every data set. With its calibration on it gives larger uncertainties than versions before 0.3.5 where those of the fits are too small.
-- **Drift correction** can give other shifts between registered datasets.
+- **Drift correction** (SMLMDriftCorrection 0.2.11): run it again for samples whose sites are seen many times (DNA-PAINT, DNA rulers), for datasets with about 1,000 localizations or fewer, and for registered datasets that share only a few beads. Earlier versions could be tens to hundreds of nanometers off there, without a sign. The new version finds many wrong corrections itself and warns, but not all.
 - **The intensity filter** gives no estimate of the share of doubles where its model does not describe the data. The localizations it keeps are the same.
 - **The density filter** with `min_neighbors = :auto`, its default, keeps many more molecules.
 - **Cross-correlation** of cameras that see different fields is 1 for unrelated channels. It was 0.25 to 0.5 where the first camera saw more than the second, and up to 1.3 where it saw less.
@@ -70,7 +70,7 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
   as far as their uncertainties say: set it again. The GaussMLE change log lists the rest.
 - Requires SMLMBaGoL 0.5 (was 0.4). `BaGoLConfig` has the same settings. Two kinds of analysis now stop at this step with an error. One is an analysis of localizations with a z position, whose groups 0.4
   did not make right: leave the step out. The other is a run with `se_adjust = :auto`, the default, whose localizations scatter by about 8 nm or more beyond their uncertainties, which cannot be told from molecules
-  that lie very close together: measure the extra error on molecules that lie well apart and give it as a number in µm, or pass `0.0`. The search for the extra error is much faster when molecules blink many times:
+  that lie very close together: measure the extra error on molecules that lie well apart and give it as a number in µm, or pass `0.0`. In a field with too few localizations to measure it the step warns and goes on with 8 nm. The search for the extra error is much faster when molecules blink many times:
   with 96 simulated molecules of about 100 blinks each a run took 35 to 50 s and found 96, where 0.4 had not finished after 15 minutes on one thread.
 - `IntensityFilterConfig`: `p2_estimate` is `nothing` unless the model behind it describes the photon counts and
   there are at least 5000 localizations of molecules that do not differ too much in brightness. The model takes the counts of single molecules for a Gamma distribution; for
@@ -121,7 +121,7 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
 - `DetectFitConfig` now throws `ArgumentError` when `camera` is given together with
   `pixel_size` or `qe != 1.0`. Those values were ignored before; build the camera with
   `build_camera_from_mic_h5(path; pixel_size, qe)` instead.
-- Requires SMLMFrameConnection 0.4 (was 0.3) and SMLMDriftCorrection 0.2.10 (was 0.2.9),
+- Requires SMLMFrameConnection 0.4 (was 0.3) and SMLMDriftCorrection 0.2.11 (was 0.2.9),
   whose reports the documentation describes. Results change with them:
   - Frame connection decides links by what the data show, not by fitted rates, so tracks change in every data set. In its simulations of localizations fewer blinks are split into several tracks and,
     in dense data, fewer neighbors are joined; in a dense movie that is detected and fitted both stay about the same, because overlapping images cut the blinks. The log warns when linked localizations scatter 1.3 or more times as far as their uncertainties allow.
@@ -132,8 +132,11 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
     localizations scattered 1.3 times wider than their reported uncertainty, plus 5 nm of
     motion, the mean combined uncertainty goes from 5.1 to 6.5 nm. Uncertainties that were
     already right stay as they were.
-  - Drift correction aligns registered datasets by a different overlap score, so
-    inter-dataset shifts can differ (see its release notes).
+  - Drift correction counts each localization's own term in the score of its fit. Without it the drift could come out wrong by tens to hundreds of nanometers where sites are seen many times
+    and a few localizations, such as false ones, have no neighbor.
+  - Drift correction aligns registered datasets by a different overlap score, so shifts between datasets can differ, and finds the shifts of datasets that share only a few beads. It warns when nothing in the
+    data shows that a shift is right, and when stretches of the corrected data lie beside the rest.
+  - Drift correction in chunks also takes single fits and 3D localizations; it stopped with an error on them.
 
 ### Fixed
 

@@ -129,6 +129,7 @@ underestimated upstream.
 - **`se_adjust = :auto` can stop the run.** It looks for an extra error below 8 nm. When it finds none there, it stops with an error, because it cannot tell a
   larger one from molecules that lie closer together than their localization errors. Then measure the extra error on molecules that lie well apart, with
   `SMLMAnalysis.SMLMBaGoL.estimate_se_adjust(smld; g_start_um = 0.03)`, and give it as a number in µm, `se_adjust = 0.012` for 12 nm; or pass `0.0` for none.
+  In a field with too few localizations to measure it, the step warns and goes on with 8 nm (`tau_um` is then exactly 0.008).
 - **It is expensive.** BaGoL runs a full MCMC chain; this is the costliest step
   and is checkpointed by default. Large datasets are partitioned automatically and
   run in parallel — start Julia with `-t auto`.
