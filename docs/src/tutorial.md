@@ -209,7 +209,7 @@ DensityFilterConfig(
 ### Neighbor histogram
 
 The step's figure shows how many neighbors the positions have, with the limit. After frame connection a position is one blink, so `min_neighbors = 1` keeps nearly every molecule that blinked at least twice (98 % of those that blinked exactly twice, if the position errors are right), and drops those seen once: leave this step out to count molecules. The
-default, `min_neighbors = :auto`, looks for a valley in this histogram and can drop most molecules; see [Density Filter](@ref "Density Filter").
+default, `min_neighbors = :auto`, finds the limit from the neighbors that random places have; see [Density Filter](@ref "Density Filter").
 
 ![Neighbor histogram](assets/neighbor_histogram.png)
 

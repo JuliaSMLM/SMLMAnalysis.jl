@@ -139,8 +139,14 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - The quick start, the tutorial and the examples no longer set `precision = (0.0, 0.007)`. It removed dim molecules, and at the
   edge of the image, where only part of a spot is seen and the position is less certain, bright ones too. The filter's page explains this, and how
   to drop beads.
-- The tutorial and the examples give the density filter's `min_neighbors`. The default, `:auto`, can drop most molecules when they were seen different
-  numbers of times; the filter's page now warns of it.
+- **The density filter with `min_neighbors = :auto`, the default, no longer drops most molecules.** It looked for a valley in the histogram of neighbor
+  counts and took the molecule seen most often for the clustered population: in simulated movies of blinking molecules it removed up to 98 % of
+  their localizations. It now compares with the neighbors that random places in the field have, where false localizations fall, and removes at most
+  1 % beyond what these explain; when nothing tells the two apart, it warns and keeps everything (threshold 0). `stats.md` gives the share of false
+  localizations. Results with `:auto` change; a number for `min_neighbors` does what it did.
+- `CrossCorrConfig` with cameras that see different fields gives g(r) = 1 for unrelated channels. It counted localizations of the first channel where the second
+  camera does not look, so that unrelated channels read 0.25 to 0.5 at every distance, as if they avoided each other. Equal fields give the same result as before. `CrossCorrInfo.area` is the
+  field of the second channel's camera.
 - The guide corrects the drift of one long movie with `degree = 3` in chunks of 2500 frames; `degree = 2` over the whole movie left
   tens of nanometers in simulated movies. The drift page says how many localizations chunks need, and when the entropy can choose between
   settings.

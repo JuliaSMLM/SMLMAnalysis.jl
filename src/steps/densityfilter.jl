@@ -9,13 +9,13 @@ Density-based filtering that removes isolated localizations lacking nearby neigh
 
 # Keywords
 - `n_sigma`: Search radius in localization uncertainty units (default: 2.0)
-- `min_neighbors`: Minimum neighbor count. `:auto` uses valley detection between
-  isolated and clustered populations (default: `:auto`). If the rightmost peak is
-  at four neighbors or fewer, warns and keeps emitters with at least one neighbor.
+- `min_neighbors`: Minimum neighbor count. `:auto` (default) takes the largest limit that removes hardly more than false
+  localizations explain, which fall on random places: the step counts the neighbors at random places in the camera's
+  field. When most localizations look like that, it warns and keeps everything.
 """
 @kwdef struct DensityFilterConfig <: SMLMCore.AbstractSMLMConfig
     n_sigma::Float64 = 2.0
-    min_neighbors::Union{Int, Symbol} = :auto  # :auto uses valley detection (see _valley_threshold)
+    min_neighbors::Union{Int, Symbol} = :auto  # :auto counts neighbors at random places (see _chance_limit)
 
     function DensityFilterConfig(n_sigma, min_neighbors)
         threshold = min_neighbors isa Real ? Int(min_neighbors) : min_neighbors
@@ -52,12 +52,12 @@ function densityfilter_step(
     v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg))" n_sigma = cfg.n_sigma min_neighbors = cfg.min_neighbors
 
     n_before = length(smld.emitters)
-    t = @elapsed (filtered, neighbor_counts, threshold) = _filter_by_density(smld, cfg)
+    t = @elapsed (filtered, neighbor_counts, threshold, chance) = _filter_by_density(smld, cfg)
     n_after = length(filtered.emitters)
     n_rejected = n_before - n_after
 
     if dir !== nothing
-        _save_densityfilter_outputs!(dir, cfg, v, t, neighbor_counts, threshold, n_before, n_after)
+        _save_densityfilter_outputs!(dir, cfg, v, t, neighbor_counts, threshold, n_before, n_after, chance)
     end
 
     v >= Verbosity.PROGRESS && @info "  → $n_rejected rejected (threshold=$threshold) ($(round(t, digits = 2))s)"
@@ -98,7 +98,7 @@ function _filter_by_density(smld::BasicSMLD, cfg::DensityFilterConfig)
     emitters = smld.emitters
     n = length(emitters)
 
-    n == 0 && return smld, Int[], 0
+    n == 0 && return smld, Int[], 0, nothing
 
     _require_finite("densityfilter", emitters, (:x, :y, :σ_x, :σ_y))
 
@@ -122,29 +122,14 @@ function _filter_by_density(smld::BasicSMLD, cfg::DensityFilterConfig)
     end
     tree = KDTree(coords)
 
-    neighbor_counts = zeros(Int, n)
-    for i in 1:n
-        # Per-point radius n_sigma*sqrt(σ[i]^2 + max_σ^2) is an exact upper bound for
-        # the pair test `dist < n_sigma*sqrt(σ[i]^2 + σ[j]^2)` below (σ[j] <= max_σ for
-        # every j), so this changes nothing about which pairs pass the neighbour test —
-        # only how tightly the KD-tree query is bounded per point instead of globally.
-        radius_i = n_sigma * sqrt(σ[i]^2 + max_σ^2)
-        # Query with a column view of the coords the tree was built from — avoids
-        # allocating a fresh [x, y] vector for every emitter in the hot loop.
-        candidates = inrange(tree, view(coords, :, i), radius_i)
+    neighbor_counts = [_count_neighbors(tree, coords, σ, max_σ, n_sigma, view(coords, :, i), σ[i]) - 1 for i in 1:n]   # without itself
 
-        for j in candidates
-            j == i && continue
-            dist = sqrt((emitters[i].x - emitters[j].x)^2 + (emitters[i].y - emitters[j].y)^2)
-            σ_combined = sqrt(σ[i]^2 + σ[j]^2)
-            if dist < n_sigma * σ_combined
-                neighbor_counts[i] += 1
-            end
-        end
-    end
-
-    threshold = if cfg.min_neighbors == :auto
-        _valley_threshold(neighbor_counts)
+    chance = nothing
+    threshold = if cfg.min_neighbors === :auto
+        at_random = _neighbors_at_random_places(smld.camera, tree, coords, σ, max_σ, n_sigma)
+        limit, false_share = _chance_limit(neighbor_counts, at_random)
+        chance = (; at_random, false_share)
+        limit
     else
         cfg.min_neighbors
     end
@@ -152,116 +137,89 @@ function _filter_by_density(smld::BasicSMLD, cfg::DensityFilterConfig)
     keep = neighbor_counts .>= threshold
     filtered = emitters[keep]
 
-    return BasicSMLD(filtered, smld.camera, smld.n_frames, smld.n_datasets, smld.metadata), neighbor_counts, threshold
+    return BasicSMLD(filtered, smld.camera, smld.n_frames, smld.n_datasets, smld.metadata), neighbor_counts, threshold, chance
 end
 
+# Localizations closer to `place` than n_sigma combined uncertainties, `place` having the uncertainty `σ_place`.
+function _count_neighbors(tree, coords, σ, max_σ, n_sigma, place, σ_place)
+    # n_sigma * sqrt(σ_place^2 + max_σ^2) bounds the radius of every pair, so this changes nothing about which pass.
+    candidates = inrange(tree, place, n_sigma * sqrt(σ_place^2 + max_σ^2))
+    return count(j -> hypot(place[1] - coords[1, j], place[2] - coords[2, j]) < n_sigma * sqrt(σ_place^2 + σ[j]^2), candidates)
+end
+
+const _N_RANDOM_PLACES = 20_000
+
+# Neighbors that a localization would have at places spread evenly over the camera's field, with the uncertainties of the
+# data. The places are a fixed sequence (additive recurrence with irrational steps), so that a run can be repeated.
+function _neighbors_at_random_places(camera, tree, coords, σ, max_σ, n_sigma)
+    x_min, x_max = extrema(camera.pixel_edges_x)
+    y_min, y_max = extrema(camera.pixel_edges_y)
+    return map(1:_N_RANDOM_PLACES) do i
+        place = [x_min + (x_max - x_min) * mod(i * 0.7548776662466927, 1), y_min + (y_max - y_min) * mod(i * 0.5698402909980532, 1)]
+        _count_neighbors(tree, coords, σ, max_σ, n_sigma, place, σ[mod1(i * 7919, length(σ))])
+    end
+end
+
+# Share of the localizations that the limit may remove beyond what false localizations explain.
+const _EXTRA_LOSS = 0.01
+# Above this share of localizations that look like random places, nothing tells molecules from false localizations.
+const _MOST_FALSE = 0.8
+
 """
-Find threshold using valley detection between isolated (low neighbors) and clustered (high neighbors).
+    _chance_limit(counts, at_random) -> (limit, false_share)
 
-Algorithm:
-1. Build and smooth histogram
-2. Find rightmost significant peak (clustered population)
-3. Find local minimum (valley) between origin and that peak
-4. If no clear valley (unimodal), use heuristics based on peak position
+The neighbor limit of `min_neighbors = :auto`. `counts` are the neighbors of each localization, `at_random` those that a
+localization at a random place would have.
+
+A false localization falls on a random place. With P(k) the share that has fewer than k neighbors, the false share is
+at most f = min P_counts(k) / P_random(k) over k. A limit k then removes f P_random(k) of the data that false localizations
+explain, and P_counts(k) - f P_random(k) that they do not. The largest limit for which the second is at most
+$(round(Int, 100 * _EXTRA_LOSS)) % is taken. When f is above $(round(Int, 100 * _MOST_FALSE)) %, the limit is 0: evenly spread
+molecules seen once look the same as false localizations.
 """
-function _valley_threshold(counts::Vector{Int})
-    isempty(counts) && return 1
+function _chance_limit(counts::Vector{Int}, at_random::Vector{Int})
+    # data[k] and random[k]: the shares with fewer than k neighbors
+    top = maximum(counts) + 1
+    data, random = _shares_below(counts, top), _shares_below(at_random, top)
+    # Only limits below which enough random places lie to tell their share
+    false_share = minimum((data[k] / random[k] for k in 1:top if random[k] > 0.05); init = 1.0)
+    if false_share > _MOST_FALSE
+        @warn "Most localizations have as few neighbors as random places have, so false ones cannot be told from molecules; keeping all. Set min_neighbors to filter"
+        return 0, false_share
+    end
+    # Both shares grow with k, but their difference need not: stop at the first limit that takes too much.
+    limit = 0
+    for k in 1:top
+        data[k] - false_share * random[k] > _EXTRA_LOSS && break
+        limit = k
+    end
+    return limit, false_share
+end
 
-    max_count = maximum(counts)
-    max_count == 0 && return 1
-
-    # Build histogram
-    hist = zeros(Int, max_count + 1)
+# Share of `counts` below k, for k from 1 to `top`.
+function _shares_below(counts::Vector{Int}, top::Int)
+    bins = zeros(Int, top)
     for c in counts
-        hist[c + 1] += 1
+        c < top && (bins[c + 1] += 1)
     end
-
-    # Smooth histogram with simple moving average (window=3)
-    smoothed = Float64.(hist)
-    for i in 2:(length(hist) - 1)
-        smoothed[i] = (hist[i - 1] + hist[i] + hist[i + 1]) / 3
-    end
-
-    # Find the rightmost significant peak (clustered population):
-    # a local maximum whose value is >= 5% of the max histogram value.
-    peak_threshold = 0.05 * maximum(smoothed)
-    rightmost_peak_idx = _rightmost_significant_peak(smoothed, peak_threshold)
-
-    # A peak at four neighbors or fewer gives no separate clustered population.
-    # Reject only zero-neighbor emitters rather than cutting through that population.
-    if rightmost_peak_idx <= 5
-        @warn "Neighbor distribution peaks at low values - no separate clustered population; keeping emitters with >= 1 neighbor"
-        return 1
-    end
-
-    # Find valley (local minimum) between origin and the peak
-    # Search from bin 1 to peak
-    valley_idx = 1
-    valley_val = smoothed[1]
-
-    for i in 2:rightmost_peak_idx
-        if smoothed[i] < valley_val
-            valley_val = smoothed[i]
-            valley_idx = i
-        end
-    end
-
-    # Check if this is a real valley (bimodal) or just monotonic (unimodal)
-    # Bimodal: valley should be significantly lower than both sides
-    left_max = maximum(smoothed[1:valley_idx])
-    right_max = maximum(smoothed[valley_idx:rightmost_peak_idx])
-
-    # Valley is significant if it's below 70% of both adjacent maxima
-    is_bimodal = valley_val < 0.7 * left_max && valley_val < 0.7 * right_max
-
-    if is_bimodal
-        # Clear valley found - use it as threshold
-        return valley_idx - 1  # Convert to neighbor count (0-indexed)
-    else
-        # Unimodal distribution
-        if smoothed[1] > smoothed[rightmost_peak_idx]
-            # Peak at zero - mostly isolated, something may be wrong
-            @warn "Distribution appears unimodal at low neighbor counts"
-            return 3  # Conservative default
-        else
-            # Peak at high values - mostly clustered, little to filter
-            return 1  # Keep almost everything
-        end
-    end
-end
-
-"""
-    _rightmost_significant_peak(smoothed, peak_threshold) -> Int
-
-Index of the rightmost local maximum of `smoothed` (a value ≥ both neighbours,
-with a missing right edge treated as 0) whose height is at least `peak_threshold`.
-Returns 1 if none qualifies. Shared by the valley-threshold search and the
-diagnostic figure so both mark the same peak.
-"""
-function _rightmost_significant_peak(smoothed::AbstractVector{<:Real}, peak_threshold::Real)
-    for i in length(smoothed):-1:3
-        smoothed[i] >= smoothed[i - 1] || continue
-        smoothed[i] >= get(smoothed, i + 1, 0.0) || continue
-        smoothed[i] >= peak_threshold && return i
-    end
-    return 1
+    return cumsum(bins) ./ length(counts)
 end
 
 function _save_densityfilter_outputs!(
         dir::String, cfg::DensityFilterConfig, v::Int, t::Float64,
-        neighbor_counts::Vector{Int}, threshold::Int, n_before::Int, n_after::Int
+        neighbor_counts::Vector{Int}, threshold::Int, n_before::Int, n_after::Int, chance
     )
     mkpath(dir)
     _save_config!(dir, cfg)
     _save_info!(dir, DensityFilterInfo(n_before, n_after, threshold, t))
 
     return if v >= Verbosity.STANDARD
-        _write_densityfilter_stats(dir, cfg, n_before, n_after, threshold, t)
-        _save_densityfilter_figures(dir, neighbor_counts, threshold, cfg)
+        _write_densityfilter_stats(dir, cfg, n_before, n_after, threshold, t, chance)
+        _save_densityfilter_figures(dir, neighbor_counts, threshold, cfg, chance)
     end
 end
 
-function _write_densityfilter_stats(dir, cfg, n_before, n_after, threshold, t)
+function _write_densityfilter_stats(dir, cfg, n_before, n_after, threshold, t, chance)
     n_rejected = n_before - n_after
     pct_rejected = n_before == 0 ? 0.0 : round(100 * n_rejected / n_before, digits = 1)
 
@@ -273,6 +231,9 @@ function _write_densityfilter_stats(dir, cfg, n_before, n_after, threshold, t)
         println(io, "- **Output**: $n_after")
         println(io, "- **Rejected**: $n_rejected ($pct_rejected%)")
         println(io, "- **Threshold**: $threshold neighbors")
+        chance === nothing || println(
+            io, "- **False localizations**: at most $(round(100 * chance.false_share, digits = 1))% of the input, those that have as few neighbors as random places in the field"
+        )
         println(io, "- **Time**: $(round(t, digits = 2))s")
         println(io, "")
         println(io, "## Parameters")
@@ -281,7 +242,7 @@ function _write_densityfilter_stats(dir, cfg, n_before, n_after, threshold, t)
     end
 end
 
-function _save_densityfilter_figures(dir, neighbor_counts, threshold, cfg)
+function _save_densityfilter_figures(dir, neighbor_counts, threshold, cfg, chance)
     isempty(neighbor_counts) && return
 
     # Build histogram for visualization - use actual max, no artificial cap
@@ -291,19 +252,7 @@ function _save_densityfilter_figures(dir, neighbor_counts, threshold, cfg)
         hist_bins[c + 1] += 1
     end
 
-    # Find peak for visualization
-    smoothed = Float64.(hist_bins)
-    for i in 2:(length(hist_bins) - 1)
-        smoothed[i] = (hist_bins[max(1, i - 1)] + hist_bins[i] + hist_bins[min(end, i + 1)]) / 3
-    end
-
-    # Find rightmost significant peak (same routine the threshold uses, so the
-    # marked peak matches the threshold decision).
-    peak_threshold = 0.05 * maximum(smoothed)
-    peak_idx = _rightmost_significant_peak(smoothed, peak_threshold)
-    peak_val = hist_bins[peak_idx]
-
-    method_str = cfg.min_neighbors == :auto ? "auto: valley method" : "manual"
+    method_str = cfg.min_neighbors === :auto ? "automatic" : "manual"
 
     fig = Figure(size = (800, 500))
     ax = Axis(
@@ -316,12 +265,10 @@ function _save_densityfilter_figures(dir, neighbor_counts, threshold, cfg)
     # Draw histogram bars
     barplot!(ax, 0:max_neighbor, hist_bins, color = :steelblue)
 
-    # Draw line from origin to peak (showing valley search region)
-    if cfg.min_neighbors == :auto && peak_idx > 1
-        lines!(
-            ax, [0, peak_idx - 1], [hist_bins[1], peak_val],
-            color = :orange, linewidth = 2, linestyle = :solid, label = "Search region"
-        )
+    # What false localizations at random places would give
+    if chance !== nothing
+        expected = diff([0.0; _shares_below(chance.at_random, max_neighbor + 1)]) .* chance.false_share .* length(neighbor_counts)
+        stairs!(ax, 0:max_neighbor, expected, color = :orange, linewidth = 2, step = :center, label = "False ones, at most")
     end
 
     # Draw threshold
