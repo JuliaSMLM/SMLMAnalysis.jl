@@ -88,6 +88,49 @@ end
     @test info.info.threshold <= mode_count
 end
 
+@testset "Density auto threshold keeps molecules seen different numbers of times" begin
+    rng = MersenneTwister(8)
+    σ = 0.01
+    L = 10.0
+    cam = IdealCamera(100, 100, 0.1)
+    at(x, y) = SMLMAnalysis.Emitter2DFit{Float64}(x, y, 1000.0, 10.0, σ, σ, 30.0, 1.0)
+    # Molecules at `places`, each localized 1, 2, 3, ... times with a mean of `seen`, and false localizations at random
+    function sample(places, seen, false_share, width = L)
+        real_ = [at(x + σ * randn(rng), y + σ * randn(rng)) for (x, y) in places for _ in 1:(1 + floor(Int, (seen - 0.5) * randexp(rng)))]
+        false_ = [at(width * rand(rng), L * rand(rng)) for _ in 1:round(Int, false_share / (1 - false_share) * length(real_))]
+        smld = SMLMAnalysis.BasicSMLD([real_; false_], cam, 1, 1, Dict{String, Any}())
+        kept, info = analyze(smld, DensityFilterConfig(); verbose = Verbosity.SILENT)
+        ids = Set((e.x, e.y) for e in kept.emitters)
+        left(v) = isempty(v) ? 0.0 : count(e -> (e.x, e.y) in ids, v) / length(v)
+        return left(real_), left(false_), info.info.threshold
+    end
+    even(density, width = L) = [(width * rand(rng), L * rand(rng)) for _ in 1:round(Int, density * width * L)]
+    clusters = [(x + 0.05 * randn(rng), y + 0.05 * randn(rng)) for (x, y) in even(0.3) for _ in 1:12]
+    # The valley of the histogram, the rule before, kept 5 % of the molecules in the first case and 3 % in the third.
+    for (places, false_share) in ((even(1.0), 0.0), (even(3.0), 0.2), (clusters, 0.0), (clusters, 0.2))
+        molecules, false_ones, limit = sample(places, 10, false_share)
+        @test molecules > 0.96
+        @test false_ones < 0.15
+        @test limit >= 1
+    end
+    # A cell on a part of the field, with the false localizations on it too
+    molecules, false_ones, _ = sample(even(3.0, 4.0), 10, 0.2, 4.0)
+    @test molecules > 0.96
+    @test false_ones < 0.3
+    # Molecules seen once, spread evenly, look the same as false localizations: keep all, and say so
+    single = SMLMAnalysis.BasicSMLD([at(L * rand(rng), L * rand(rng)) for _ in 1:20_000], cam, 1, 1, Dict{String, Any}())
+    kept, info = @test_logs (:warn, r"cannot be told from molecules; keeping all") match_mode = :any analyze(single, DensityFilterConfig(); verbose = Verbosity.SILENT)
+    @test length(kept.emitters) == 20_000 && info.info.threshold == 0
+    # The report says what it assumed; the same data give the same limit
+    smld = SMLMAnalysis.BasicSMLD([at(x + σ * randn(rng), y + σ * randn(rng)) for (x, y) in even(1.0) for _ in 1:5], cam, 1, 1, Dict{String, Any}())
+    mktempdir() do dir
+        a = analyze(smld, DensityFilterConfig(); outdir = dir, step_number = 1)[2].info.threshold
+        @test a == analyze(smld, DensityFilterConfig(); verbose = Verbosity.SILENT)[2].info.threshold
+        @test occursin(r"- \*\*False localizations\*\*: at most \d+\.\d% of the input", read(joinpath(dir, "01_densityfilter", "stats.md"), String))
+        @test isfile(joinpath(dir, "01_densityfilter", "neighbor_histogram.png"))
+    end
+end
+
 @testset "Filter diagnostics without p-values" begin
     # DEBUG writes every file STANDARD writes and the detailed stats; the STANDARD run is in
     # long/step_numerics.jl.
@@ -350,7 +393,8 @@ end
     )
     function report(cal)
         return mktempdir() do dir
-            SMLMAnalysis._write_frameconnect_stats(dir, FrameConnectConfig(), 100, 60, 0, 0.1, nothing, cal)
+            info = (; n_input = 100, n_combined = 60, n_filtered = 0, uncertainty_scale = 1.4, calibration = cal)
+            SMLMAnalysis._write_frameconnect_stats(dir, FrameConnectConfig(), info, 0.1, 1.7)
             read(joinpath(dir, "stats.md"), String)
         end
     end
@@ -359,6 +403,17 @@ end
     @test occursin("- **Warning**: $moving", report(result(true, moving)))
     @test !occursin("Warning", report(result(true, "")))
     @test occursin("- **Status**: skipped ($moving)", report(result(false, moving)))
+    @test occursin("- **Localizations per track**: mean 1.7\n", report(nothing)) && occursin("1.4 times what their uncertainties allow", report(nothing))
+end
+
+@testset "a failed fit is in no track" begin
+    # Frame connection leaves out a localization with an infinite uncertainty and gives it track_id 0.
+    fit(frame, track_id, σ) = SMLMAnalysis.Emitter2DFit{Float64}(1.0, 1.0, 1000.0, 10.0, σ, σ, 30.0, 1.0; frame, track_id)
+    smld(emitters) = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(32, 32, 0.1), 10, 1)
+    mean_length(emitters) = mktempdir(dir -> SMLMAnalysis._save_frameconnect_figures(dir, (; connected = smld(emitters))))
+    failed = [fit(f, 0, Inf) for f in 1:5]
+    @test mean_length([[fit(1, 1, 0.01), fit(2, 1, 0.01), fit(7, 2, 0.01), fit(8, 2, 0.01)]; failed]) == 2.0
+    @test isnan(mean_length(failed))
 end
 
 @testset "the drift report does not judge a correction by its residual correlation" begin

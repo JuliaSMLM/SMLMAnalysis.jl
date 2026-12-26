@@ -55,7 +55,7 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
 @kwdef struct DetectFitConfig <: SMLMCore.AbstractSMLMConfig
     # Embedded upstream configs
     boxer::SMLMBoxer.BoxerConfig = SMLMBoxer.BoxerConfig(boxsize = 9, psf_sigma = 0.135)
-    fitter::GaussMLEConfig = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20)
+    fitter::GaussMLEConfig = GaussMLEConfig(psf_model = GaussianXYNBS())
 
     # Camera (optional - injected by AnalysisConfig pipeline, required for standalone analyze())
     camera::Union{SMLMCore.AbstractCamera, Nothing} = nothing
@@ -148,8 +148,8 @@ const _NONFINITE_CHECK_FIELDS = (
     _drop_nonfinite_emitters(emitters) -> (kept, n_dropped)
 
 Drop every emitter with a non-finite value (NaN/Inf) in any of `_NONFINITE_CHECK_FIELDS`
-that its concrete type has. GaussMLE can produce non-finite fit results on an
-ill-conditioned ROI; keeping them poisons every downstream step that assumes finite
+that its concrete type has. GaussMLE gives an infinite uncertainty to a fit whose position, width or
+photon number ends at its limit, and non-finite values on an ill-conditioned ROI; keeping them poisons every downstream step that assumes finite
 floats (rendering, filtering, drift correction). Checking a fixed tuple of field names
 via `hasfield`/`getfield` (rather than looping over `fieldnames(typeof(e))` and testing
 `isa AbstractFloat`) lets this constant-fold per concrete emitter type.
@@ -248,8 +248,9 @@ end
 # Fits of single molecules have p-values spread evenly from 0 to 1. Neighbors, a PSF unlike the
 # model and most errors of a calibration lower them. Only images less noisy than the camera model
 # says raise them: with the camera's offset taken for light, or averaged or smoothed. A median above
-# this value, over at least _MIN_NOISE_FITS fits, is worth a warning. Below about 1 photon of
-# background per pixel most pixels hold none, and right fits have such p-values too. Choices.
+# this value, over at least _MIN_NOISE_FITS fits, is worth a warning. Right fits have
+# such p-values too when the background is under the lowest one the fitter takes, 0.01 photons per
+# pixel; the limit of 1 keeps well away from that. Choices.
 const _LOW_NOISE_PVALUE = 0.95
 const _MIN_NOISE_FITS = 50
 const _MIN_NOISE_BACKGROUND = 1.0
@@ -274,8 +275,9 @@ const _HIGH_THRESHOLD = 10.0
 # Photoelectrons. Below about 3 per pixel of background the noise has a longer tail than a Gaussian, and 5 times it lets more noise in.
 const _LEAST_THRESHOLD = 40.0
 
-_read_variance(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.readnoise)^2 : 0.0
-_median_qe(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.qe) : 1.0
+# Of the pixels that are not dead.
+_read_variance(camera) = camera isa SMLMCore.SCMOSCamera ? _usual_value(camera.readnoise)^2 : 0.0
+_median_qe(camera) = camera isa SMLMCore.SCMOSCamera ? _usual_value(camera.qe; above = 0) : 1.0
 
 # How many times the noise `min_photons` is at the median background of the fits, and what 5 times is; `nothing` when the
 # threshold is not set in photons or nothing was fitted. The fitted background is in photoelectrons.
@@ -283,9 +285,9 @@ function _threshold_over_noise(boxer, camera, emitters)
     (boxer.psf_sigma === nothing || isempty(emitters)) && return nothing
     background = max(median(e.bg for e in emitters), 0)
     variance = background + _read_variance(camera)
-    variance > 0 || return nothing
-    width = boxer.psf_sigma / (camera.pixel_edges_x[2] - camera.pixel_edges_x[1])
     qe = _median_qe(camera)
+    variance > 0 && qe > 0 || return nothing
+    width = boxer.psf_sigma / (camera.pixel_edges_x[2] - camera.pixel_edges_x[1])
     one = width * sqrt(variance) / qe / _SPOT_OVER_NOISE       # photons that stand one standard deviation above
     return (; times = boxer.min_photons / one, good = max(_GOOD_THRESHOLD * one, _LEAST_THRESHOLD / qe), background)
 end
@@ -355,6 +357,7 @@ function _detectfit_core(
                 counts_problem = _counts_problem(camera_ds, images, from_file)
                 isempty(counts_problem) || @warn "detectfit: $counts_problem"
             end
+            camera_ds = _mark_stuck_pixels(camera_ds)
 
             v >= Verbosity.PROGRESS && @info "  Dataset $ds: $(size(images)) images"
 
@@ -473,9 +476,10 @@ function _detectfit_core(
     _warn_unequal_frame_counts(frames_per_dataset, v)
 
     emitters, n_nonfinite = _drop_nonfinite_emitters(all_emitters)
-    n_nonfinite > 0 && @warn "detectfit: dropped $n_nonfinite emitter(s) with a non-finite " *
-        "fit result (NaN/Inf in x, y, photons, bg, or σ); check BoxerConfig/GaussMLEConfig " *
-        "or an ill-conditioned ROI."
+    # A few are usual: stats.md counts them. 1 % is a choice.
+    n_nonfinite > max(10, total_fits / 100) && @warn "detectfit: dropped $n_nonfinite of $total_fits fits without a finite result. " *
+        "A fit whose position, width or photon number ends at its limit has an infinite uncertainty. So many of them " *
+        "point to fits of noise, single bright pixels of the camera, or a wrong BoxerConfig boxsize or psf_sigma."
     if isempty(emitters)
         @warn "detectfit: every fit was removed during cleanup ($n_nonfinite non-finite, " *
             "$total_out_of_field outside the camera); returning an empty result."
@@ -593,7 +597,8 @@ function _file_cameras(cfg::DetectFitConfig, paths, first_camera)
     for path in unique(paths)
         path == first_path && continue
         camera, reason = try
-            _camera_from_file(cfg, path), ""
+            c = _camera_from_file(cfg, path)
+            _has_usable_pixel(c) ? (c, "") : (nothing, "none of its pixels has a usable gain")
         catch err
             err isa InterruptException && rethrow()
             nothing, sprint(showerror, err)
@@ -617,13 +622,23 @@ function _file_cameras(cfg::DetectFitConfig, paths, first_camera)
     end
 end
 _n_pixels(camera) = (length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1)
+_has_usable_pixel(c) = any(((g, r),) -> isfinite(g) && g > 0 && isfinite(r) && r > 0, zip(c.gain, c.readnoise))
+
+# A read noise of 0 in a map belongs to a pixel whose counts never changed in the calibration. Detection refuses it, so the pixel is marked dead.
+_mark_stuck_pixels(camera) = camera
+function _mark_stuck_pixels(c::SCMOSCamera{T}) where {T}
+    stuck = iszero.(c.readnoise)
+    (any(stuck) && !all(stuck)) || return c
+    return SCMOSCamera{T}(c.pixel_edges_x, c.pixel_edges_y, c.offset, ifelse.(stuck, zero(T), c.gain), c.readnoise, c.qe)
+end
+
 function _image_size(path)
     info = Logging.with_logger(() -> load_mic_h5_info(path), Logging.NullLogger())
     return (info.height, info.width)
 end
 
-# The median of a calibration value over the pixels where it is finite.
-_usual_value(v) = (w = filter(isfinite, vec(collect(v))); isempty(w) ? NaN : Float64(median(w)))
+# The median of a calibration value over the pixels where it is finite and larger than `above`.
+_usual_value(v; above = -Inf) = (w = filter(x -> isfinite(x) && x > above, vec(collect(v))); isempty(w) ? NaN : Float64(median(w)))
 
 # The usual gain (electrons per count) and offset (counts) of the calibration in a MIC file; `nothing` when it holds none,
 # none that can be read, or a placeholder (offset 0 and gain 1, or a gain of 0). An unusable calibration is a reason to
@@ -932,7 +947,8 @@ function _write_detection_frame_movies(dir, stacks, abs_frames, start_frames, fp
     for (k, stack) in enumerate(stacks)
         absf = abs_frames[k]
         h, w, nf = size(stack)
-        flat = vec(Float32.(stack))
+        stack = map(x -> isfinite(x) ? Float32(x) : 0.0f0, stack)      # a dead pixel can hold any number
+        flat = vec(stack)
         vmin = Float32(quantile(flat, lo_pct))   # black point
         vmax = Float32(quantile(flat, hi_pct))   # white point
         vmax <= vmin && (vmax = vmin + 1.0f0)
@@ -994,7 +1010,7 @@ function _save_detectfit_outputs!(
     end
 
     return if v >= Verbosity.STANDARD
-        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field, width_stats = detect_info.width_stats)
+        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field, n_nonfinite = detect_info.n_nonfinite, n_converged = sum(i -> i.n_converged, all_fit_info), width_stats = detect_info.width_stats)
 
         # Generate detection overlay and save sample cache for filter step
         if sample_images !== nothing && sample_roi_batch !== nothing
@@ -1013,7 +1029,7 @@ end
 
 const _SAMPLE_CACHE = "detectfit_samples.jld2"
 
-function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, width_stats = nothing)
+function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, n_nonfinite = 0, n_converged = nothing, width_stats = nothing)
     emitters = smld.emitters
     n = length(emitters)
 
@@ -1034,6 +1050,8 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "- **Frames/dataset**: $n_frames_per_dataset")
         println(io, "- **ROIs detected**: $n_rois")
         println(io, "- **Fits**: $n_fits")
+        n_converged === nothing || println(io, "- **Fits that converged**: $n_converged")
+        println(io, "- **Fits without a finite result removed**: $n_nonfinite")
         println(io, "- **Out-of-field fits removed**: $n_out_of_field")
         println(io, "- **Time**: $(round(t, digits = 2))s ($(round(n_fits / t / 1000, digits = 1))k fits/s)")
 
@@ -1063,7 +1081,7 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "")
         println(io, "## Fit Parameters")
         println(io, "- psf_model: $(typeof(cfg.fitter.psf_model))")
-        println(io, "- iterations: $(cfg.fitter.iterations)")
+        println(io, "- iterations: at most $(cfg.fitter.iterations)")
         if isempty(emitters)
             println(io, "\nNo localizations remain after fit cleanup.")
             return

@@ -65,6 +65,13 @@ end
     # Photons before the quantum efficiency, background and read noise in photoelectrons
     scmos = SCMOSCamera(64, 64, 0.1, 2.0; offset = 100.0, gain = 0.5, qe = 0.5)
     @test SA._threshold_over_noise(_boxer(500.0), scmos, fits(46.0)).good ≈ 2 * t.good
+    # Dead pixels do not count
+    with_dead(value, n, mark) = (map = fill(value, 64, 64); map[1:n] .= mark; map)
+    for (readnoise, qe) in ((with_dead(2.0, 1, NaN), with_dead(0.5, 1, NaN)), (with_dead(2.0, 1, Inf), with_dead(0.5, 4000, 0.0)))
+        camera = SCMOSCamera(64, 64, 0.1, readnoise; offset = 100.0, gain = 0.5, qe)
+        @test SA._threshold_over_noise(_boxer(500.0), camera, fits(46.0)).good ≈ 2 * t.good
+    end
+    @test SA._threshold_over_noise(_boxer(500.0), SCMOSCamera(64, 64, 0.1, 2.0; qe = zeros(64, 64)), fits(46.0)) === nothing
     # A threshold not set in photons, and nothing to measure the background on
     @test SA._threshold_over_noise(BoxerConfig(boxsize = 9, minval = 5.0), CAMERA, fits(50.0)) === nothing
     @test SA._threshold_over_noise(_boxer(500.0), CAMERA, fits(50.0)[1:0]) === nothing
@@ -101,5 +108,36 @@ end
         )
         stats = only(joinpath(root, f) for (root, _, fs) in walkdir(dir) for f in fs if f == "stats.md")
         @test occursin(r"- detection threshold: .* a good value is min_photons = (8\d|7\d)", read(stats, String))
+    end
+end
+
+@testset "a dead camera pixel is left out, however it is marked" begin
+    # One molecule in each frame, and a dead pixel beside its center. Taken for a pixel without light, it pulls the
+    # positions about 13 nm away.
+    SA = SMLMAnalysis
+    x, y, n = 1.63, 1.58, 200
+    molecules = [SA.Emitter2DFit{Float64}(x, y, 1500.0, 0.0, 0.01, 0.01, 1.0, 1.0; frame) for frame in 1:n]
+    (light, _) = SA.gen_images(SA.BasicSMLD(molecules, IdealCamera(32, 32, 0.1), n, 1), SA.MicroscopePSFs.GaussianPSF(SIGMA); bg = 10.0, sampling = 4)
+    Random.seed!(4)
+    counts = Float32.(SA.SMLMSim.poisson_noise(0.8 .* light) ./ 0.5 .+ 100)
+    row, column = 16, 18
+    marked(map, mark) = (map = fill(map, 32, 32); map[row, column] = mark; map)
+    maps = (; offset = 100.0, gain = 0.5, readnoise = 1.5, qe = 0.8)
+    function bias(marks; reads = 100, verbose = Verbosity.STANDARD)
+        counts[row, column, :] .= reads
+        m = merge(maps, (; (k => marked(maps[k], v) for (k, v) in pairs(marks))...))
+        camera = SCMOSCamera(32, 32, 0.1, m.readnoise; m.offset, m.gain, m.qe)
+        step = DetectFitConfig(boxer = _boxer(300.0), fitter = GaussMLEConfig(psf_model = GaussianXYNB(0.13f0), backend = :cpu))
+        smld = mktempdir(outdir -> analyze([counts], AnalysisConfig(; camera, steps = [step], outdir, verbose))[1].smld)
+        near = [e for e in smld.emitters if hypot(e.x - x, e.y - y) < 0.1]
+        @test length(near) == n
+        return 1000 * (sum(e.x for e in near) / n - x)
+    end
+    for marks in ((; gain = 0.0), (; gain = NaN), (; qe = 0.0), (; qe = NaN), (; offset = NaN), (; readnoise = Inf), (; readnoise = NaN), (; readnoise = 0.0), (; gain = Inf, readnoise = Inf))
+        @test abs(bias(marks)) < 2.5       # nm; the mean of 200 fits has an error of about 0.4
+    end
+    # It can hold any number, also in the movies of the frames.
+    for reads in (0, 65535, NaN)
+        @test abs(bias((; gain = 0.0); reads, verbose = Verbosity.DEBUG)) < 2.5
     end
 end

@@ -4,9 +4,6 @@ This walkthrough runs a complete SMLM analysis pipeline on simulated data, showi
 
 ## Setup
 
-!!! note "These pages describe the coming version 0.2.1"
-    The registered version, 0.2.0, does not know the filter `psf_sigma = :single` that the examples use. [Installation & Setup](@ref) says how to install the coming one.
-
 ```julia
 using Pkg
 Pkg.add(["SMLMAnalysis", "SMLMSim"])   # SMLMSim for simulated data
@@ -62,7 +59,7 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(
             boxer=BoxerConfig(boxsize=7, psf_sigma=0.13, min_photons=120),
-            fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
+            fitter=GaussMLEConfig(psf_model=GaussianXYNBS())),
         FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
         FrameConnectConfig(max_frame_gap=5, calibration=CalibrationConfig(clamp_k_to_one=true)),
         DriftConfig(degree=2, dataset_mode=:registered),   # 4 short movies; for one long movie see Step 4
@@ -86,7 +83,7 @@ The `analyze` function returns `(AnalysisResult, AnalysisInfo)` following the Ju
 ```julia
 DetectFitConfig(
     boxer = BoxerConfig(boxsize=7, psf_sigma=0.13, min_photons=120),
-    fitter = GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20),
+    fitter = GaussMLEConfig(psf_model=GaussianXYNBS()),
 )
 ```
 
@@ -149,7 +146,7 @@ cal.mean_chi2                     # from the uncertainties BEFORE calibration; ~
 
 ### Track size distribution
 
-Shows the number of localizations per track. The mean track length reflects blinking kinetics (k_off):
+Shows the number of localizations per track. A blink can be more than one track where the images of two molecules overlap, so this is not the length of the blinks:
 
 ![Track histogram](assets/track_histogram.png)
 
@@ -208,8 +205,8 @@ DensityFilterConfig(
 
 ### Neighbor histogram
 
-The step's figure shows how many neighbors the positions have, with the limit. After frame connection a position is one blink, so `min_neighbors = 1` keeps nearly every molecule that blinked at least twice (98 % of those that blinked exactly twice, if the position errors are right), and drops those seen once: leave this step out to count molecules. The
-default, `min_neighbors = :auto`, looks for a valley in this histogram and can drop most molecules; see [Density Filter](@ref "Density Filter").
+The step's figure shows how many neighbors the positions have, with the limit. After frame connection a position is mostly one blink, so `min_neighbors = 1` keeps nearly every molecule that blinked at least twice (98 % of those that blinked exactly twice, if the position errors are right), and drops those seen once: leave this step out to count molecules. The
+default, `min_neighbors = :auto`, finds the limit from the neighbors that random places have; see [Density Filter](@ref "Density Filter").
 
 ![Neighbor histogram](assets/neighbor_histogram.png)
 

@@ -48,7 +48,7 @@ println("Running pipeline...")
         steps = [
             DetectFitConfig(
                 boxer = BoxerConfig(boxsize = 7, min_photons = 120.0, psf_sigma = psf_sigma),
-                fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20)
+                fitter = GaussMLEConfig(psf_model = GaussianXYNBS())
             ),
             FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
             FrameConnectConfig(max_frame_gap = 5, calibration = CalibrationConfig(clamp_k_to_one = true)),

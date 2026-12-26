@@ -216,6 +216,26 @@ end
     @test aligned[1].metadata["edge_cells"][1].outer == cells_a[1].outer
 end
 
+@testset "channels align when their cameras see different fields" begin
+    # The same molecules in both channels, the second shifted by (80, -50) nm. Its camera sees a part of the first
+    # one's field, or has pixels of another size.
+    rng = Xoshiro(3)
+    sites = [(1 + 10rand(rng), 1 + 10rand(rng)) for _ in 1:200]
+    channel(camera, shift) = SMLMAnalysis.BasicSMLD(
+        [
+            SMLMAnalysis.Emitter2DFit{Float64}(x + shift[1] + 0.01randn(rng), y + shift[2] + 0.01randn(rng), 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0; frame)
+                for (x, y) in sites for frame in 1:5 if 2 < x < 8 && 2 < y < 8
+        ], camera, 5, 1
+    )
+    first_channel = channel(IdealCamera(128, 128, 0.1), (0.0, 0.0))
+    for camera in (IdealCamera(100, 90, 0.1), IdealCamera(128, 128, 0.1005))
+        (aligned, _) = SMLMAnalysis.crossalign_step([first_channel, channel(camera, (0.08, -0.05))], CrossAlignConfig(); verbose = Verbosity.SILENT)
+        pairs = zip(aligned[1].emitters, aligned[2].emitters)      # the same molecules in the same order
+        @test mean(b.x - a.x for (a, b) in pairs) ≈ 0 atol = 0.004
+        @test mean(b.y - a.y for (a, b) in pairs) ≈ 0 atol = 0.004
+    end
+end
+
 @testset "cross-align drops edge geometry under :affine alignment" begin
     # align_smld's :affine transform composes two sequential affine passes,
     # but info.diagnostic only records each pass's own coefficients summed
@@ -351,6 +371,31 @@ end
 
     foreach(e -> e.x += 10, b.emitters)
     @test_logs (:warn, r"no localizations to correlate in channel Ch2") analyze([a, b], cfg; verbose = Verbosity.SILENT)
+end
+
+@testset "crosscorr of independent channels is 1 when the cameras see different fields" begin
+    rng = MersenneTwister(6)
+    channel(x0, y0, nx, ny) = SMLMAnalysis.BasicSMLD(
+        [
+            SMLMAnalysis.Emitter2DFit{Float64}(x0 + 0.1nx * rand(rng), y0 + 0.1ny * rand(rng), 1000.0, 10.0, 0.01, 0.01, 30.0, 1.0)
+                for _ in 1:(nx * ny)
+        ], IdealCamera(collect(x0 .+ 0.1 .* (0:nx)), collect(y0 .+ 0.1 .* (0:ny))), 1, 1, Dict{String, Any}()
+    )
+    # B sees half of A's field, a quarter of it, more than A, and a field shifted against A's
+    for (a, b) in (((0.0, 0.0, 128, 128), (0.0, 0.0, 64, 128)), ((0.0, 0.0, 128, 128), (3.2, 3.2, 64, 64)), ((3.2, 3.2, 64, 64), (0.0, 0.0, 128, 128)), ((0.0, 0.0, 96, 96), (4.8, 0.0, 96, 96)))
+        cfg = CrossCorrConfig(r_max = 1.0, dr = 0.1)
+        runs = [SMLMAnalysis._compute_crosscorr(channel(a...), channel(b...), cfg) for _ in 1:12]
+        g = mean(getindex.(runs, 2))
+        @test all(isapprox.(g[2:end], 1; atol = 0.05))
+        @test runs[1][3] ≈ 0.01 * b[3] * b[4]          # the field of B's camera
+        # Without the edge correction too the localizations of A outside B's field do not count
+        g = mean(SMLMAnalysis._compute_crosscorr(channel(a...), channel(b...), CrossCorrConfig(r_max = 0.2, dr = 0.1, edge_correction = false))[2] for _ in 1:12)
+        @test isapprox(g[2], 1; atol = 0.08)
+    end
+    # Fields that do not meet: nothing to correlate, and it says so
+    @test_logs (:warn, r"no localizations to correlate in channel Ch1") match_mode = :any analyze(
+        [channel(0.0, 0.0, 32, 32), channel(6.4, 0.0, 32, 32)], CrossCorrConfig(); verbose = Verbosity.SILENT
+    )
 end
 
 @testset "the composite's README names the colors each image was drawn with" begin

@@ -24,15 +24,6 @@ using Pkg
 Pkg.add("SMLMAnalysis")
 ```
 
-**These pages describe the coming version 0.2.1.** The registered version, 0.2.0, does not know the filter `psf_sigma=:single` that their examples use, and stops there with an error.
-Until 0.2.1 is registered, install it from GitHub:
-
-```julia
-Pkg.add(url="https://github.com/JuliaSMLM/SMLMAnalysis.jl")
-```
-
-or stay with 0.2.0 and follow [its own documentation](https://JuliaSMLM.github.io/SMLMAnalysis.jl/v0.2.0/).
-
 ```julia
 using SMLMAnalysis
 ```

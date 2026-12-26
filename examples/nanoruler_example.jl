@@ -71,7 +71,7 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(
             boxer = BoxerConfig(boxsize = 7, min_photons = 120.0, psf_sigma = psf_sigma),
-            fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20),
+            fitter = GaussMLEConfig(psf_model = GaussianXYNBS()),
         ),
         FilterConfig(
             psf_sigma = :single,           # drops fits of two molecules, by their width

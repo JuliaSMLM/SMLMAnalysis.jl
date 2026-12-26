@@ -482,7 +482,7 @@ end
     for cfg in (
             FilterConfig(photons = (1, Inf)), DBSCANConfig(eps_nm = 100.0, min_points = 5), HopkinsConfig(),
             IntensityFilterConfig(),
-            OuterPolygonConfig(), BaGoLConfig(n_iterations = 50, burn_in = 20),
+            OuterPolygonConfig(), BaGoLConfig(n_iterations = 50, burn_in = 20, se_adjust = 0.0),     # nothing to estimate an extra error from
         )
         mktempdir() do dir
             Logging.with_logger(Logging.NullLogger()) do

@@ -75,7 +75,7 @@ camera options:
 | field | default | meaning |
 |---|---|---|
 | `boxer` | `BoxerConfig(boxsize=9, psf_sigma=0.135)` | detection config (ROI size, expected PSF σ in µm) |
-| `fitter` | `GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)` | PSF-fit config (model, iterations) |
+| `fitter` | `GaussMLEConfig(psf_model=GaussianXYNBS())` | PSF-fit config. A fit runs until it has converged; `iterations` only caps its steps (default 100) |
 | `camera` | `nothing` | the camera; injected by `AnalysisConfig`, or set for standalone use |
 | `path` / `paths` | `nothing` | file-based sources (single file / one file per dataset) |
 | `dataset_frames` | `nothing` | frame ranges that split a single file into datasets |
@@ -84,6 +84,8 @@ camera options:
 | `pixel_size`, `qe` | `nothing`, `1.0` | build an SCMOS camera from MIC H5 calibration when `camera` is unset; only for a direct `analyze(cfg)`, since a pipeline's camera is `AnalysisConfig.camera` (setting these there is an `ArgumentError`) |
 
 With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold; see [Detection threshold](@ref).
+
+Dead camera pixels are left out of detection and of the fits. In the maps of an `SCMOSCamera` a gain, quantum efficiency or read noise of 0 or `NaN`, or an infinite value, marks one.
 
 **Which calibration a file gets.** With `pixel_size` and no camera, each file of `paths` is fitted with the calibration it holds; a file that holds none is fitted with the first
 one's, with a warning. All files must have the same number of pixels. The result carries the camera of the first file selected, and the step's `config.toml` and the metadata of the
@@ -111,7 +113,7 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(
             boxer  = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
-            fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20)),
+            fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
         # … subsequent steps …
     ],
 )
@@ -154,9 +156,10 @@ With fewer molecules the share of false detections is larger, because their numb
 **Box size.** Take boxes about 5 PSF widths wide, 7 pixels for the values above. Larger boxes hold more neighbors: in the same simulations boxes of 9 pixels gave more false and less exact fits, above all in
 crowded movies. Astigmatic 3D spots are wider and need larger boxes.
 
-For a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame, take boxes of 4 PSF widths, 5 pixels here, and leave the rest as it is. In simulated movies with 1 molecule on
-per µm² they found 72 % of the molecules, not 62 %, when all were equally bright, and 57 to 63 %, not 53 to 57 %, when their brightness varied. The positions were about 1 nm less exact. At 0.3 per µm²,
-which the report gives as 0.2, and below they gained little or nothing. One molecule is fitted in each box, so in such movies many that overlap are missed with any setting.
+For a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame, boxes of 4 PSF widths, 5 pixels here, find more of the molecules. In simulated movies with 1 molecule on
+per µm² they found 72 % of the molecules, not 58 %, when all were equally bright, and 57 to 64 %, not 51 to 54 %, when their brightness varied. The positions were 1 to 2 nm less exact. The other price is the filter: in so small a box
+the width of a wide spot is too uncertain, so `psf_sigma = :single` removed 1 to 4 % of the fits of two molecules, not 36 to 64 %, and 14 to 18 % of the localizations stood for two molecules, not 10 to 12 %. Keep boxes of 5 PSF widths when molecules are counted
+or grouped. At 0.3 per µm², which the report gives as 0.2, and below the small boxes gained little. One molecule is fitted in each box, so in such movies many that overlap are missed with any setting.
 
 ## Output & interpretation
 
@@ -166,7 +169,7 @@ which the report gives as 0.2, and below they gained little or nothing. One mole
 |---|---|
 | `n_rois` | candidate ROIs found by detection |
 | `n_fits` | raw fits returned by GaussMLE, one per fitted ROI, before cleanup |
-| `n_nonfinite` | fits removed because a fitted value was NaN or Inf |
+| `n_nonfinite` | fits removed because a fitted value or its uncertainty was NaN or Inf, as when a position, a width or a photon number ends at the limit of the fit |
 | `n_out_of_field` | fits removed because x or y lies outside the camera |
 | `n_datasets`, `n_frames_per_dataset` | dataset/frame structure of the result |
 | `width_stats` | the usual width, how many fits are wider, and how crowded the movie is (below) |
@@ -175,8 +178,8 @@ The step returns `n_fits - n_nonfinite - n_out_of_field` localizations.
 
 Sanity checks: `n_fits` equals `n_rois` (every ROI is fitted), so it says nothing
 about fit quality by itself. Compare the retained count with `n_fits`: a large
-share removed as `n_nonfinite` points to fits that diverged, often a
-`boxsize`/`psf_sigma` mismatch or noise detections from a low detection threshold;
+share removed as `n_nonfinite` points to fits that ended at a limit, often a
+`boxsize`/`psf_sigma` mismatch, noise detections from a low detection threshold, or single bright pixels of the camera (a few in a thousand are usual);
 a large share removed as `n_out_of_field` points to many detections on the camera
 edge or a camera whose pixel edges do not match the images. When cleanup removes
 every fit the step warns with both counts. The overlay figure should show boxes
@@ -212,7 +215,7 @@ not a Gaussian, which shows first in the brightest molecules, a wrong gain or of
 during a frame.
 
 **Warning.** When the usual width is not found, the report says why, most often because
-`BoxerConfig(psf_sigma)` is not the width of the spots.
+`BoxerConfig(psf_sigma)` is not the width of the spots. It also says so when the widths are so uncertain that the usual one may be too small.
 
 ## Notes & caveats
 

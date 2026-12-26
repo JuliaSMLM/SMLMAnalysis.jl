@@ -182,7 +182,7 @@ Combined detection + fitting step. Embeds native upstream configs (`BoxerConfig`
 ```julia
 DetectFitConfig(;
     boxer=BoxerConfig(boxsize=9, psf_sigma=0.135),  # Detection config
-    fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20),  # Fitting config
+    fitter=GaussMLEConfig(psf_model=GaussianXYNBS()),  # Fitting config
     camera=nothing,           # Required for analyze() dispatch; injected by AnalysisConfig pipeline
     path=nothing,             # File-based loading
     paths=nothing,            # Multiple files (one per dataset)
@@ -277,7 +277,7 @@ Filter by local neighbor density.
 ```julia
 DensityFilterConfig(;
     n_sigma=2.0,              # Neighbor search radius (sigma units)
-    min_neighbors=:auto,      # set 1 after frame connection, 3 before; :auto (valley method) can drop most molecules
+    min_neighbors=:auto,      # :auto finds it from the neighbors that random places in the field have
 )
 ```
 
@@ -410,15 +410,12 @@ struct FrameConnectInfo{T}
     n_tracks::Int
     n_combined::Int
     n_filtered::Int                     # tracks dropped by FrameConnectConfig.track_length
-    k_on::Float64
-    k_off::Float64
-    k_bleach::Float64
-    p_miss::Float64
-    initial_density::Vector{Float64}
     elapsed_s::Float64
     algorithm::Symbol
     n_preclusters::Int
     calibration                         # SMLMFrameConnection.CalibrationResult, or nothing when no CalibrationConfig was set
+    gap_probabilities::Vector{Float64}  # share of the localizations whose track goes on 1, 2, ... frames later
+    uncertainty_scale::Float64          # scatter of linked localizations over what their uncertainties allow, 1 to 3
 end
 ```
 

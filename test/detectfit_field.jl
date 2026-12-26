@@ -158,7 +158,10 @@ end
                     saved = TOML.parsefile(joinpath(dir, "info.toml"))
                     @test saved["n_nonfinite"] == case.n_nonfinite
                     @test saved["n_out_of_field"] == case.n_outside
-                    @test occursin("No localizations remain after fit cleanup.", read(joinpath(dir, "stats.md"), String))
+                    stats = read(joinpath(dir, "stats.md"), String)
+                    @test occursin("No localizations remain after fit cleanup.", stats)
+                    @test occursin("- **Fits without a finite result removed**: $(case.n_nonfinite)\n", stats)
+                    @test occursin(r"- \*\*Fits that converged\*\*: [0-2]\n", stats)
                     @test isempty(load_smld(joinpath(dir, "smld_raw.h5")).emitters)
                 end
             end
@@ -183,7 +186,7 @@ end
     cfg = DetectFitConfig(
         camera = IdealCamera(40, 32, 0.1),
         boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
-        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu)
     )
     stack(n) = repeat(_field_stack(12)[:, :, 1:1], 1, 1, n)
     samples(stacks) = mktempdir() do dir
@@ -235,7 +238,7 @@ end
 @testset "DetectFit warns when its camera differs from the pipeline's" begin
     cfg(cam) = DetectFitConfig(
         camera = cam, boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
-        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu)
     )
     cam, other = IdealCamera(40, 32, 0.1), IdealCamera(40, 32, 0.2)
     # Photons, so not the unsigned integers of a camera, which warn with an IdealCamera.
@@ -258,7 +261,7 @@ end
     cfg = DetectFitConfig(
         camera = IdealCamera(40, 32, 0.1), path = "not_read.h5",
         boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
-        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), backend = :cpu)
     )
     @test_logs (:warn, r"none are read from DetectFitConfig's path") match_mode = :any analyze(
         [_field_stack(12)], cfg; verbose = Verbosity.SILENT

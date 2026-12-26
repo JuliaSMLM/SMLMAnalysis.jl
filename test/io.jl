@@ -265,7 +265,7 @@ end
     @test parsed["qe"] == 1.0
     @test !haskey(parsed["boxer"], "qe")
     @test !haskey(parsed["fitter"], "qe")
-    @test parsed["fitter"]["iterations"] == 20
+    @test parsed["fitter"]["iterations"] == DetectFitConfig().fitter.iterations
     @test !haskey(parsed["fitter"]["psf_model"], "iterations")
     @test parsed["fitter"]["psf_model"]["type"] == "GaussianXYNBS"
 end

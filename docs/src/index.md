@@ -79,9 +79,6 @@ using Pkg
 Pkg.add("SMLMAnalysis")
 ```
 
-!!! note "These pages describe the coming version 0.2.1"
-    The registered version, 0.2.0, does not know the filter `psf_sigma = :single` that the examples use. [Installation & Setup](@ref) says how to install the coming one.
-
 For development installs against a local checkout, see
 **[Installation & Setup](@ref)**.
 

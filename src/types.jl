@@ -224,7 +224,7 @@ value that cannot be measured is NaN.
   molecules are fitted as one or missed, and the true density is higher.
 - `n_isolated`: fits of usual width with no other fit within 8 widths in their frame.
 - `isolated_low_pvalue`: share of them with a p-value below 0.001.
-- `problem`: why the usual width was not found in some datasets; empty when it was found in all.
+- `problem`: why the usual width was not found in some datasets, or may be too small; empty when it was found in all with precise widths.
 """
 @kwdef struct WidthStats
     set_width::Float64 = NaN
@@ -373,9 +373,9 @@ Info from pair cross-correlation g(r) step.
 # Fields
 - `r::Vector{Float64}`: Bin centers (μm)
 - `g::Vector{Float64}`: g(r) values
-- `n_a::Int`: Localizations used from channel A (with `edge_correction`, those inside the camera field)
+- `n_a::Int`: Localizations used from channel A (inside the field of B's camera where the two fields differ; with `edge_correction`, also inside its own)
 - `n_b::Int`: Localizations used from channel B
-- `area::Float64`: FOV area (μm²)
+- `area::Float64`: area of the field of channel B's camera (μm²)
 - `r_max::Float64`: Maximum correlation distance (μm)
 - `dr::Float64`: Bin width (μm)
 - `channel_a::Symbol`: Label for channel A
@@ -509,7 +509,7 @@ config = AnalysisConfig(
     steps = [
         DetectFitConfig(
             boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200),
-            fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
+            fitter=GaussMLEConfig(psf_model=GaussianXYNBS())),
         FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
         FrameConnectConfig(max_frame_gap=5),
         DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),

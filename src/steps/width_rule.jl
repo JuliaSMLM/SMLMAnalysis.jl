@@ -21,8 +21,13 @@ const _LEAST_WIDTH_SPREAD = 0.02
 const _WIDTH_WINDOW = 1.5
 
 # It is measured on fits whose width error is at most this share of the width, which leaves out
-# noise, and on no fewer than this many. Choices.
-const _PRECISE_WIDTH = 0.1
+# noise, and on no fewer than this many. Choices. A limit of 0.1 cut through the molecules of movies
+# with a high background, whose errors lie there, and kept the narrow ones.
+const _PRECISE_WIDTH = 0.2
+
+# Where the widths it is measured on are typically less certain than this, the limit above cuts
+# through dim molecules, and the usual width comes out too small; the detection report says so.
+const _UNCERTAIN_WIDTH = 0.14
 const _MIN_WIDTH_FITS = 20
 
 # The filter warns when the rule drops more than this share of a dataset, or of the fits in a tenth
@@ -41,7 +46,7 @@ _set_width(smld) = get(smld.metadata, _SET_WIDTH_KEY, nothing)
 The width of a single molecule in one dataset, in microns: `usual`, and `spread`, how much widths
 vary beyond the fits' own errors (motion, a PSF that changes over the field), at least 2 % of
 `usual`. A fit of width `w` and reported width error `e` passes when
-`w <= usual + 3 * hypot(e * (usual / w)^2, spread)`.
+`w / usual - 1 <= 3 * hypot(e / w, spread / usual)`.
 
 `spread` is NaN when the width could not be measured, and then every fit passes: `usual` is NaN
 when too few fits have a precise width near the one detection was set to, and otherwise the most
@@ -54,21 +59,24 @@ end
 
 _is_measured(rule::WidthRule) = isfinite(rule.spread)
 
-# The width error that a single molecule of the usual width would have with the light of this fit.
-# The reported error belongs to the fitted width and grows with it: with the photons N and the
-# background b per pixel held, the information on the width s of a Gaussian spot over a flat
-# background is proportional to N^2 / (b s^4), so its error grows as s^2. A spot of two molecules
-# would otherwise excuse itself by its own width. In a box of 9 pixels with the background fitted
-# too, the power is 2 to 2.4 for a width of 1.3 pixels and 2.8 to 3.3 for 1.7 (background 2 to 80).
+# The rule compares relative widths: how far, in percent, a width lies above the usual one, against
+# the fit's own error in percent. The error in microns grows with the width, so a spot of two
+# molecules would excuse itself by its own width. With the photons and the background held, it grows
+# as the square of the width or faster. But noise that widens the fit of a single molecule also gives
+# it more photons, and among fits of single molecules the error grows as the power 0.9 of the width
+# at a PSF width of 1.0 pixel, 1.0 to 1.2 at 1.3 pixels and up to 1.6 at 1.7 pixels (simulated
+# movies). The first power, a constant relative error, is a choice that spares good fits; with the
+# square the rule dropped up to a fifth of the single molecules over a high background.
 # The limit of 3 uncertainties holds while the error is below about a tenth of the width; above,
-# the scatter is skewed to wide spots and more single molecules fail (2 to 4 % at an error of 12 %).
-_single_error(usual, w, err) = err * (usual / w)^2
+# the scatter is skewed to wide spots and more single molecules fail.
+# All this is for boxes of 5 PSF widths or more. A box of 4 cuts wide spots off, so their error grows much faster, and the
+# rule removes only a few percent of the fits of two molecules there; the detection page says so.
 
 # How far a width lies above the usual one, in uncertainties. The filter's limit is 3. A width
 # whose error is not finite says nothing about the molecule: Inf, so it does not pass.
 function _width_excess(rule::WidthRule, w, err)
     _is_measured(rule) || return -Inf
-    return isfinite(err) ? (w - rule.usual) / hypot(_single_error(rule.usual, w, err), rule.spread) : Inf
+    return isfinite(err) ? (w / rule.usual - 1) / hypot(err / w, rule.spread / rule.usual) : Inf
 end
 
 # The middle of the narrowest interval that holds half of the sorted values.
@@ -83,19 +91,19 @@ end
 # distribution does (median of |z| = 0.6745), or its least value. Only the narrow side is used:
 # fits of two molecules lie on the wide side.
 function _width_spread(w, err, usual)
-    least = _LEAST_WIDTH_SPREAD * usual
+    least = _LEAST_WIDTH_SPREAD
     below = findall(<(usual), w)
-    isempty(below) && return least
-    d = usual .- w[below]
-    e = _single_error.(usual, w[below], err[below])
+    isempty(below) && return least * usual
+    d = 1 .- w[below] ./ usual
+    e = err[below] ./ w[below]
     too_wide(s) = median(d ./ hypot.(e, s)) > 0.6744897501960817
-    too_wide(least) || return least
+    too_wide(least) || return least * usual
     lo, hi = least, maximum(d) / 0.6744897501960817
     for _ in 1:40
         mid = (lo + hi) / 2
         too_wide(mid) ? (lo = mid) : (hi = mid)
     end
-    return (lo + hi) / 2
+    return (lo + hi) / 2 * usual
 end
 
 """
@@ -254,8 +262,14 @@ function _width_stats(smld::BasicSMLD, frames_per_dataset, set_width)
     all(isnan, usual) && return WidthStats(; set_width, usual_width = usual, problem)
     passes = [_passes_width_rules(e, rules) for e in emitters]
 
-    # Active molecules: fits that look like one, with a width known to 20 %, since noise is not.
-    active = findall(i -> passes[i] && all(r -> getproperty(emitters[i], r.error) <= 0.2 * getproperty(emitters[i], r.width), rules), eachindex(emitters))
+    # Active molecules: fits that look like one, with a precise width, since noise has none.
+    relative_error(e) = maximum(getproperty(e, r.error) / getproperty(e, r.width) for r in rules)
+    active = findall(i -> passes[i] && relative_error(emitters[i]) <= _PRECISE_WIDTH, eachindex(emitters))
+    typical = isempty(active) ? NaN : median(relative_error(emitters[i]) for i in active)
+    typical > _UNCERTAIN_WIDTH && isempty(problem) && (
+        problem = "The usual width may be too small: the widths it is measured on are typically uncertain by $(round(Int, 100 * typical)) %. " *
+            "The molecules are too dim for their background, or the boxes too small, for a precise width; do not set detection to it."
+    )
     before = cumsum([0; frames_per_dataset])
     n_frames = before[end]
     tenth = max(1, n_frames ÷ 10)

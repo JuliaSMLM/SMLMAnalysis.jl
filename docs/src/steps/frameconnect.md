@@ -11,7 +11,7 @@ higher-precision localization — the average of a track is more precise than an
 one blink. It is selected by a `FrameConnectConfig` and backed by
 [SMLMFrameConnection](https://github.com/JuliaSMLM/SMLMFrameConnection.jl), which
 solves a spatiotemporal **Linear Assignment Problem** (LAP) over proximity and
-estimated blinking kinetics.
+what the data show about gaps between localizations.
 
 ```julia
 analyze(smld, FrameConnectConfig(max_frame_gap = 5))   # → (combined_smld, StepInfo)
@@ -40,7 +40,7 @@ analyze(smld, FrameConnectConfig(max_frame_gap = 5))   # → (combined_smld, Ste
   track-level analysis.
 - **Artifacts** (when `outdir` is set): the config and `FrameConnectInfo` are
   written; at `STANDARD` verbosity `track_histogram.png` (localizations-per-track
-  distribution with mean/median and an estimated `k_off`) and `stats.md` are
+  distribution with mean and median) and `stats.md` are
   added. The combined SMLD is checkpointed to `smld_combined.h5` at
   `Checkpoint.EXPENSIVE`. When calibration is enabled, `uncertainty_calibration.png`,
   `shift_histogram.png`, and `drift_jitter.png` are also written. The last shows the mean
@@ -49,10 +49,11 @@ analyze(smld, FrameConnectConfig(max_frame_gap = 5))   # → (combined_smld, Ste
 
 ## Concept
 
-After preclustering spatially/temporally adjacent detections, the algorithm
-estimates the fluorophore's on/off/bleach rates and emitter density from the data
-itself, then assigns localizations to emitters by solving a LAP whose costs trade
-off spatial distance against blinking probability. Connected localizations are
+Localizations close in space and time are candidates for a link. What a link is worth
+follows from the data: how often a localization has the next one of its blink 1, 2, … `max_frame_gap` frames
+later, how far linked localizations scatter compared with their uncertainties, and how many
+blinks start per area and frame nearby. These are measured on the links and the links made
+again, a few times; the links with the largest total worth are chosen (a LAP). Connected localizations are
 then combined by an MLE weighted mean. See the SMLMFrameConnection documentation
 for the full algorithm; the method is from Schodt & Lidke (2021).
 
@@ -78,7 +79,7 @@ the config" idiom). The fields you set most often:
 | `max_sigma_dist` | `5.0` | distance threshold as a multiple of localization error; higher links over larger distances |
 | `track_length` | `nothing` | inclusive `(min, max)` locs-per-track filter; `(2.0, Inf)` drops single-frame blinks |
 | `max_neighbors` | `2` | nearest neighbors inspected during preclustering |
-| `n_density_neighbors` | `2` | preclusters used for the local density estimate |
+| `n_density_neighbors` | `2` | neighbors, at least, from which the local density of blinks is taken |
 | `calibration` | `nothing` | a `CalibrationConfig` to enable uncertainty calibration (see above) |
 
 `CalibrationConfig` fields: `clamp_k_to_one` (default `true`, since CRLB is a
@@ -117,13 +118,21 @@ may be too tight, or the data is genuinely sparse. When calibration runs,
 means they were already right, a larger value is what the calibration corrects,
 and `k_scale ≥ 1` reflects CRLB being a lower bound.
 
+A track is not always a whole blink. Where the images of two molecules overlap, one or both are not localized as long as both are lit, so a
+blink can become several tracks, and tracks end more often than blinks do. The step therefore reports no rates of blinking or bleaching: do
+not take the length of a track for the length of a blink.
+
+`stats.md` also gives `info.info.uncertainty_scale`: how many times farther linked
+localizations scatter than their uncertainties allow. From 1.3 on the log warns: the uncertainties are too small, the sample shakes, the
+molecules move, or neighbors are linked. The links allow for it; the uncertainties are corrected only with `calibration`.
+
 ## Notes & caveats
 
 - **Calibration lives here, not as its own step.** Enable it through
   `calibration=CalibrationConfig(...)`; its results appear on
   `FrameConnectInfo.calibration`, never as a standalone `StepInfo`.
 - **Combined vs. connected.** The returned `smld` is the *combined* set (one loc
-  per track). If you need per-blink localizations with their track assignment,
+  per track). If you need the single localizations with their track assignment,
   use `info.info.connected` / [`AnalysisResult`](@ref)`.smld_connected`.
 - **Tune `max_frame_gap` to the dye.** dSTORM dyes with long dark states want a
   larger gap (10–20); too large over-links distinct emitters, too small fragments
