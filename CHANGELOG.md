@@ -100,7 +100,7 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
     their minimum throw `ArgumentError`, where they threw `ErrorException` or `BoundsError` or,
     for `max_frames = -1`, returned an empty stack. The format check (MIC or SMART) is public as
     `detect_h5_format`.
-- Requires SMLMBoxer 0.4 (was 0.3). **The same `min_photons` detects more spots**, also at its
+- Requires SMLMBoxer 0.4.1 (was 0.3). **The same `min_photons` detects more spots**, also at its
   default of 500: with `psf_sigma` set it is now the photon count at which a noise-free spot
   centered on a pixel is just detected, where 0.3 needed about 1.19 times as many. In a
   simulated movie with `min_photons = 300`, 4 % more spots were found, and all the earlier ones
@@ -182,7 +182,7 @@ Several settings that 0.2.0 ignored without a word stop with an error too, which
 - `CrossCorrConfig` with cameras that see different fields gives g(r) = 1 for unrelated channels. It counted localizations of the first channel where the second
   camera does not look, so that unrelated channels read 0.25 to 0.5 at every distance, as if they avoided each other. Equal fields give the same result as before. `CrossCorrInfo.area` is the
   field of the second channel's camera.
-- A pixel whose gain is 0 in the calibration of a MIC file is left out of detection and of the fits. One such pixel gave thousands of false spots.
+- A dead camera pixel is left out of detection and of the fits: one with a gain or quantum efficiency of 0 or `NaN`, or an offset or read noise that is not finite. Detection took a pixel of gain 0 in the calibration of a MIC file for a bright one and found false spots around it.
 - The guide corrects the drift of one long movie with `degree = 3` in chunks of 2500 frames; `degree = 2` over the whole movie left
   tens of nanometers in simulated movies. The drift page says how many localizations chunks need, and when the entropy can choose between
   settings.

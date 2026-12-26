@@ -275,8 +275,9 @@ const _HIGH_THRESHOLD = 10.0
 # Photoelectrons. Below about 3 per pixel of background the noise has a longer tail than a Gaussian, and 5 times it lets more noise in.
 const _LEAST_THRESHOLD = 40.0
 
-_read_variance(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.readnoise)^2 : 0.0
-_median_qe(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.qe) : 1.0
+# Of the pixels that are not dead.
+_read_variance(camera) = camera isa SMLMCore.SCMOSCamera ? _usual_value(camera.readnoise)^2 : 0.0
+_median_qe(camera) = camera isa SMLMCore.SCMOSCamera ? _usual_value(camera.qe; above = 0) : 1.0
 
 # How many times the noise `min_photons` is at the median background of the fits, and what 5 times is; `nothing` when the
 # threshold is not set in photons or nothing was fitted. The fitted background is in photoelectrons.
@@ -284,9 +285,9 @@ function _threshold_over_noise(boxer, camera, emitters)
     (boxer.psf_sigma === nothing || isempty(emitters)) && return nothing
     background = max(median(e.bg for e in emitters), 0)
     variance = background + _read_variance(camera)
-    variance > 0 || return nothing
-    width = boxer.psf_sigma / (camera.pixel_edges_x[2] - camera.pixel_edges_x[1])
     qe = _median_qe(camera)
+    variance > 0 && qe > 0 || return nothing
+    width = boxer.psf_sigma / (camera.pixel_edges_x[2] - camera.pixel_edges_x[1])
     one = width * sqrt(variance) / qe / _SPOT_OVER_NOISE       # photons that stand one standard deviation above
     return (; times = boxer.min_photons / one, good = max(_GOOD_THRESHOLD * one, _LEAST_THRESHOLD / qe), background)
 end
@@ -352,7 +353,6 @@ function _detectfit_core(
             push!(frames_per_dataset, n_frames_ds)
             camera_ds = camera_of === nothing ? camera : camera_of(ds)
             camera_of === nothing || push!(calibrations, map(_usual_value, (; camera_ds.gain, camera_ds.offset, camera_ds.readnoise)))
-            camera_ds = _mark_dead_pixels(camera_ds)
             if isempty(counts_problem)
                 counts_problem = _counts_problem(camera_ds, images, from_file)
                 isempty(counts_problem) || @warn "detectfit: $counts_problem"
@@ -623,23 +623,13 @@ end
 _n_pixels(camera) = (length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1)
 _has_usable_pixel(c) = any(((g, r),) -> isfinite(g) && g > 0 && isfinite(r), zip(c.gain, c.readnoise))
 
-# The reader divides by the gain in a MIC file, so a pixel whose gain is 0 there gets an infinite gain and read noise. The fit refuses such a
-# read noise. A gain of 0 with any read noise tells detection and the fit to leave the pixel out.
-_mark_dead_pixels(camera) = camera
-function _mark_dead_pixels(c::SCMOSCamera{T}) where {T}
-    c.readnoise isa AbstractMatrix || return c
-    dead = .!isfinite.(c.readnoise)
-    (any(dead) && !all(dead)) || return c
-    usual = T(median(c.readnoise[.!dead]))
-    return SCMOSCamera{T}(c.pixel_edges_x, c.pixel_edges_y, c.offset, ifelse.(dead, zero(T), c.gain), ifelse.(dead, usual, c.readnoise), c.qe)
-end
 function _image_size(path)
     info = Logging.with_logger(() -> load_mic_h5_info(path), Logging.NullLogger())
     return (info.height, info.width)
 end
 
-# The median of a calibration value over the pixels where it is finite.
-_usual_value(v) = (w = filter(isfinite, vec(collect(v))); isempty(w) ? NaN : Float64(median(w)))
+# The median of a calibration value over the pixels where it is finite and larger than `above`.
+_usual_value(v; above = -Inf) = (w = filter(x -> isfinite(x) && x > above, vec(collect(v))); isempty(w) ? NaN : Float64(median(w)))
 
 # The usual gain (electrons per count) and offset (counts) of the calibration in a MIC file; `nothing` when it holds none,
 # none that can be read, or a placeholder (offset 0 and gain 1, or a gain of 0). An unusable calibration is a reason to
@@ -948,7 +938,8 @@ function _write_detection_frame_movies(dir, stacks, abs_frames, start_frames, fp
     for (k, stack) in enumerate(stacks)
         absf = abs_frames[k]
         h, w, nf = size(stack)
-        flat = vec(Float32.(stack))
+        stack = map(x -> isfinite(x) ? Float32(x) : 0.0f0, stack)      # a dead pixel can hold any number
+        flat = vec(stack)
         vmin = Float32(quantile(flat, lo_pct))   # black point
         vmax = Float32(quantile(flat, hi_pct))   # white point
         vmax <= vmin && (vmax = vmin + 1.0f0)

@@ -85,6 +85,8 @@ camera options:
 
 With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold; see [Detection threshold](@ref).
 
+Dead camera pixels are left out of detection and of the fits. In the maps of an `SCMOSCamera` a gain or quantum efficiency of 0 or `NaN`, or an offset or read noise that is not finite, marks one.
+
 **Which calibration a file gets.** With `pixel_size` and no camera, each file of `paths` is fitted with the calibration it holds; a file that holds none is fitted with the first
 one's, with a warning. All files must have the same number of pixels. The result carries the camera of the first file selected, and the step's `config.toml` and the metadata of the
 localizations (`camera_gain_by_dataset` and so on) hold the medians of gain, offset and read noise of every dataset. With a camera, as in every pipeline, that camera counts for all files. Detection then compares it with the calibrations in

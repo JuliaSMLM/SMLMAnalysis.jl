@@ -409,7 +409,7 @@ end
 @testset "a failed fit is in no track" begin
     # Frame connection leaves out a localization with an infinite uncertainty and gives it track_id 0.
     fit(frame, track_id, σ) = SMLMAnalysis.Emitter2DFit{Float64}(1.0, 1.0, 1000.0, 10.0, σ, σ, 30.0, 1.0; frame, track_id)
-    smld(emitters) = BasicSMLD(emitters, IdealCamera(32, 32, 0.1), 10, 1)
+    smld(emitters) = SMLMAnalysis.BasicSMLD(emitters, IdealCamera(32, 32, 0.1), 10, 1)
     mean_length(emitters) = mktempdir(dir -> SMLMAnalysis._save_frameconnect_figures(dir, (; connected = smld(emitters))))
     failed = [fit(f, 0, Inf) for f in 1:5]
     @test mean_length([[fit(1, 1, 0.01), fit(2, 1, 0.01), fit(7, 2, 0.01), fit(8, 2, 0.01)]; failed]) == 2.0
