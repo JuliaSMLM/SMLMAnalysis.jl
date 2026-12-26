@@ -15,7 +15,7 @@ Every step is a `…Config` you drop into an `AnalysisConfig` (or call standalon
 |---|---|---|
 | **Detection** (`DetectFitConfig`→`BoxerConfig`) | Finds candidate emitters / ROIs in the raw frames | Huang 2013 [¹](#references) |
 | **Fitting** (`DetectFitConfig`→`GaussMLEConfig`) | Maximum-likelihood localization reaching the Cramér–Rao bound; 2D/3D-astigmatic PSF models | Smith 2010 [²](#references); Huang 2013 [¹](#references) |
-| **Filter** (`FilterConfig`) | Quality cuts on photons, localization precision, PSF sigma, the χ²/LLR goodness-of-fit **p-value**, and (3D) axial position/precision | Huang 2011 [³](#references) |
+| **Filter** (`FilterConfig`) | Quality cuts on photons, localization precision, PSF sigma, the χ² goodness-of-fit **p-value**, and (3D) axial position/precision | Huang 2011 [³](#references) |
 | **Intensity filter** (`IntensityFilterConfig`) | Rejects multi-emitter events via a Poisson upper-tail test against a fitted excitation-field model | *(native to this package)* |
 | **Density filter** (`DensityFilterConfig`) | Removes isolated localizations by local k-nearest-neighbor density | *(standard practice)* |
 | **Frame connection** (`FrameConnectConfig`) | Links repeated blinks of one fluorophore across frames (spatiotemporal LAP) | Schodt 2021 [⁴](#references) |
@@ -64,7 +64,7 @@ config = AnalysisConfig(
     camera = cam,
     steps = [
         DetectFitConfig(boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200),
-            fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
+            fitter=GaussMLEConfig(psf_model=GaussianXYNBS())),
         FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),    # drops fits of two molecules, by their width, and failed fits
         FrameConnectConfig(max_frame_gap=5),
         # One long movie. For several movies with the stage brought back to its place between them:
@@ -79,7 +79,8 @@ config = AnalysisConfig(
 
 **Set `min_photons` for your movie.** Dimmer molecules are not detected, and far below the right value noise is. A good threshold is 5 times the noise. Run the detection step
 once: its report, `stats.md`, gives that value, from the background it measured and your camera. With the camera, pixels and PSF width above it is about 130 at a background of 10 photoelectrons per pixel, 200 at 30,
-and 290 at 60. Take boxes about 5 PSF widths wide, or 4 (`boxsize=5` here) for a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame.
+and 290 at 60. Take boxes about 5 PSF widths wide. In a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame, boxes of 4 (`boxsize=5` here) find more molecules, but the filter then keeps
+most fits of two molecules, so do not count or group molecules with them.
 
 **Drift.** The chunks of 2500 frames need at least 500 localizations each after frame connection. With fewer, leave out `chunk_frames` and take `degree=5`; the drift correction page of the documentation says more.
 

@@ -18,8 +18,8 @@ Quality-based filtering of localizations. All criteria use `(min, max)` tuples.
   detection was set to; a number (microns) is used as the usual width itself. `:auto` uses mode ± 10%,
   or explicit `(min, max)` in microns. Warns and has no effect on emitters without a fitted width (a fixed-width PSF
   model, frame-connected or BaGoL output).
-- `z`: Axial position range in microns (3D fits only), e.g. `(-0.4, 0.4)`. Useful to
-  drop localizations railed to the z-grid edge. No-op on 2D SMLDs.
+- `z`: Axial position range in microns (3D fits only), e.g. `(-0.4, 0.4)`. Useful to keep the
+  depths where the PSF is calibrated. No-op on 2D SMLDs.
 - `sigma_z`: Axial precision range in microns (3D fits only), e.g. `(0.0, 0.030)`. The
   axial analog of `precision`. No-op on 2D SMLDs.
 
@@ -412,7 +412,7 @@ function _quality_panels(emitters, cfg::FilterConfig, set_width = nothing)
 
     if hasproperty(e1, :z) && hasproperty(e1, :σ_z)
         z = Float64[e.z for e in emitters]
-        # Keep the full grid extent (quantiles, not tight) so a spike at the z-grid edge shows.
+        # Quantiles, not a tight window, so that few fits far out still show.
         panels[:z] = _histogram_panel(
             (_window_quantile(z .* 1000, 0.002, -1.0), _window_quantile(z .* 1000, 0.998, 1.0)),
             [(; name = "z", raw = z, bounds = cfg.z, sides = both, nm...)]
@@ -870,8 +870,7 @@ function _filter_quality_figure(emitters, cfg::FilterConfig, set_width = nothing
     xlims!(ax6, 0, 1)
     ylims!(ax6, 0, 1)
 
-    # Row 4 (3D only): axial position z and axial precision σ_z. The z panel makes
-    # z-grid-edge-railed degenerate localizations obvious as a spike at the boundary.
+    # Row 4 (3D only): axial position z and axial precision σ_z.
     if is_3d
         z_nm = panels[:z].series[1].values
         ax7 = Axis(fig[4, 1], xlabel = "Axial position z (nm)", ylabel = "Count")

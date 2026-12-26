@@ -104,17 +104,25 @@ _warnings(f) = (log = Test.TestLogger(min_level = Logging.Warn); with_logger(f, 
     @test SA._width_excess(rule, 0.13, Inf) == Inf
 end
 
-@testset "the error of a wide fit is not its own excuse" begin
-    # Movies of single molecules of two widths with the same light: the error reported at the
-    # larger width, scaled to the smaller one, is at least the error reported there.
-    fits(width, background) = _fit_movie(_spread(0.02, 1000.0, 100), 100; width, background)[1].emitters
-    for background in (10.0, 50.0)
-        narrow, wide = fits(0.13, background), fits(0.17, background)
-        reported = median(e.σ_σ for e in narrow)
-        scaled = median(SA._single_error(0.13, e.σ, e.σ_σ) for e in wide)
-        @test reported < scaled < 1.4 * reported
-        @test median(e.σ_σ for e in wide) > 1.7 * reported
+@testset "a wide PSF over a high background keeps its good fits" begin
+    # The width errors are 12 % of the width. The rule lost 3 and 16 % of the good fits of these movies
+    # when it took the error to grow as the square of the width and measured the usual width
+    # only on fits whose width is known to 10 %. With either one of the two, it loses 3 % or more of one.
+    for seed in 1:2
+        smld, _, fused = _fit_movie(_spread(0.05, 1000.0, 150; seed), 150; width = 0.17, background = 120.0, seed)
+        @test median(e.σ_σ / e.σ for e in smld.emitters) ≈ 0.12 atol = 0.015
+        @test only(_usual(smld)) ≈ 0.17 rtol = 0.04
+        @test mean(_kept(smld, SINGLE)[.!fused]) > 0.985
     end
+end
+
+@testset "the report says when dim molecules make the usual width too small" begin
+    dim, info, _ = _fit_movie(_spread(0.05, 200.0, 150), 150; background = 50.0, min_photons = 75.0)
+    @test only(info.info.width_stats.usual_width) < 0.97 * WIDTH
+    @test occursin(r"^The usual width may be too small: .* typically uncertain by 1[5-9] %", info.info.width_stats.problem)
+    @test isempty(CROWDED[2].info.width_stats.problem) && isempty(SPARSE[2].info.width_stats.problem)
+    # The filter still works, and does not repeat it.
+    @test !any(occursin("too small", w) for w in _warnings(() -> analyze(dim, SINGLE; verbose = 0)))
 end
 
 @testset "psf_sigma = :single removes fused fits and keeps the others" begin
@@ -184,7 +192,7 @@ end
     fit(x, y, dataset, i) = SA.GaussMLE.Emitter2DFitSigmaXY{Float64}(
         5.0, 5.0, 1000.0, 5.0, x[1], y[1], 0.01, 0.01, 0.0, 30.0, 1.0, x[2], y[2], 0.5, i, dataset, 0, i
     )
-    known, unknown, wide = (0.13, 0.002), (0.13, 0.02), (0.18, 0.002)    # a width and its error
+    known, unknown, wide = (0.13, 0.002), (0.13, 1.5 * SA._PRECISE_WIDTH * 0.13), (0.18, 0.002)    # a width and its error
     # 20 molecules and one wide fit in each dataset: 1 lacks the width along y, 2 the one along x, 3 none.
     emitters = [fit(i > 20 && a == known ? wide : a, i > 20 && b == known ? wide : b, d, i) for (d, (a, b)) in enumerate([(known, unknown), (unknown, known), (known, known)]) for i in 1:21]
     smld = SA.BasicSMLD(emitters, IdealCamera(PIXELS, PIXELS, 0.1), 21, 3, Dict{String, Any}(SA._SET_WIDTH_KEY => WIDTH))
@@ -200,7 +208,7 @@ end
     molecules = _spread(0.07, 1000.0, 150; radius = 2.5)
     smld, _, _, by_frame = _fit_movie(molecules, 150; background = lit, min_photons = 300.0)
     real = [any(m -> hypot(m.x - e.x, m.y - e.y) < 0.05, by_frame[e.frame]) for e in smld.emitters]
-    @test count(.!real) > 5 * count(real) > 500
+    @test count(.!real) > 4 * count(real) > 400
     @test only(_usual(smld)) ≈ WIDTH atol = 0.005
     kept = _kept(smld, SINGLE)
     @test mean(kept[real]) > 0.93     # 1 to 3 % of them are fused
@@ -208,13 +216,15 @@ end
     # Most fits are the edge, so the filter drops most, and says so.
     @test occursin(r"drops many fits", only(_warnings(() -> analyze(smld, SINGLE; verbose = 0))))
 
-    # Single bright pixels, as many as a tenth of the molecules.
+    # Single bright pixels, as many as a tenth of the molecules. Their width ends at the fit's limit, which has
+    # no finite error, so detection removes them.
     images, by_frame = _movie(_spread(0.03, 1000.0, 300), 300)
     rng = Xoshiro(5)
     foreach(f -> images[rand(rng, 6:95), rand(rng, 6:95), f] += 2000, 1:3:300)
-    smld, _ = analyze([images], _fitted(1000.0, GaussianXYNBS()); verbose = 0)
+    smld, info = analyze([images], _fitted(1000.0, GaussianXYNBS()); verbose = 0)
     fused = [_is_fused(e, by_frame) for e in smld.emitters]
-    @test count(e -> e.σ < 0.07, smld.emitters) > 50
+    @test info.info.n_nonfinite > 50
+    @test !any(e -> e.σ < 0.07, smld.emitters)
     @test only(_usual(smld)) ≈ WIDTH atol = 0.005
     @test mean(_kept(smld, SINGLE)[.!fused]) > 0.98
 

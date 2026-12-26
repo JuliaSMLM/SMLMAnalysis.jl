@@ -7,10 +7,17 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ## [Unreleased]
 
-## [0.2.1] - 2026-12-26
+## [0.3.0] - 2026-12-26
 
-Scripts written for 0.2.0 run without a change, except those with a setting that 0.2.0 ignored without a word: several of these now stop with an error that names it. These results differ from those of 0.2.0; the entries below give the details:
+Three things that worked in 0.2.0 now stop with an error:
 
+- **A 3D analysis with a `BaGoLConfig` step.** 0.2.0 grouped the localizations of an astigmatic fit in 2D, and wrongly. Leave the step out of a 3D analysis.
+- **BaGoL with `se_adjust = :auto`, the default, when the localizations scatter by about 8 nm or more beyond their uncertainties.** Measure this extra error on molecules that lie well apart and give it as a number in µm, `BaGoLConfig(se_adjust = 0.012)` for 12 nm, or pass `0.0`.
+- **`GaussMLEConfig(device = ...)`.** Write `backend = :cpu`, `:gpu` or `:auto`.
+
+Several settings that 0.2.0 ignored without a word stop with an error too, which names them. Other scripts run without a change, and these results differ from those of 0.2.0; the entries below give the details:
+
+- **Fits** run until they have converged (GaussMLE 0.5), so positions, photons, widths, uncertainties and p-values change a little. Leave `iterations = 20` out of a script, since it now stops some fits too early, and set a window on the width, `FilterConfig(psf_sigma = (0.10, 0.16))`, again.
 - **Detection** finds more spots at the same `min_photons`: the threshold is now the photon count it says, where 0.2.0 needed about 1.19 times as many. The default box is 9 pixels, not 11.
 - **Fits outside the camera** are dropped.
 - **Several MIC files** in one run are fitted each with its own calibration. Photon numbers of 0.2.0 are wrong for the files whose gain differs from the first one's.
@@ -26,7 +33,7 @@ Scripts written for 0.2.0 run without a change, except those with a setting that
   single molecule by more than three uncertainties. The width of a single molecule is measured on
   each dataset, as the most common one within 1.5 times the `psf_sigma` that detection was set to; a
   number, `FilterConfig(psf_sigma = 0.13)`, gives it in microns. In simulated movies with 0.03 to 0.3
-  molecules per µm² per frame it removes about three quarters of such fits and at most 1.1 % of the
+  molecules per µm² per frame it removes about three quarters of such fits and at most 0.7 % of the
   others, where a cut on the p-value takes 17 % of the good fits at 0.3. The filter warns, in the
   log and in its `stats.md`, when the width is not found, when a given width is far from the detection
   setting, and when it drops more than a quarter of a dataset or of a tenth of its frames. A dataset without a usual width is kept whole,
@@ -54,6 +61,16 @@ Scripts written for 0.2.0 run without a change, except those with a setting that
 
 ### Changed
 
+- Requires GaussMLE 0.5 (was 0.4). Every fit runs until it has converged, where 0.4 took 20 steps and stopped short for some,
+  so positions, photons, widths, uncertainties and p-values change; p-values come from Pearson's chi-squared statistic. The default
+  `fitter` no longer sets `iterations = 20`, and nor should scripts: it is now a limit that some fits reach before they converge.
+  A fit whose position, width or photon number ends at its limit has an infinite uncertainty and is removed, as are the fits of single bright pixels; `stats.md` counts these fits and those that
+  converged, and the log warns only when they are more than 1 % of all. `GaussMLEConfig(device = ...)` is gone: write `backend = :cpu`, `:gpu` or `:auto`. A window on the width, such as `FilterConfig(psf_sigma = (0.10, 0.16))`, that was set on results of 0.2.0 can drop more fits, because fitted widths now scatter
+  as far as their uncertainties say: set it again. The GaussMLE change log lists the rest.
+- Requires SMLMBaGoL 0.5 (was 0.4). `BaGoLConfig` has the same settings. Two kinds of analysis now stop at this step with an error. One is an analysis of localizations with a z position, whose groups 0.4
+  did not make right: leave the step out. The other is a run with `se_adjust = :auto`, the default, whose localizations scatter by about 8 nm or more beyond their uncertainties, which cannot be told from molecules
+  that lie very close together: measure the extra error on molecules that lie well apart and give it as a number in µm, or pass `0.0`. The search for the extra error is much faster when molecules blink many times:
+  with 96 simulated molecules of about 100 blinks each a run took 35 to 50 s and found 96, where 0.4 had not finished after 15 minutes on one thread.
 - `IntensityFilterConfig`: `p2_estimate` is `nothing` unless the model behind it describes the photon counts and
   there are at least 5000 localizations of molecules that do not differ too much in brightness. The model takes the counts of single molecules for a Gamma distribution; for
   blinking molecules, which do not follow one, the estimate was near zero whatever the true share of doubles. The new field `p2_misfit`
@@ -71,7 +88,7 @@ Scripts written for 0.2.0 run without a change, except those with a setting that
     SMLMData does not re-export the MIC and SMART readers; they come from SMLMio, and
     SMLMAnalysis re-exports them.
   - SMLMData is no longer a dependency. Code written for 0.2.0 that reaches its functions through this package, such as `SMLMAnalysis.SMLMData.filter_roi`, still works: the name now
-    stands for SMLMCore, and will go in 0.3. Write `SMLMAnalysis.SMLMCore.filter_roi`. Only the readers and writers of smite files are not found by that path; they are in SMLMio.
+    stands for SMLMCore, and will go in 0.4. Write `SMLMAnalysis.SMLMCore.filter_roi`. Only the readers and writers of smite files are not found by that path; they are in SMLMio.
   - `IdealCamera` given pixel ranges (SMLMCore 0.1.1) throws `ArgumentError` for a range that
     starts anywhere but 0 or 1 (a crop such as `101:200`); such a range silently gave a camera
     at 0 µm. Build a cropped camera from its pixel edges.
@@ -148,7 +165,7 @@ Scripts written for 0.2.0 run without a change, except those with a setting that
 - The quick start, the tutorial and the examples set the detection threshold from the background, 5 times the noise, with boxes of 7 pixels and the filter
   `psf_sigma = :single, precision = (0.0, 0.05)`, which drops fits of two molecules and failed fits. They used the default of 500 photons and a filter on photons and precision, which together lost most of the molecules
   in simulated movies. The default itself has not changed. The detection page has the rule and what it finds.
-- The quick start and the detection page give a smaller box for dense movies.
+- The quick start and the detection page give a smaller box for dense movies, and what it costs.
 - The quick start, the tutorial and the examples no longer set `precision = (0.0, 0.007)`. It removed dim molecules, and at the
   edge of the image, where only part of a spot is seen and the position is less certain, bright ones too. The filter's page explains this, and how
   to drop beads.
@@ -187,7 +204,6 @@ Scripts written for 0.2.0 run without a change, except those with a setting that
   file's user metadata, and `load_smld` gives a file's own header precedence over them.
 - `save_smld` passes HDF5's `deflate` keyword in place of the deprecated `compress`, with the
   same compression; with deprecation warnings on (as under `Pkg.test`) it no longer warns.
-- Automatic density filtering preserves sparse populations with low neighbor-count peaks, rejecting only localizations without neighbors.
 - DetectFit skips datasets with no detections while retaining their dataset indices and fit info; all-empty runs report the detection settings error.
 - Quality filtering and diagnostics support emitters without p-values; requesting `pvalue` filtering warns and skips that criterion.
 - DetectFitConfig rejects conflicting data-source keywords (`path` with `paths`, or `dataset_frames` without `path`) instead of silently ignoring them.
@@ -205,7 +221,7 @@ Scripts written for 0.2.0 run without a change, except those with a setting that
 - Diagnostic plots no longer throw when their data has a single value (a flat sample frame in the detection or fit overlay, or constant photon counts in the intensity-filter figures) with Makie older than 0.24.14.
 - The color range of a diagnostic plot stays finite and distinct when the data's value is too large for Makie's single-precision range (above about 3.4e38).
 - Filter and intensity-filter figures no longer throw on axis limits that collapse to one value or go infinite: one localization, zero background, zero photons, or an open filter bound such as `FilterConfig(precision = (0, Inf))`. An open bound draws no rejected region.
-- The filter p-value panel no longer throws when every p-value is 1; it spans one decade, and its bars, density axis and limits use the same bin edges.
+- The filter p-value panel no longer throws when every p-value is 1, and its bars, density axis and limits use the same bin edges.
 - The filter precision panel no longer throws when every precision is above its 1 µm display cutoff.
 - The detection and fit overlays no longer throw on sample frames that contain NaN pixels; the contrast stretch uses the finite pixels.
 - The fit overlay applies an explicit `FilterConfig(psf_sigma = (0, hi))`: fits the filter rejects for PSF width are drawn cyan, not green. Only `:auto` is skipped when no PSF-width mode can be found.
@@ -281,8 +297,8 @@ without swapping x and y.
 First registered release. The merged pull requests are listed in the
 [v0.1.0 release notes](https://github.com/JuliaSMLM/SMLMAnalysis.jl/releases/tag/v0.1.0).
 
-[Unreleased]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.2.1...HEAD
-[0.2.1]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.2.0...v0.2.1
+[Unreleased]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/JuliaSMLM/SMLMAnalysis.jl/releases/tag/v0.1.0

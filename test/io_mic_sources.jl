@@ -30,7 +30,7 @@ function _write_mic(path, blocks; maps = false, gain = 2.0f0, offset = 100.0f0, 
             cg = H5.create_group(f, "Calibration")
             cg["CCDOffset"] = fill(offset, map_size)
             cg["CCDVar"] = fill(4.0f0, map_size)
-            cg["Gain"] = fill(gain, map_size)       # counts per photoelectron
+            cg["Gain"] = gain isa AbstractMatrix ? gain : fill(gain, map_size)       # counts per photoelectron
         end
     end
 end
@@ -172,6 +172,13 @@ end
         # Without a camera such a file is fitted with the first one's calibration, and it says so.
         smld, _ = @test_logs min_level = Logging.Warn (:warn, r"one\.h5 is fitted with the calibration of a\.h5, because its own cannot be used: .*\(1, 1\)") analyze(
             config(paths = [a, useless[1]], pixel_size = 0.1); quiet...
+        )
+        @test photons(smld, 2) ≈ 1000 rtol = 0.05
+        # So is one with a pixel of gain 0, which the fit would refuse after it has fitted the first file.
+        dead = joinpath(dir, "dead.h5")
+        _write_mic(dead, [_movie(1) .* 4 .+ 100]; maps = true, gain = [i == j == 1 ? 0.0f0 : 4.0f0 for i in 1:40, j in 1:48])
+        smld, _ = @test_logs min_level = Logging.Warn (:warn, r"dead\.h5 is fitted with the calibration of a\.h5, .*: 1 of its pixels have no usable gain") analyze(
+            config(paths = [a, dead], pixel_size = 0.1); quiet...
         )
         @test photons(smld, 2) ≈ 1000 rtol = 0.05
 

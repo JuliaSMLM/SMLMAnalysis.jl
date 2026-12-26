@@ -109,14 +109,16 @@ The step's `StepInfo.summary` reports the headline numbers:
 Sanity checks (drill into `info.info.diagnostics` for the full picture): a
 plausible `compression` is a handful to tens of localizations per emitter; a
 surprisingly large `final_μ` signals under-splitting (too few emitters, each
-absorbing too many localizations). The diagnostics' `posterior_k` should be
-*concentrated* on a count rather than smeared across many `K`, and the split /
+absorbing too many localizations). The diagnostics' `posterior_k` is the histogram of the number of
+emitters in the whole field over the recorded iterations: its width is the uncertainty of that number and grows with
+the field (18 different counts in a good run on 150 simulated molecules). The split /
 merge / birth / death `acceptance_rates` should be nonzero — all-zero means the
-chain is stuck at one `K`. A large `tau_um` means the reported `σ` was badly
+chain is stuck at one `K`. A `tau_um` of several nanometers means the reported `σ` was
 underestimated upstream.
 
 ## Notes & caveats
 
+- **2D only.** Localizations with a z position stop the step with an error. In a 3D analysis, leave this step out.
 - **Clean first.** Spurious and multi-emitter fits violate BaGoL's single-emitter
   assumption; filter them out before grouping or they corrupt the count.
 - **Calibrated σ matters.** Underestimated precision over-splits emitters. Prefer
@@ -124,6 +126,9 @@ underestimated upstream.
   repairs residual error. The finder also runs on input that frame connection has
   calibrated; it skips only an SMLD whose `metadata["sigma_corrected"]` is `true`, which
   no step here sets. Pass `se_adjust = 0.0` to use the calibrated uncertainties as they are.
+- **`se_adjust = :auto` can stop the run.** It looks for an extra error below 8 nm. When it finds none there, it stops with an error, because it cannot tell a
+  larger one from molecules that lie closer together than their localization errors. Then measure the extra error on molecules that lie well apart, with
+  `SMLMAnalysis.SMLMBaGoL.estimate_se_adjust(smld; g_start_um = 0.03)`, and give it as a number in µm, `se_adjust = 0.012` for 12 nm; or pass `0.0` for none.
 - **It is expensive.** BaGoL runs a full MCMC chain; this is the costliest step
   and is checkpointed by default. Large datasets are partitioned automatically and
   run in parallel — start Julia with `-t auto`.
