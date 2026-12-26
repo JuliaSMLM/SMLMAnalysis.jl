@@ -68,7 +68,7 @@ using TOML: TOML
 using SMLMCore: SMLMCore, AbstractEmitter, BasicSMLD, Emitter2DFit, Emitter3DFit,
     IdealCamera, ROIBatch, SCMOSCamera
 # Version 0.2.0 took them from SMLMData. Scripts that reach its functions by that path, such as
-# SMLMAnalysis.SMLMData.filter_roi, keep working until 0.3.
+# SMLMAnalysis.SMLMData.filter_roi, keep working until 0.4.
 const SMLMData = SMLMCore
 using SMLMio: SMLMio, build_camera_from_mic_h5, detect_h5_format, load_mic_h5, load_mic_h5_block,
     load_mic_h5_calibration, load_mic_h5_calibration_for_scmos, load_mic_h5_info, load_smart_h5,

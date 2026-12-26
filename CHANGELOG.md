@@ -67,7 +67,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
     SMLMData does not re-export the MIC and SMART readers; they come from SMLMio, and
     SMLMAnalysis re-exports them.
   - SMLMData is no longer a dependency. Code written for 0.2.0 that reaches its functions through this package, such as `SMLMAnalysis.SMLMData.filter_roi`, still works: the name now
-    stands for SMLMCore, and will go in 0.3. Write `SMLMAnalysis.SMLMCore.filter_roi`. Only the readers and writers of smite files are not found by that path; they are in SMLMio.
+    stands for SMLMCore, and will go in 0.4. Write `SMLMAnalysis.SMLMCore.filter_roi`. Only the readers and writers of smite files are not found by that path; they are in SMLMio.
   - `IdealCamera` given pixel ranges (SMLMCore 0.1.1) throws `ArgumentError` for a range that
     starts anywhere but 0 or 1 (a crop such as `101:200`); such a range silently gave a camera
     at 0 µm. Build a cropped camera from its pixel edges.

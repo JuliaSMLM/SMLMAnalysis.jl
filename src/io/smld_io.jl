@@ -8,7 +8,7 @@
 # - Emitter2DFitSigmaXY (GaussMLE: anisotropic fitted σx, σy)
 
 const SMLD_FORMAT_VERSION = "1.3"  # v1.3: polygon / CellPolygon user metadata (edge-classify geometry); v1.2: Added σ_xy position covariance (round-trips Emitter2DFit/Sigma/SigmaXY); v1.1: PSF width fields
-# A 1.3 file may also hold drift_correction/intra_n_frames (since SMLMAnalysis 0.2.1); readers
+# A 1.3 file may also hold drift_correction/intra_n_frames (since SMLMAnalysis 0.3.0); readers
 # that do not know it ignore it, so it needs no new version.
 
 # metadata entries load_smld fills from a file's header; save_smld does not copy them
@@ -578,7 +578,7 @@ function load_smld(filepath::String)
             if haskey(dc, "n_frames")
                 drift_info["n_frames"] = read(dc["n_frames"])
             end
-            if haskey(dc, "intra_n_frames")  # written since 0.2.1
+            if haskey(dc, "intra_n_frames")  # written since 0.3.0
                 drift_info["intra_n_frames"] = read(dc["intra_n_frames"])
             end
             if haskey(dc, "intra_coefficients")
