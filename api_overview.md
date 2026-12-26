@@ -10,7 +10,7 @@ AI-parseable API reference for SMLMAnalysis.jl.
 
 **Two-layer steps**: Each step has an internal function that does the work (e.g., `filter_step()` → `(filtered, FilterInfo)`) and a thin `analyze()` wrapper that times it and creates a `StepInfo`. The `StepInfo` wraps the typed info with step number, timing, config, and summary dict.
 
-**Composability**: Steps can be reordered, repeated, or omitted freely after `DetectFitConfig`. Wrong ordering gives a `MethodError`.
+**Composability**: Steps can be reordered, repeated, or omitted freely after `DetectFitConfig`. Wrong ordering gives an `ArgumentError` naming the step and its input.
 
 **Config provenance**: Some configs are defined locally (`DetectFitConfig`, `FilterConfig`), others are re-exported from upstream packages via const aliases (`DriftConfig = SMLMDriftCorrection.DriftConfig`).
 
@@ -189,13 +189,13 @@ DetectFitConfig(;
     dataset_frames=nothing,   # Explicit frame ranges splitting one file into datasets
     datasets=nothing,         # Subset of resolved sources to run (e.g. [1, 2, 5]); reindexed 1:n
     h5_format=:auto,          # :auto, :smart, :mic
-    pixel_size=nothing,       # µm; with h5_format=:mic and camera=nothing, builds an SCMOSCamera from the file's calibration
+    pixel_size=nothing,       # µm; direct analyze(cfg) only: with h5_format=:mic and camera=nothing, builds an SCMOSCamera from the file's calibration
     qe=1.0,                   # quantum efficiency for that MIC-built camera
     movie_fps=nothing,        # frame rate used for DEBUG-verbosity frame movies
 )
 ```
 
-**BoxerConfig** key fields: `boxsize` (Int, default 7), `psf_sigma` (Float64, microns), `min_photons` (Float64), `overlap` (Float64), `backend` (Symbol), `sigma_small`/`sigma_large` (advanced).
+**BoxerConfig** key fields: `boxsize` (Int, default 7), `psf_sigma` (Float64, microns), `min_photons` (Float64, default 500: photons of a noise-free spot centered on a pixel that is just detected. Too high for most movies: set the value that the step's `stats.md` gives, 5 times the noise), `overlap` (Float64), `backend` (Symbol), `sigma_small`/`sigma_large` (advanced).
 
 **GaussMLEConfig** key fields: `psf_model` (PSFModel), `iterations` (Int), `backend` (Symbol), `constraints` (ParameterConstraints), `batch_size` (Int).
 
@@ -214,9 +214,11 @@ empty `FilterConfig()` passes everything through.
 ```julia
 FilterConfig(;
     photons=nothing,          # (min, max) photon range, e.g. (500.0, Inf)
-    precision=nothing,        # (min, max) lateral precision max(σ_x, σ_y), µm, e.g. (0.0, 0.007)
+    precision=nothing,        # (min, max) lateral precision max(σ_x, σ_y), µm, e.g. (0.0, 0.05), which drops failed fits
     pvalue=nothing,           # (min, max) goodness-of-fit p-value range, e.g. (1e-3, 1.0)
-    psf_sigma=nothing,        # (min, max) PSF sigma range (µm), or :auto for mode ± 10 %
+    psf_sigma=nothing,        # (min, max) PSF sigma range (µm), :auto for mode ± 10 %, or :single
+                              #   (up to a single molecule's width: drops two molecules fitted as one);
+                              #   a number gives that width (µm) in place of measuring it
     z=nothing,                # (min, max) axial position, µm (3D only; no-op on 2D)
     sigma_z=nothing,          # (min, max) axial precision, µm (3D only; no-op on 2D)
 )
@@ -245,8 +247,8 @@ inside frame connection (link → calibrate → combine). Results land in
 ```julia
 CalibrationConfig(;
     clamp_k_to_one=true,
-    filter_high_chi2=false,
-    chi2_filter_threshold=6.0,
+    filter_high_chi2=false,       # deprecated, no effect
+    chi2_filter_threshold=6.0,    # deprecated, no effect
 )
 ```
 
@@ -275,7 +277,7 @@ Filter by local neighbor density.
 ```julia
 DensityFilterConfig(;
     n_sigma=2.0,              # Neighbor search radius (sigma units)
-    min_neighbors=:auto,      # :auto uses valley method
+    min_neighbors=:auto,      # :auto finds it from the neighbors that random places in the field have
 )
 ```
 
@@ -308,7 +310,7 @@ IntensityFilterConfig(;
     min_bin_count=30,           # minimum localizations per bin to estimate its rate
     rate_percentile=0.95,       # percentile for single-emitter rate estimation
     estimate_p2=true,           # estimate the double-emitter fraction p₂
-    p2_method=:mixture,         # :mixture (threshold-free two-component fit, default) or :tail (legacy tail ratio)
+    p2_method=:mixture,         # :mixture (two-component fit; no estimate when its model does not describe the counts) or :tail (legacy tail ratio)
     p2_tail_threshold=1.0,      # τ (units of λ) for the :tail method
     p2_n_bins=200,              # histogram bins for the p₂ estimators
 )
@@ -376,13 +378,13 @@ upstream docstring for types and meaning.
 
 ### Native to SMLMAnalysis
 
-- `SMLMAnalysis.DetectFitInfo`: `boxes_info`, `fit_info` (per-dataset upstream infos), `n_datasets`, `n_rois`, `n_fits`, `n_frames_per_dataset`, `elapsed_s`, `selected_source_indices`, `n_nonfinite`, `n_out_of_field`
+- `SMLMAnalysis.DetectFitInfo`: `boxes_info`, `fit_info` (per-dataset upstream infos), `n_datasets`, `n_rois`, `n_fits`, `n_frames_per_dataset`, `elapsed_s`, `selected_source_indices`, `n_nonfinite`, `n_out_of_field`, `width_stats` (`set_width`, `usual_width` per dataset, `wide`, `density` at start, middle and end, `n_isolated`, `isolated_low_pvalue`, `problem`)
 - `SMLMAnalysis.FilterInfo`: `n_before`, `n_after`, `elapsed_s`
-- `SMLMAnalysis.IntensityFilterInfo`: `n_before`, `n_after`, `field_mode`, `lambda_max_global`, `field_params`, `field_fit_r2`, `elapsed_s`, `p2_estimate` (or `nothing`), `p2_tail_threshold`, `p2_tail_obs`, `p2_tail_f2`
+- `SMLMAnalysis.IntensityFilterInfo`: `n_before`, `n_after`, `field_mode`, `lambda_max_global`, `field_params`, `field_fit_r2`, `elapsed_s`, `p2_estimate` (or `nothing`), `p2_tail_threshold`, `p2_tail_obs`, `p2_tail_f2`, `p2_misfit`
 - `SMLMAnalysis.DensityFilterInfo`: `n_before`, `n_after`, `threshold`, `elapsed_s`
 - `SMLMAnalysis.BaGoLInfo`: `n_locs_in`, `n_emitters`, `compression`, `final_μ`, `final_shape`, `n_partitions`, `tau_um`, `diagnostics` (`SMLMBaGoL.BaGoLDiagnostics`)
 - `SMLMAnalysis.CompositeRenderInfo`: `render_info`, `strategy`, `zoom`, `n_channels`, `elapsed_s`
-- `SMLMAnalysis.CrossAlignInfo`: `align_info` (upstream `SMLMDriftCorrection.AlignInfo`), `shifts` (per-channel `(x, y)` in µm), `max_shift_nm`, `elapsed_s`
+- `SMLMAnalysis.CrossAlignInfo`: `align_info` (upstream `SMLMDriftCorrection.AlignInfo`), `shifts` (per-channel measured `(x, y)` displacement in µm; with `transform=:shift` the step subtracts it), `max_shift_nm`, `elapsed_s`
 - `SMLMAnalysis.CrossCorrInfo`: `r`, `g`, `n_a`, `n_b`, `area`, `r_max`, `dr`, `channel_a`, `channel_b`, `elapsed_s`
 
 ### BoxesInfo (from SMLMBoxer)
@@ -407,6 +409,7 @@ struct FrameConnectInfo{T}
     n_input::Int
     n_tracks::Int
     n_combined::Int
+    n_filtered::Int                     # tracks dropped by FrameConnectConfig.track_length
     k_on::Float64
     k_off::Float64
     k_bleach::Float64
@@ -415,14 +418,14 @@ struct FrameConnectInfo{T}
     elapsed_s::Float64
     algorithm::Symbol
     n_preclusters::Int
-    n_filtered::Int                     # tracks dropped by FrameConnectConfig.track_length
     calibration                         # SMLMFrameConnection.CalibrationResult, or nothing when no CalibrationConfig was set
 end
 ```
 
 `SMLMFrameConnection.CalibrationResult` fields: `sigma_motion_nm`, `k_scale`, `A`, `B`, `A_sigma`, `B_sigma`,
 `r_squared`, `mean_chi2`, `n_pairs`, `n_tracks_used`, `n_tracks_filtered`, `bin_centers`,
-`bin_observed`, `bin_counts`, `frame_shifts`, `calibration_applied`, `warning`.
+`bin_observed`, `bin_counts`, `frame_shifts`, `calibration_applied`, `warning`, `A_applied`, `B_applied`
+(`A` and `B` after any clamp; `A_applied` is in µm², and `sigma_motion_nm` is `1000 * sqrt(A_applied/2)`).
 
 ### DriftInfo (from SMLMDriftCorrection)
 
@@ -436,7 +439,10 @@ struct DriftInfo
     entropy::Float64
     history::Vector{Float64}
     roi_indices
-    residual_correlation
+    residual_correlation    # linear trend only; not a measure of how good the correction is
+    dataset_mode::Symbol
+    chunk_frames::Int
+    n_chunks::Int
 end
 ```
 
@@ -494,7 +500,7 @@ module Verbosity
     const SILENT = 0    # Errors only
     const PROGRESS = 1  # Step names + counts
     const STANDARD = 2  # + stats.md, basic figures
-    const DETAILED = 3  # + diagnostic plots
+    const DETAILED = 3  # + per-criterion filter and per-dataset drift tables
     const DEBUG = 4     # + MP4, frame-by-frame
 end
 ```
@@ -567,7 +573,7 @@ idempotent refresh).
 
 - `tool`: `:claude` → Claude Code skill (`.claude/skills/smlma-ecosystem/SKILL.md` + `reference/*.md`); `:codex` → `smlm-agent-guide/` bundle + a managed block in `AGENTS.md`.
 - `scope`: `:project` (into `dir`) or `:user` (into `~/.claude` / `~/.codex`).
-- `track`: project scope only — when `false` (default) the guide is added to `.gitignore`; `track=true` commits it.
+- `track`: project scope only — when `false` (default) the guide is added to `.gitignore`; with `track=true` it is not, so you can commit it.
 - `overwrite`: replace a target **not** installed by this installer (hand-made, or another package's). Re-running refreshes our own stamped install without it.
 
 ### uninstall_agent_guide / agent_guide_status

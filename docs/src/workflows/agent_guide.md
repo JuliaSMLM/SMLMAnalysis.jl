@@ -14,14 +14,15 @@ never describes an API you do not actually have.
 ```julia
 using SMLMAnalysis
 install_agent_guide()                 # Claude Code skill in ./.claude (gitignored by default)
-install_agent_guide(track = true)     # …and committed, to share with the repo
+install_agent_guide(track = true)     # instead: not gitignored, so you can commit and share it
 install_agent_guide(tool = :codex)    # Codex: AGENTS.md block + reference bundle in this repo
 install_agent_guide(scope = :user)    # once for all your projects (~/.claude or ~/.codex)
 ```
 
 `tool` is `:claude` or `:codex`; `scope` is `:project` (into `dir`, default the
 current directory) or `:user` (your home). At project scope the guide is added to
-`.gitignore` unless `track = true`.
+`.gitignore` unless `track = true`. After an install with the default, remove that line from
+`.gitignore` yourself before you share the guide; `track = true` does not take it out.
 
 ## What gets installed
 

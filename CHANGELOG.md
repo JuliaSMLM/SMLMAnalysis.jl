@@ -7,9 +7,60 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ## [Unreleased]
 
-## [0.2.1] - 2026-12-10
+## [0.2.1] - 2026-12-26
+
+Scripts written for 0.2.0 run without a change, except those with a setting that 0.2.0 ignored without a word: several of these now stop with an error that names it. These results differ from those of 0.2.0; the entries below give the details:
+
+- **Detection** finds more spots at the same `min_photons`: the threshold is now the photon count it says, where 0.2.0 needed about 1.19 times as many. The default box is 9 pixels, not 11.
+- **Fits outside the camera** are dropped.
+- **Several MIC files** in one run are fitted each with its own calibration. Photon numbers of 0.2.0 are wrong for the files whose gain differs from the first one's.
+- **Frame connection** with its calibration on gives larger uncertainties where those of the fits are too small.
+- **Drift correction** can give other shifts between registered datasets.
+- **The intensity filter** gives no estimate of the share of doubles where its model does not describe the data. The localizations it keeps are the same.
+- **The density filter** with `min_neighbors = :auto`, its default, keeps many more molecules.
+- **Cross-correlation** of cameras that see different fields is 1 for unrelated channels; it was 0.25 to 0.5.
+
+### Added
+
+- `FilterConfig(psf_sigma = :single)` drops fits that hold two molecules: those wider than a
+  single molecule by more than three uncertainties. The width of a single molecule is measured on
+  each dataset, as the most common one within 1.5 times the `psf_sigma` that detection was set to; a
+  number, `FilterConfig(psf_sigma = 0.13)`, gives it in microns. In simulated movies with 0.03 to 0.3
+  molecules per µm² per frame it removes about three quarters of such fits and at most 1.1 % of the
+  others, where a cut on the p-value takes 17 % of the good fits at 0.3. The filter warns, in the
+  log and in its `stats.md`, when the width is not found, when a given width is far from the detection
+  setting, and when it drops more than a quarter of a dataset or of a tenth of its frames. A dataset without a usual width is kept whole,
+  also when only one of the widths along x and y is missing. Off by default; the filter
+  guide gives its limits.
+- The detection report (`stats.md`, `DetectFitInfo.width_stats`) gives the usual width, the share of
+  fits `psf_sigma = :single` would remove, the density of active molecules at the start, middle and
+  end of the movie, and whether a p-value filter would remove single molecules. The localizations do
+  not change; their metadata gains `"detection_psf_sigma"`.
+
+- DetectFit warns when a camera's counts are given with a camera that takes them for photons: an `IdealCamera`, or an `SCMOSCamera` without its
+  offset and gain. It recognizes counts by their type, unsigned integers, and by their source, a MIC or SMART file. It also warns when images are less
+  noisy than the camera model allows. Such runs gave photon numbers wrong by the camera's gain without a sign of it. Counts converted to
+  `Float32` are recognized only by their noise, and only over a low background.
+- DetectFit's `stats.md` says how many times the noise the detection threshold `min_photons` is at the fitted background, and what 5 times is. The log says so
+  when the threshold is above 10 times, where dim molecules are lost, or below 4, where noise is detected.
+- The drift log no longer calls every large shift between chunks accumulated drift: a chunk with few localizations can be laid on the wrong structure.
+- The messages for a TIFF opened with TiffImages say how to get its counts, both for its gray pixels
+  and for the fractions from 0 to 1 they turn into.
+- DetectFit warns when the camera's gain or offset is not that of the calibration in a MIC file it is used for. The detection step's `config.toml` records the camera of the fit, and a
+  camera with calibration maps is recorded with their medians.
+- A pipeline into a folder that an earlier run used names the files in the step folders that it did not write, in a warning and in `summary.md`. They stayed there without a word, such as the
+  localizations of a run with `Checkpoint.ALL` beside the reports of a later run without it. A run for several channels gives the warning too. `summary.md` says from the start that the run has not
+  finished, so that after a failure the summary of an earlier run does not stand for it.
 
 ### Changed
+
+- `IntensityFilterConfig`: `p2_estimate` is `nothing` unless the model behind it describes the photon counts and
+  there are at least 5000 localizations of molecules that do not differ too much in brightness. The model takes the counts of single molecules for a Gamma distribution; for
+  blinking molecules, which do not follow one, the estimate was near zero whatever the true share of doubles. The new field `p2_misfit`
+  of the step's info says how well the model fits. Where there is an estimate it moves a little: the model of doubles was half a bin off. The filter warns when the share it finds exceeds `1 - rate_percentile`, since
+  most doubles then pass. Which localizations are kept has not changed.
+- `FilterConfig` throws `ArgumentError` at once for a `psf_sigma` symbol it does not know; the
+  error came when the filter ran.
 
 - SMLMAnalysis takes its data types (emitters, cameras, SMLD containers and the extension
   hooks `AbstractCamera`, `AbstractSMLMConfig`, `AbstractSMLMInfo`) from SMLMCore, and reads
@@ -19,9 +70,8 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
     re-export, so `SMLMData.BasicSMLD` and the camera types still match SMLMAnalysis's.
     SMLMData does not re-export the MIC and SMART readers; they come from SMLMio, and
     SMLMAnalysis re-exports them.
-  - SMLMData is no longer a dependency, so `SMLMAnalysis.SMLMData` no longer exists. Code that
-    reached SMLMData's functions through it (`SMLMAnalysis.SMLMData.filter_roi`) uses
-    `SMLMAnalysis.SMLMCore.filter_roi`, or adds SMLMData or SMLMCore to its own environment.
+  - SMLMData is no longer a dependency. Code written for 0.2.0 that reaches its functions through this package, such as `SMLMAnalysis.SMLMData.filter_roi`, still works: the name now
+    stands for SMLMCore, and will go in 0.3. Write `SMLMAnalysis.SMLMCore.filter_roi`. Only the readers and writers of smite files are not found by that path; they are in SMLMio.
   - `IdealCamera` given pixel ranges (SMLMCore 0.1.1) throws `ArgumentError` for a range that
     starts anywhere but 0 or 1 (a crop such as `101:200`); such a range silently gave a camera
     at 0 µm. Build a cropped camera from its pixel edges.
@@ -32,6 +82,14 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
     their minimum throw `ArgumentError`, where they threw `ErrorException` or `BoundsError` or,
     for `max_frames = -1`, returned an empty stack. The format check (MIC or SMART) is public as
     `detect_h5_format`.
+- Requires SMLMBoxer 0.4 (was 0.3). **The same `min_photons` detects more spots**, also at its
+  default of 500: with `psf_sigma` set it is now the photon count at which a noise-free spot
+  centered on a pixel is just detected, where 0.3 needed about 1.19 times as many. In a
+  simulated movie with `min_photons = 300`, 4 % more spots were found, and all the earlier ones
+  among them. To detect as before, multiply `min_photons` by 1.19 (`IdealCamera`) or 1.12
+  (`SCMOSCamera`), the factors for a PSF σ of 1.35 pixels. With an `SCMOSCamera` some spots
+  near the threshold still differ, because 0.4 corrects the units of the read noise. Images
+  whose size is not their camera's throw `DimensionMismatch`; their positions were wrong.
 - The drift-correction `stats.md` reports the entropy's decrease from the first iteration to
   the last (`Decrease`), in place of a percent improvement, which has no meaning for an
   entropy near zero or below it.
@@ -45,9 +103,80 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - `DetectFitConfig` now throws `ArgumentError` when `camera` is given together with
   `pixel_size` or `qe != 1.0`. Those values were ignored before; build the camera with
   `build_camera_from_mic_h5(path; pixel_size, qe)` instead.
+- Requires SMLMFrameConnection 0.3.5 (was 0.3.4) and SMLMDriftCorrection 0.2.10 (was 0.2.9),
+  whose reports the documentation describes. Results change with them:
+  - Frame connection with `calibration` on gives larger uncertainties where the fits'
+    own are too small. The older version left most of that error uncorrected: for simulated
+    localizations scattered 1.3 times wider than their reported uncertainty, plus 5 nm of
+    motion, the mean combined uncertainty goes from 5.1 to 6.5 nm. Uncertainties that were
+    already right stay as they were.
+  - Drift correction aligns registered datasets by a different overlap score, so
+    inter-dataset shifts can differ (see its release notes).
 
 ### Fixed
 
+- `analyze(DetectFitConfig(paths = ..., pixel_size = ...))` fits each MIC file with its own calibration. It used that of the first file for all, also when `datasets` left
+  that file out, so photon numbers were wrong by the ratio of the gains. A file without a usable calibration is still fitted with that of the first file selected, now with a warning. The gain,
+  offset and read noise of each dataset are recorded.
+- A camera on `DetectFitConfig` that differs from the pipeline's in gain, offset, read noise or quantum efficiency gives a warning; only different pixels did.
+- DetectFit with an output folder no longer hangs, after all the fitting, on a movie with more than about a thousand spots in a frame. The figures with the detected boxes take a second or two for them, not minutes.
+- The filter no longer draws its boxes on the images of an earlier run in the same folder when the detection step saved none.
+- The half-life of the localizations per frame, in the detection report and the figure, is fitted to the counts themselves. It was fitted to counts smoothed over 101 frames, or a fifth of a
+  short movie, which made a fast decay too slow with a good R²: in simulated movies 2.9 times at a half-life of 10 frames, 1.2 times at 50, 2 % at 200. None is given when a constant describes the counts
+  about as well: up to 16 of 100 movies without a decay got one.
+- The frame connection figure `drift_jitter.png` no longer has its panel "Cumulative Drift from Linked Emitters". It added up the localization errors of every frame, so it wandered off by hundreds of
+  nanometers without any drift. The figure now shows the range that these errors explain, which widens as molecules bleach.
+- The README of a multi-channel run names the colors that each composite was drawn with. It gave the run's colors also when a `CompositeRenderConfig` had its own.
+- The drift report's figure of the residual between datasets shows every dataset. Rounding left out the last of 8, 15, 24 and other numbers of datasets, and above 40 neighbors were averaged.
+- Cross-correlation gives no bin beyond `r_max` when `r_max / dr` is a whole number that rounding puts a little higher, as for 0.07 and 0.01. At distances beyond half the field's diagonal, which needs a field
+  under 1.4 µm at the default `r_max`, it no longer falls below 1 for unrelated channels. Beyond the field's diagonal, where there is no pair, it is `NaN`, not 0.
+- The intensity filter counts the share of localizations above its tail threshold; it read it from a histogram, up to a bin off. `p2_method = :tail` changes with it, by about as much.
+- `WidthStats.usual_width` has an entry for a dataset without fits, as documented. The filter's overlay uses the pixel size along y for y.
+- The figure `track_histogram.png` of the frame connection has one bar for each number of localizations. Its bars lay between the whole numbers.
+- The p-value panel of `fit_quality.png` reaches down to 0.0001 at least, with all smaller values in its first bar, gives the share below 0.001, and names its red curve.
+- Documentation: the Voronoi clustering is no longer called SR-Tesseler. It takes each localization's own cell, SR-Tesseler the cell with its neighbors, and the clusters differ. The tutorial's calibration example ran on a variable that did not exist yet, and its second filter left out the limit on failed fits; the filter guide's cut at the image edge removed everything
+  on a cropped camera.
+- The README, the tutorial and the data-loading example use an `SCMOSCamera` for the counts of a camera; they used an
+  `IdealCamera`, which takes them for photons. They show how to load a TIFF.
+- The drift report no longer gives the residual correlation, nor the figure its bars. It sees only a trend linear in
+  frame number, which every fit removes, so it could prefer a wrong correction.
+- The frame connection report prints the calibration's warning whenever there is one; it did so only when the
+  calibration was skipped.
+- The intensity filter's page no longer calls its estimate of the share of doubles unbiased, nor says to drop the
+  filter when it is near zero. It gives the shares of doubles and of single molecules that the filter removes, and
+  says to put the width filter, `FilterConfig(psf_sigma = :single)`, before it.
+- The quick start, the tutorial and the examples set the detection threshold from the background, 5 times the noise, with boxes of 7 pixels and the filter
+  `psf_sigma = :single, precision = (0.0, 0.05)`, which drops fits of two molecules and failed fits. They used the default of 500 photons and a filter on photons and precision, which together lost most of the molecules
+  in simulated movies. The default itself has not changed. The detection page has the rule and what it finds.
+- The quick start and the detection page give a smaller box for dense movies.
+- The quick start, the tutorial and the examples no longer set `precision = (0.0, 0.007)`. It removed dim molecules, and at the
+  edge of the image, where only part of a spot is seen and the position is less certain, bright ones too. The filter's page explains this, and how
+  to drop beads.
+- **The density filter with `min_neighbors = :auto`, the default, no longer drops most molecules.** It looked for a valley in the histogram of neighbor
+  counts and took the molecule seen most often for the clustered population: in simulated movies of blinking molecules it removed up to 98 % of
+  their localizations. It now compares with the neighbors that random places in the field have, where false localizations fall, and removes at most
+  1 % beyond what these explain; when nothing tells the two apart, it warns and keeps everything (threshold 0). `stats.md` gives the share of false
+  localizations. Results with `:auto` change; a number for `min_neighbors` does what it did.
+- `CrossCorrConfig` with cameras that see different fields gives g(r) = 1 for unrelated channels. It counted localizations of the first channel where the second
+  camera does not look, so that unrelated channels read 0.25 to 0.5 at every distance, as if they avoided each other. Equal fields give the same result as before. `CrossCorrInfo.area` is the
+  field of the second channel's camera.
+- The guide corrects the drift of one long movie with `degree = 3` in chunks of 2500 frames; `degree = 2` over the whole movie left
+  tens of nanometers in simulated movies. The drift page says how many localizations chunks need, and when the entropy can choose between
+  settings.
+- The photobleaching fit in the DetectFit `stats.md` and on the localizations-per-frame plots counts frames without a localization as zero, and its offset and amplitude are reported to three digits, not whole numbers. It left them out, so sparse data seemed to level off near one localization per frame: the fit gave a false offset, and a decay rate that was too high.
+- Drift correction reports the acquisition's own dataset count when `chunk_frames` or `n_chunks` splits a `:continuous` dataset; `stats.md` and the step summary counted each chunk as a dataset. Reports and plots say "chunk" for `chunk_frames` as they did for `n_chunks`.
+- Drift correction warns when `chunk_frames` or `n_chunks` is set with `dataset_mode = :registered` (the default), where they have no effect.
+- `IntensityFilterConfig` throws `ArgumentError` for an unknown `field_mode` or `p2_method`. Any `field_mode` other than `:uniform` ran the Gaussian field.
+- A composite render called directly, `analyze(smlds, CompositeRenderConfig(colors = ...))`, uses the config's colors when no `colors` keyword is given, or the default palette when neither is set; it threw an `AssertionError`.
+- Filtering an empty set of localizations at `Verbosity.DETAILED` no longer throws. `detailed_stats.md` has a row for the `psf_sigma`, `z` and `sigma_z` criteria, and `stats.md` lists `z` and `sigma_z`.
+- Cross-correlation with `edge_correction` on (the default) uses only localizations inside the camera field. Drift correction or alignment can move some outside it, where a pair could count 100 times: independent random channels gave g(r) well above 1 at short distances. `n_a` and `n_b` are the localizations used; the log and `stats.md` say how many were left out, and a channel with none to correlate warns.
+- `multi_target_config.toml` parses when the output folder's path holds a quote or a backslash, as every Windows path does.
+- The sample frames of the detection and fit overlays are spread over all datasets when there are more than 12; they came from the first 12. With datasets of unequal length, their frame numbers follow the rule the filter step uses, so boxes match their own fits.
+- DetectFit warns when it is given images and a `path` or `paths` that it does not use, and when its own camera has other pixels than the pipeline's.
+- Frame connection reports a compression of 0 in every output when `track_length` drops every track.
+- A step placed before `DetectFitConfig` throws an `ArgumentError` that names the step and its input; it reported a missing `camera` keyword, also when the pipeline had a camera.
+- Clustering, spatial statistics, edge classification and BaGoL write `config.toml` and `info.toml` at every verbosity, as the other steps do; below `Verbosity.STANDARD` their settings were not recorded. The filter step writes `info.toml`.
+- Documentation: `HopkinsConfig` uses the cell mask only with `region = :metadata`; a render colors by cluster only with `color_by = :id`; the calibration's `sigma_motion` is `sqrt(A/2)`; cross-alignment `shifts` are subtracted; and other pages that named a wrong default, file, export or error now match the code.
 - `save_smld` also stores each intra-dataset drift model's own frame count
   (`intra_n_frames`), which `load_smld` reads back into `metadata["drift_correction"]`; only
   the first model's count was stored. SMLMDriftCorrection releases so far give every model the

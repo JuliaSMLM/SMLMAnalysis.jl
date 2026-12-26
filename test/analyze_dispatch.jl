@@ -438,3 +438,111 @@ end
     # Match the message: all-zero frames also throw an (unrelated) ArgumentError downstream.
     @test_throws r"DetectFitConfig has its own camera" analyze(zeros(Float32, 16, 16, 2), cfg)
 end
+
+@testset "a step before DetectFitConfig gets an error that names it" begin
+    # The varargs analyze(data, steps...; camera) caught this call and reported a missing
+    # `camera` keyword, also when AnalysisConfig had one.
+    cam = IdealCamera(16, 16, 0.1)
+    imgs = [zeros(Float32, 16, 16, 2)]
+    for run in (
+            () -> analyze(imgs, FilterConfig()),
+            () -> analyze(imgs, AnalysisConfig(FilterConfig(); camera = cam, verbose = Verbosity.SILENT)),
+        )
+        err = try
+            run()
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("FilterConfig", err.msg) && occursin("DetectFitConfig comes first", err.msg)
+    end
+    # The advice is for images only: this input is past detection.
+    smld = SMLMAnalysis.BasicSMLD(SMLMAnalysis.Emitter2DFit{Float64}[], cam, 1, 1, Dict{String, Any}())
+    err = try
+        analyze(smld, CompositeRenderConfig())
+    catch e
+        e
+    end
+    @test err isa ArgumentError && !occursin("comes first", err.msg)
+    # Steps in order, no camera: the camera is all that is missing.
+    @test_throws UndefKeywordError(:camera) analyze(imgs, DetectFitConfig(), FilterConfig())
+end
+
+@testset "every step records its settings and info below STANDARD verbosity" begin
+    rng = MersenneTwister(6)
+    # A filled disc of radius 2 um in a 12.8 um field, dense enough for the cell outline.
+    emitters = map(1:4000) do i
+        r, t = 2 * sqrt(rand(rng)), 2pi * rand(rng)
+        SMLMAnalysis.Emitter2DFit{Float64}(
+            6.4 + r * cos(t), 6.4 + r * sin(t), 1000.0, 10.0, 0.02, 0.02, 30.0, 1.0; frame = mod1(i, 60)
+        )
+    end
+    localizations(e) = SMLMAnalysis.BasicSMLD(e, IdealCamera(128, 128, 0.1), 60, 1, Dict{String, Any}())
+    smld = localizations(emitters)
+    for cfg in (
+            FilterConfig(photons = (1, Inf)), DBSCANConfig(eps_nm = 100.0, min_points = 5), HopkinsConfig(),
+            IntensityFilterConfig(),
+            OuterPolygonConfig(), BaGoLConfig(n_iterations = 50, burn_in = 20),
+        )
+        mktempdir() do dir
+            Logging.with_logger(Logging.NullLogger()) do
+                # A short chain for BaGoL; too few localizations for the intensity filter to act on.
+                n = cfg isa BaGoLConfig ? 200 : cfg isa IntensityFilterConfig ? 50 : length(emitters)
+                input = localizations(emitters[1:n])
+                analyze(input, cfg; outdir = dir, step_number = 1, verbose = Verbosity.PROGRESS)
+            end
+            step = SMLMAnalysis.step_outdir(dir, 1, cfg)
+            @test TOML.parsefile(joinpath(step, "config.toml"))["type"] == string(nameof(typeof(cfg)))
+            @test haskey(TOML.parsefile(joinpath(step, "info.toml")), "type")
+        end
+    end
+end
+
+struct _FailingStep <: SMLMAnalysis.AbstractSMLMConfig end
+SMLMAnalysis.analyze(::SMLMAnalysis.BasicSMLD, ::_FailingStep; kwargs...) = error("this step fails")
+
+@testset "a second run into the same folder names the files it did not write" begin
+    cam = IdealCamera(16, 16, 0.1)
+    emitters = [SMLMAnalysis.Emitter2DFit{Float64}(0.8, 0.8, 100.0 * i, 5.0, 0.01, 0.01, 10.0, 1.0; frame = i) for i in 1:10]
+    smld = SMLMAnalysis.BasicSMLD(emitters, cam, 10, 1, Dict{String, Any}())
+    mktempdir() do dir
+        run(least, checkpoint, verbose = Verbosity.STANDARD; then = ()) = SMLMAnalysis._run_pipeline(
+            smld, SMLMAnalysis.AbstractSMLMConfig[FilterConfig(photons = (least, Inf)), then...], cam, dir, verbose, checkpoint
+        )
+        summary() = read(joinpath(dir, "summary.md"), String)
+        @test_logs min_level = Logging.Warn run(0.0, Checkpoint.ALL)
+        @test !occursin("before this run", summary())
+        # The same again writes every file again.
+        @test_logs min_level = Logging.Warn run(0.0, Checkpoint.ALL)
+        # A stricter filter that saves no localizations: those of the first run stay, and it says so.
+        result, _ = @test_logs min_level = Logging.Warn (:warn, r"which did not write them: 01_filter.smld_filtered\.h5\. .*Nothing was deleted") run(550.0, Checkpoint.EXPENSIVE)
+        file = joinpath("01_filter", "smld_filtered.h5")
+        @test length(result.smld.emitters) == 5
+        @test length(load_smld(joinpath(dir, file)).emitters) == 10
+        @test occursin("## Files from before this run", summary()) && occursin("- `$file`", summary())
+        @test occursin("smld_filtered.h5", read(joinpath(dir, "log.txt"), String))
+        # Less output leaves the figures too; the localizations are named first.
+        @test_logs min_level = Logging.Warn (:warn, r"01_filter.smld_filtered\.h5, 01_filter.*fit_quality\.png") run(550.0, Checkpoint.EXPENSIVE, Verbosity.SILENT)
+        # A run that fails names them as well, and the summary of the run before does not stand for it.
+        @test_logs min_level = Logging.Warn (:warn, r"01_filter.smld_filtered\.h5") match_mode = :any begin
+            @test_throws Exception run(550.0, Checkpoint.EXPENSIVE; then = (_FailingStep(),))
+        end
+        @test occursin("has not finished", summary()) && occursin("- `$file`", summary()) && !occursin("## ", first(split(summary(), "## Files")))
+        # So does a run without the step that left them.
+        mv(joinpath(dir, "01_filter"), joinpath(dir, "02_filter"))
+        @test_logs min_level = Logging.Warn (:warn, r"02_filter.smld_filtered\.h5") match_mode = :any run(550.0, Checkpoint.EXPENSIVE)
+        @test occursin("- `$(joinpath("02_filter", "smld_filtered.h5"))`", summary())
+        # Files outside the step folders, and those a computer hides, are not its business.
+        foreach(d -> rm(joinpath(dir, d); recursive = true), ("01_filter", "02_filter"))
+        write(joinpath(dir, "notes.txt"), "mine")
+        mkpath(joinpath(dir, "01_filter"))
+        write(joinpath(dir, "01_filter", ".DS_Store"), "")
+        @test_logs min_level = Logging.Warn run(550.0, Checkpoint.EXPENSIVE)
+        # A folder that cannot be read costs nobody the run.
+        locked = mkpath(joinpath(dir, "03_locked", "inside"))
+        chmod(locked, 0o000)
+        result, _ = run(550.0, Checkpoint.EXPENSIVE)
+        chmod(locked, 0o700)
+        @test length(result.smld.emitters) == 5
+    end
+end

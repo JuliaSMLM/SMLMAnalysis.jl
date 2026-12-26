@@ -36,6 +36,14 @@ end
     @test_throws InexactError DensityFilterConfig(min_neighbors = 3.5)
 end
 
+@testset "IntensityFilterConfig rejects unknown modes" begin
+    # A misspelled field_mode ran the Gaussian field without a word.
+    @test_throws ArgumentError IntensityFilterConfig(field_mode = :unifrom)
+    @test_throws ArgumentError IntensityFilterConfig(p2_method = :mix)
+    @test IntensityFilterConfig(field_mode = :uniform, p2_method = :tail).field_mode === :uniform
+    @test IntensityFilterConfig(cutoff = 1).cutoff === 1.0
+end
+
 @testset "Verbosity/Checkpoint validation" begin
     cam = IdealCamera(64, 64, 0.1)
 

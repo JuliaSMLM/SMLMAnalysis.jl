@@ -13,7 +13,8 @@ photon count, background, and per-localization uncertainty
 `DetectFitConfig`.
 
 ```julia
-analyze(images, DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+analyze(images, DetectFitConfig(camera = cam,
+                                boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
                                 fitter = GaussMLEConfig(psf_model = GaussianXYNBS())))
 # → (smld, StepInfo)
 ```
@@ -22,7 +23,7 @@ analyze(images, DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.1
 
 - **Always first.** Detection & fitting is the only step that produces a
   `BasicSMLD` from raw image data; every other step consumes and returns an
-  existing `smld`. Placing another step before it is a `MethodError` (see
+  existing `smld`. Placing another step before it is an `ArgumentError` (see
   [The Pipeline Model](@ref)).
 - Needs a **camera**. In a full pipeline the camera is injected automatically
   from `AnalysisConfig.camera`; for a standalone `analyze(images, cfg)` call set
@@ -34,12 +35,14 @@ analyze(images, DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.1
   1. **In-memory**: pass the images to `analyze(images, cfg)` — a single 3D array
      (one dataset) or a `Vector` of 3D arrays (multiple datasets).
   2. **One file, split into datasets**: `DetectFitConfig(path = "data.h5",
-     dataset_frames = [...])`.
-  3. **Multiple files, one per dataset**: `DetectFitConfig(paths = ["d1.h5", "d2.h5"])`.
+     dataset_frames = [...], boxer = BoxerConfig(...))`.
+  3. **Multiple files, one per dataset**: `DetectFitConfig(paths = ["d1.h5", "d2.h5"],
+     boxer = BoxerConfig(...))`.
 - **Returns** — `(smld, StepInfo)`; the `StepInfo.info` is a `DetectFitInfo`
   (`n_rois`, `n_fits`, `n_datasets`, `n_frames_per_dataset`, …).
-- **Artifacts** (when `outdir` is set) — a detection/fit overlay on sample frames
-  and fit-quality diagnostics; at `DEBUG` verbosity, per-frame detection movies.
+- **Artifacts** (when `outdir` is set) — a detection overlay on sample frames
+  and localizations per frame (`fit_quality.png` and `fit_overlay.png` come from the
+  [Quality Filter](@ref) step); at `DEBUG` verbosity, per-frame detection movies.
 
 ## Concept
 
@@ -78,7 +81,23 @@ camera options:
 | `dataset_frames` | `nothing` | frame ranges that split a single file into datasets |
 | `datasets` | `nothing` | subset of source slots to include |
 | `h5_format` | `:auto` | `:auto`, `:smart`, or `:mic` (see [I/O & Resume](@ref)) |
-| `pixel_size`, `qe` | `nothing`, `1.0` | build an SCMOS camera from MIC H5 calibration when `camera` is unset |
+| `pixel_size`, `qe` | `nothing`, `1.0` | build an SCMOS camera from MIC H5 calibration when `camera` is unset; only for a direct `analyze(cfg)`, since a pipeline's camera is `AnalysisConfig.camera` (setting these there is an `ArgumentError`) |
+
+With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold; see [Detection threshold](@ref).
+
+**Which calibration a file gets.** With `pixel_size` and no camera, each file of `paths` is fitted with the calibration it holds; a file that holds none is fitted with the first
+one's, with a warning. All files must have the same number of pixels. The result carries the camera of the first file selected, and the step's `config.toml` and the metadata of the
+localizations (`camera_gain_by_dataset` and so on) hold the medians of gain, offset and read noise of every dataset. With a camera, as in every pipeline, that camera counts for all files. Detection then compares it with the calibrations in
+the MIC files, and warns when the gain differs by more than 2 %, which changes the photon numbers by the same factor, or the offset by more than 5 counts, which changes the background.
+Files with different calibrations can be fitted by themselves first:
+
+```julia
+(smld, info) = analyze(DetectFitConfig(paths = ["d1.h5", "d2.h5"], pixel_size = 0.1, qe = 0.8,
+                                       boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))      # and the other steps
+```
+
+A camera on the `DetectFitConfig` of a pipeline wins over the pipeline's; detection warns when they differ. The step's `config.toml` records the camera of the fit.
 
 Choose either `path` or `paths`. `dataset_frames` requires `path` to split one
 file. These conflicting combinations raise `ArgumentError` at construction.
@@ -91,7 +110,7 @@ config = AnalysisConfig(
     camera = cam,
     steps = [
         DetectFitConfig(
-            boxer  = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+            boxer  = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
             fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20)),
         # … subsequent steps …
     ],
@@ -99,6 +118,45 @@ config = AnalysisConfig(
 (result, info) = analyze(image_stacks, config)
 stepinfo(info, :detectfit).info    # the DetectFitInfo
 ```
+
+## Detection threshold
+
+`min_photons` is the photon count at which a noise-free spot centered on a pixel is just detected. A spot
+centered on a pixel corner needs more, about 1.1 times as many photons when the PSF σ is 1.35
+pixels and 1.5 times at 0.7 pixels. Dimmer molecules are lost, and no later step brings them back; with a threshold too near the noise, detection finds
+spots where there is none. The default of 500 is right for few movies. Set 5 times the noise:
+
+```julia
+min_photons = 20 * (psf_sigma / pixel_size) * sqrt(b + r^2) / qe
+```
+
+with the background `b` in photoelectrons per pixel, the read noise `r` in electrons and the quantum efficiency `qe` (for an `IdealCamera`, `r = 0` and `qe = 1`), but at least 40 photoelectrons. The report `stats.md` gives this value,
+your background, and how many times the noise your threshold is: run once, then set it.
+
+| Background, photoelectrons per pixel | 10 | 30 | 60 | 200 |
+|---|---|---|---|---|
+| `IdealCamera` | 80 | 140 | 200 | 370 |
+| `qe = 0.72`, read noise 1.6 electrons | 130 | 200 | 290 | 510 |
+
+Both rows are for a PSF width of 0.13 µm and pixels of 0.1 µm. For images of an EMCCD that were halved (see the README's table of cameras), the background and the threshold are both in halved photons, as
+`stats.md` gives them.
+
+In a simulated movie of molecules with 1000 photons per frame on average, 0.1 of them on per µm², at a background of 50:
+
+| `min_photons` | 100 | 150 | 200 | 300 | 500 |
+|---|---|---|---|---|---|
+| times the noise | 2.7 | 4.0 | 5.3 | 8.0 | 13 |
+| localizations found | 95 % | 92 % | 88 % | 80 % | 62 % |
+| false detections per 100 true localizations | 163 | 6 | 0.9 | 0.2 | 0.04 |
+
+With fewer molecules the share of false detections is larger, because their number depends on the number of pixels.
+
+**Box size.** Take boxes about 5 PSF widths wide, 7 pixels for the values above. Larger boxes hold more neighbors: in the same simulations boxes of 9 pixels gave more false and less exact fits, above all in
+crowded movies. Astigmatic 3D spots are wider and need larger boxes.
+
+For a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame, take boxes of 4 PSF widths, 5 pixels here, and leave the rest as it is. In simulated movies with 1 molecule on
+per µm² they found 72 % of the molecules, not 62 %, when all were equally bright, and 57 to 63 %, not 53 to 57 %, when their brightness varied. The positions were about 1 nm less exact. At 0.3 per µm²,
+which the report gives as 0.2, and below they gained little or nothing. One molecule is fitted in each box, so in such movies many that overlap are missed with any setting.
 
 ## Output & interpretation
 
@@ -111,6 +169,7 @@ stepinfo(info, :detectfit).info    # the DetectFitInfo
 | `n_nonfinite` | fits removed because a fitted value was NaN or Inf |
 | `n_out_of_field` | fits removed because x or y lies outside the camera |
 | `n_datasets`, `n_frames_per_dataset` | dataset/frame structure of the result |
+| `width_stats` | the usual width, how many fits are wider, and how crowded the movie is (below) |
 
 The step returns `n_fits - n_nonfinite - n_out_of_field` localizations.
 
@@ -122,6 +181,38 @@ a large share removed as `n_out_of_field` points to many detections on the camer
 edge or a camera whose pixel edges do not match the images. When cleanup removes
 every fit the step warns with both counts. The overlay figure should show boxes
 centered on real spots, not noise.
+
+### Width and crowding
+
+Two molecules that emit in the same frame less than about three PSF widths apart are often fitted
+as one. `stats.md` ends with what the fits say about it, also in `DetectFitInfo.width_stats`. It
+needs a model with a free width, such as `GaussianXYNBS`.
+
+| line | field | meaning |
+|---|---|---|
+| Usual width of a single molecule | `usual_width`, `set_width` | measured on each dataset, in microns, near the `psf_sigma` that detection was set to; [the filter guide](filter.md) says how |
+| Fits wider than a single molecule | `wide` | the share that `FilterConfig(psf_sigma = :single)` removes |
+| Active molecules per µm² per frame | `density` | in the first, middle and last tenth of the frames, over the whole image. Counts the fits with the width of one molecule, measured to within 20 % |
+| p-value below 0.001 among isolated fits of usual width | `isolated_low_pvalue`, `n_isolated` | about 0.1 % for single molecules that the PSF model and the camera calibration describe |
+
+**How crowded is too crowded.** In simulated movies with a PSF width of 0.13 µm and molecules spread
+evenly, 1 % of the fits hold two or more molecules at 0.03 active molecules per µm² per frame, 3 to 4 % at
+0.1, 10 % at 0.3 and 30 % at 1. The report counts fits, so it is low when molecules are fused or too dim
+to be measured: it gives about 0.15 at 0.3 and 0.4 at 1 when their brightness varies. In clusters the
+density is higher than over the image. A movie that starts dense has most of its fused fits at the start.
+
+**Edge of the illuminated area.** A visible edge is fitted as a row of wide spots in every frame. They count
+in the share of wide fits, and hardly in the density. When few molecules are left, such as at the end of a
+movie that bleaches, they can shift the usual width.
+
+**p-value.** When more than 2 % of the isolated fits of usual width have a p-value below 0.001, the
+report says that a p-value filter would remove single molecules too. Neighbors too dim to be detected
+do this in crowded movies, and so does an uneven background. The other causes are a real PSF that is
+not a Gaussian, which shows first in the brightest molecules, a wrong gain or offset, and motion
+during a frame.
+
+**Warning.** When the usual width is not found, the report says why, most often because
+`BoxerConfig(psf_sigma)` is not the width of the spots.
 
 ## Notes & caveats
 

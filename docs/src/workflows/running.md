@@ -25,11 +25,11 @@ and output settings, then hand it to `analyze()`:
 config = AnalysisConfig(
     camera = cam,
     steps = [
-        DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+        DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
                         fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
-        FilterConfig(photons = (500.0, Inf)),
+        FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
         FrameConnectConfig(max_frame_gap = 5),
-        DriftConfig(degree = 2),
+        DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500),
         RenderConfig(zoom = 20, colormap = :inferno),
     ],
     outdir = "output/",
@@ -51,12 +51,13 @@ takes the `smld`:
 
 ```julia
 (smld, info) = analyze(image_stacks,
-    DetectFitConfig(camera = cam, boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135)))
+    DetectFitConfig(camera = cam, boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)))
 @show length(smld.emitters)             # decide the photon cut from this
 
-(smld, info) = analyze(smld, FilterConfig(photons = (500.0, Inf)))
-(smld, info) = analyze(smld, DriftConfig(degree = 2))
-(smld, info) = analyze(smld, RenderConfig(zoom = 20))
+(smld, info) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))
+(smld, info) = analyze(smld, FrameConnectConfig(max_frame_gap = 5))
+(smld, info) = analyze(smld, DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500))
+(smld, info) = analyze(smld, RenderConfig(zoom = 20); outdir = "output/")   # writes the image
 ```
 
 Because detection/fitting is the expensive step, a common pattern is to run it
@@ -75,9 +76,10 @@ The varargs form is handy for short, throwaway runs:
 
 ```julia
 (result, info) = analyze(image_stacks,
-    DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
-    FilterConfig(photons = (500.0, Inf)),
-    DriftConfig(degree = 2);
+    DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
+    FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
+    FrameConnectConfig(max_frame_gap = 5),
+    DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500);
     camera = cam, outdir = "output/")
 ```
 
@@ -88,8 +90,8 @@ omitted entirely:
 config = AnalysisConfig(
     camera = cam,
     steps = [DetectFitConfig(path = "data.h5", h5_format = :mic,
-                             boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.135)),
-             FilterConfig(photons = (500.0, Inf)),
+                             boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)),
+             FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),
              RenderConfig(zoom = 20)],
     outdir = "output/",
 )
@@ -134,10 +136,14 @@ output/
 ```
 
 Each step subdir holds `config.toml` (that step's config), `info.toml` (scalar
-fields of the upstream info struct), `stats.md`, and any figures gated by the
-verbosity level. With `outdir = nothing` (the default) nothing is written and the
+fields of the step's info struct), a readable summary (`stats.md` for most steps), and
+any figures gated by the verbosity level. With `outdir = nothing` (the default) nothing is written and the
 pipeline runs in-memory only. For saving and reloading the `smld` itself across
 sessions, see [I/O & Resume](@ref).
+
+**Give each run a folder of its own.** A run writes over the files of an earlier one, but does not delete those it has no new version of: with a lower `checkpoint` or `verbose`, or with
+fewer steps, the localizations or figures of the earlier run stay beside the new reports. A pipeline warns about the files in its step folders that it did not write, and lists them in
+`summary.md`; a run for several channels warns. Steps called one by one with `outdir` do not.
 
 ## Verbosity levels
 
@@ -148,15 +154,15 @@ output each step produces. Levels are cumulative — each adds to the ones below
 |-------|----------|------|
 | 0 | `Verbosity.SILENT` | Errors only |
 | 1 | `Verbosity.PROGRESS` | Step names, counts, timing |
-| 2 | `Verbosity.STANDARD` | + `stats.md` and basic figures (fit quality, overlays, drift plots) |
-| 3 | `Verbosity.DETAILED` | + diagnostic plots, per-filter breakdowns, localizations-per-frame |
-| 4 | `Verbosity.DEBUG` | + MP4 animations, frame-by-frame, heavy visualization |
+| 2 | `Verbosity.STANDARD` | + `stats.md` and the figures (fit quality, overlays, localizations per frame, drift plots) |
+| 3 | `Verbosity.DETAILED` | + tables: `detailed_stats.md` (filter, per criterion) and `per_dataset.md` (drift) |
+| 4 | `Verbosity.DEBUG` | + MP4 movies of the detection sample frames |
 
 ```julia
 config = AnalysisConfig(camera = cam, steps = [...], verbose = Verbosity.DETAILED)
 
 # or per call, step-by-step
-(smld, info) = analyze(smld, RenderConfig(zoom = 20); verbose = Verbosity.DEBUG)
+(smld, info) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)); outdir = "output/", verbose = Verbosity.DETAILED)
 ```
 
 ## Checkpoint levels

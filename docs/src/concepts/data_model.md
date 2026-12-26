@@ -25,8 +25,8 @@ A single fitted blinking event is an **emitter**. The common 2D type is
 | `track_id` | track id assigned by [Frame Connection](@ref) (`0` if unconnected) |
 | `id` | cluster id assigned by [Clustering](@ref clustering-step) (`0` = noise) |
 
-3D data uses `Emitter3DFit` (adds `z`, `σ_z`); astigmatic and σ-fitting PSF
-models add PSF-width fields. **All positions and uncertainties are in microns**
+3D data, astigmatic fits included, adds `z` and `σ_z`; the σ-fitting PSF models
+(`GaussianXYNBS`, `GaussianXYNBSXSY`) add PSF-width fields. **All positions and uncertainties are in microns**
 throughout the pipeline.
 
 The fitted `σ_x`/`σ_y` are not incidental — they are the currency several steps
@@ -88,11 +88,14 @@ Two camera types are re-exported from SMLMCore:
 
 - **`IdealCamera(nx, ny, pixel_size)`** — a uniform pixel grid with Poisson-only
   noise. `pixel_size` is in microns: `IdealCamera(256, 128, 0.1)` is a 256×128
-  sensor with 100 nm pixels. The right choice for EMCCD-like data and simulations.
+  sensor with 100 nm pixels. It takes the images as photons, so it fits simulated images
+  and counts already converted to photons, not the raw counts of a camera.
 - **`SCMOSCamera(nx, ny, pixel_size, readnoise; offset, gain, qe)`** — adds the
   per-pixel sCMOS noise model (read noise, offset, gain, quantum efficiency), each
-  a scalar or a full per-pixel map. The MLE fitter uses these to weight each pixel
-  correctly. [`build_camera_from_mic_h5`](@ref) constructs one straight from a MIC
+  a scalar or a full per-pixel map: read noise in electrons, offset in counts, gain in electrons
+  per count. The right choice for the counts an sCMOS camera writes. The MLE fitter uses these to
+  weight each pixel correctly. The `photons` and `bg` of a localization are then detected
+  photoelectrons, `qe` times the photons that reached the pixel. [`build_camera_from_mic_h5`](@ref) constructs one straight from a MIC
   calibration file.
 
 Pixel size is the master scale: it fixes how pixel coordinates map to microns, and
@@ -159,8 +162,9 @@ When `AnalysisConfig.outdir` is set, each step writes a numbered subdirectory �
 `outdir/02_filter/`, `outdir/05_driftcorrect/`, … — containing:
 
 - `config.toml` — the step's configuration (reproducibility);
-- `info.toml` — the scalar fields of the upstream info struct;
-- `stats.md` — a human-readable summary;
+- `info.toml` — the scalar fields of the step's info struct;
+- `stats.md` — a human-readable summary (most steps; BaGoL and edge classification write
+  their own reports, clustering none);
 - diagnostic figures (gated by [verbosity](@ref "Running a Pipeline"));
 - optionally a checkpointed SMLD (`smld_*.h5`, read back with `load_smld`), gated by the checkpoint level.
 

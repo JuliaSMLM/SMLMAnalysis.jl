@@ -58,8 +58,8 @@ SMLMAnalysis itself), selected purely by the config's type.
 - **Info** — the second element of every `analyze()` return tuple: a
   [`StepInfo`](@ref) per step (wrapping the upstream package's own info struct),
   aggregated into an [`AnalysisInfo`](@ref) for the whole run.
-- **Dataset** — an independent acquisition block within one SMLD (e.g. a cell, an
-  ROI, or a registered segment). Frames are numbered *per dataset*. See
+- **Dataset** — an acquisition block of one field of view within one SMLD (a registered
+  repeat or a segment of a long movie). Frames are numbered *per dataset*. See
   [Multi-Dataset](@ref "Multi-Dataset Acquisitions").
 - **Channel / target** — one color in a multi-color experiment. Several SMLDs are
   analyzed together by [`MultiTargetConfig`](@ref). See

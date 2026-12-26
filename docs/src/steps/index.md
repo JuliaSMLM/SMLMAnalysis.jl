@@ -38,22 +38,22 @@ A standard single-color dSTORM / DNA-PAINT analysis runs roughly in this order:
 
 ```julia
 steps = [
-    DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130),
+    DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200),
                     fitter = GaussMLEConfig(psf_model = GaussianXYNBS())),
-    FilterConfig(photons = (500.0, Inf)),     # cut weak / spurious fits
+    FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)),     # drop fits of two molecules, and failed fits
     FrameConnectConfig(max_frame_gap = 5),     # link repeated blinks
-    DriftConfig(degree = 2),                   # remove drift
+    DriftConfig(degree = 3, dataset_mode = :continuous, chunk_frames = 2500),  # remove the drift of one long movie
     RenderConfig(zoom = 20, colormap = :inferno),
 ]
 ```
 
 Common variations:
 
-- Add an [Intensity Filter](@ref) early to reject multi-emitter events.
+- Add an [Intensity Filter](@ref) after `FilterConfig(psf_sigma = :single)` to reject more fits of two molecules ([Use the width first](@ref)).
 - Add a [Density Filter](@ref) after drift correction to clean isolated noise.
 - Replace/augment the final render with [Bayesian Grouping](@ref "Bayesian Grouping (BaGoL)")
   for counting and maximum precision, then render the grouped emitters.
-- Add a [Clustering](@ref clustering-step) step to label structures, then render colored by label.
+- Add a [Clustering](@ref clustering-step) step to label structures, then render with `color_by = :id, categorical = true`.
 
 Steps are composable (see [The Pipeline Model](@ref)): reorder, repeat, or omit
 them as the experiment requires.
@@ -72,7 +72,7 @@ reference and links to the upstream documentation for algorithm details.
 | Frame connection | Spatiotemporal LAP clustering of repeated blinks | Schodt & Lidke, *Front. Bioinform.* (2021) |
 | Drift correction | Fiducial-free entropy minimization (Legendre basis) | Cnossen et al., *Opt. Express* **29**, 27961 (2021); Wester et al., *Sci. Rep.* **11**, 23672 (2021) |
 | Bayesian grouping | Collapsed reversible-jump MCMC grouping | Fazel et al., *Nat. Commun.* **13**, 7152 (2022) |
-| Clustering | DBSCAN; HDBSCAN; Voronoi (SR-Tesseler); Hopkins tendency | Ester et al., *KDD-96* (1996); Campello et al., *PAKDD* (2013); Levet et al., *Nat. Methods* **12**, 1065 (2015); Hopkins & Skellam, *Ann. Bot.* **18**, 213 (1954) |
+| Clustering | DBSCAN; HDBSCAN; Voronoi (after the idea of SR-Tesseler, with another rule); Hopkins tendency | Ester et al., *KDD-96* (1996); Campello et al., *PAKDD* (2013); Levet et al., *Nat. Methods* **12**, 1065 (2015); Hopkins & Skellam, *Ann. Bot.* **18**, 213 (1954) |
 | Cross-correlation | Pair-correlation *g(r)* between channels | Sengupta et al., *Nat. Methods* **8**, 969 (2011); Veatch et al., *PLoS ONE* **7**, e31457 (2012) |
 
 The native SMLMAnalysis steps — [Quality Filter](@ref), [Intensity Filter](@ref),

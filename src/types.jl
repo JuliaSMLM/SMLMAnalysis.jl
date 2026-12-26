@@ -14,14 +14,14 @@ more output/artifacts). Compare with `verbose >= Verbosity.STANDARD`.
 - `SILENT` (0): errors only
 - `PROGRESS` (1): step names + counts
 - `STANDARD` (2): + `stats.md` and basic figures
-- `DETAILED` (3): + diagnostic plots
+- `DETAILED` (3): + per-criterion filter and per-dataset drift tables
 - `DEBUG` (4): + MP4s, frame-by-frame, heavy visualizations
 """
 module Verbosity
     const SILENT = 0    # Errors only
     const PROGRESS = 1  # Step names + counts
     const STANDARD = 2  # + stats.md, basic figures
-    const DETAILED = 3  # + diagnostic plots
+    const DETAILED = 3  # + per-criterion filter and per-dataset drift tables
     const DEBUG = 4     # + MP4, frame-by-frame, heavy viz
 end
 
@@ -169,7 +169,7 @@ abstract type AbstractMultiTargetStep <: SMLMCore.AbstractSMLMConfig end
 """
     step_name(cfg::AbstractSMLMConfig) -> String
 
-Derive step name from config type (e.g., `FilterConfig` → `"filter"`, `DriftConfig` → `"drift"`).
+Derive step name from config type (e.g., `FilterConfig` → `"filter"`, `DriftConfig` → `"driftcorrect"`).
 """
 step_name(cfg::SMLMCore.AbstractSMLMConfig) = lowercase(replace(string(nameof(typeof(cfg))), r"Config|Options" => ""))
 
@@ -209,6 +209,34 @@ end
 # ============================================================
 
 """
+    WidthStats
+
+What the fitted widths of a movie say, for the detection report. Shares are between 0 and 1; a
+value that cannot be measured is NaN.
+
+- `set_width`: the `psf_sigma` that detection was set to, microns.
+- `usual_width`: the width of a single molecule in each dataset, microns, as the filter
+  `FilterConfig(psf_sigma = :single)` measures it; the mean of the two axes for a model with two
+  widths. NaN for a dataset in which it was not found, and empty for fits without a free width.
+- `wide`: share of fits that this filter would remove.
+- `density`: active molecules per square micron per frame in the first, middle and last tenth of the
+  frames. Counts the fits of usual width, measured to within 20 %. Above about 0.3, more and more
+  molecules are fitted as one or missed, and the true density is higher.
+- `n_isolated`: fits of usual width with no other fit within 8 widths in their frame.
+- `isolated_low_pvalue`: share of them with a p-value below 0.001.
+- `problem`: why the usual width was not found in some datasets; empty when it was found in all.
+"""
+@kwdef struct WidthStats
+    set_width::Float64 = NaN
+    usual_width::Vector{Float64} = Float64[]
+    wide::Float64 = NaN
+    density::NTuple{3, Float64} = (NaN, NaN, NaN)
+    n_isolated::Int = 0
+    isolated_low_pvalue::Float64 = NaN
+    problem::String = ""
+end
+
+"""
     DetectFitInfo <: AbstractSMLMInfo
 
 Info from combined detection and fitting step.
@@ -223,6 +251,10 @@ value (NaN/Inf) in one of its `AbstractFloat` fields (x, y, photons, bg, σ, ...
 
 `n_out_of_field` counts fitted emitters dropped because x or y lies beyond the
 camera's first or last pixel edge. `n_fits` counts fits before these removals.
+
+`width_stats` holds what the fitted widths say (a `SMLMAnalysis.WidthStats`): the usual width, the
+share of fits wider than a single molecule, the density of active molecules over the movie, and the
+p-value of isolated fits. `nothing` in results built without it.
 """
 @kwdef struct DetectFitInfo <: SMLMCore.AbstractSMLMInfo
     boxes_info::Vector{SMLMBoxer.BoxesInfo}
@@ -235,9 +267,12 @@ camera's first or last pixel edge. `n_fits` counts fits before these removals.
     selected_source_indices::Union{Vector{Int}, Nothing} = nothing
     n_nonfinite::Int = 0
     n_out_of_field::Int = 0
+    width_stats::Union{WidthStats, Nothing} = nothing
 end
 
 # Back-compat constructors (older positional forms default newer fields)
+DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field) =
+    DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field, nothing)
 DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s) =
     DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, nothing, 0, 0)
 DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices) =
@@ -277,14 +312,18 @@ Info from intensity-based multi-emitter rejection step.
 - `n_before::Int`: Emitter count before filtering
 - `n_after::Int`: Emitter count after filtering
 - `field_mode::Symbol`: Actual field mode used (`:uniform` or `:gaussian`, may fallback)
-- `lambda_max_global::Float64`: Global mode photon count
+- `lambda_max_global::Float64`: Photon count at `rate_percentile` over all localizations (at
+  least 1); `0.0` when there were fewer than 100 and the filter was skipped
 - `field_params::Union{NamedTuple, Nothing}`: Gaussian field params `(A, x0, y0, w, bg)` or nothing
 - `field_fit_r2::Float64`: R² of field fit (0.0 for uniform)
 - `elapsed_s::Float64`: Elapsed time (s)
-- `p2_estimate::Union{Float64, Nothing}`: Estimated double-emitter fraction
+- `p2_estimate::Union{Float64, Nothing}`: Estimated double-emitter fraction; `nothing` when the
+  photon counts do not support one (see `p2_method` of `IntensityFilterConfig`)
 - `p2_tail_threshold::Float64`: Normalized threshold used for p₂ estimation
 - `p2_tail_obs::Union{Float64, Nothing}`: Observed tail mass fraction above threshold
 - `p2_tail_f2::Union{Float64, Nothing}`: Double-distribution tail mass fraction above threshold
+- `p2_misfit::Union{Float64, Nothing}`: Misfit (χ² per degree of freedom) of the model behind the
+  `:mixture` estimate, about 1 when it describes the counts; `nothing` when it was not fitted
 """
 struct IntensityFilterInfo <: SMLMCore.AbstractSMLMInfo
     n_before::Int
@@ -298,6 +337,7 @@ struct IntensityFilterInfo <: SMLMCore.AbstractSMLMInfo
     p2_tail_threshold::Float64
     p2_tail_obs::Union{Float64, Nothing}
     p2_tail_f2::Union{Float64, Nothing}
+    p2_misfit::Union{Float64, Nothing}
 end
 
 """
@@ -333,9 +373,9 @@ Info from pair cross-correlation g(r) step.
 # Fields
 - `r::Vector{Float64}`: Bin centers (μm)
 - `g::Vector{Float64}`: g(r) values
-- `n_a::Int`: Emitter count in channel A
-- `n_b::Int`: Emitter count in channel B
-- `area::Float64`: FOV area (μm²)
+- `n_a::Int`: Localizations used from channel A (inside the field of B's camera where the two fields differ; with `edge_correction`, also inside its own)
+- `n_b::Int`: Localizations used from channel B
+- `area::Float64`: area of the field of channel B's camera (μm²)
 - `r_max::Float64`: Maximum correlation distance (μm)
 - `dr::Float64`: Bin width (μm)
 - `channel_a::Symbol`: Label for channel A
@@ -459,8 +499,8 @@ example below shows. The pipeline executes steps in order.
 - `roi::Union{NamedTuple, Nothing}`: Optional ROI as `(x=100:300, y=50:200)` to crop images/camera
 - `outdir::Union{String, Nothing}`: Output directory for results
 - `verbose::Int`: Verbosity level (default: STANDARD)
-- `checkpoint::Int`: Per-step output granularity (e.g. `Checkpoint.EXPENSIVE`); controls how
-  much intermediate state (figures, cached SMLDs) each step writes to `outdir`
+- `checkpoint::Int`: Which steps save their localizations (an SMLD file) to `outdir`
+  (default: `Checkpoint.EXPENSIVE`); figures and reports follow `verbose`
 
 # Example
 ```julia
@@ -468,10 +508,11 @@ config = AnalysisConfig(
     camera = cam,
     steps = [
         DetectFitConfig(
-            boxer=BoxerConfig(boxsize=9, psf_sigma=0.130),
+            boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200),
             fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
-        FilterConfig(photons=(500.0, Inf)),
-        DriftConfig(degree=2, dataset_mode=:registered),
+        FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
+        FrameConnectConfig(max_frame_gap=5),
+        DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
     ],
     outdir = "output/",

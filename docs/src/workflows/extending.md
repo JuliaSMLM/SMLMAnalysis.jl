@@ -61,7 +61,7 @@ That is enough to use it both standalone and in a pipeline:
 
 # As a pipeline step — it slots in next to the built-ins
 config = AnalysisConfig(camera = cam, steps = [
-    DetectFitConfig(boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.130)),
+    DetectFitConfig(boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200)),
     SpatialFilterConfig((1.0, 5.0), (1.0, 5.0)),   # ← your step
     RenderConfig(zoom = 20),
 ])
@@ -69,7 +69,7 @@ config = AnalysisConfig(camera = cam, steps = [
 ```
 
 If you list `SpatialFilterConfig` before any `DetectFitConfig`, you get a clear
-`MethodError` (no `analyze(::Vector{…}, ::SpatialFilterConfig)`), not a silent
+`ArgumentError` (`no analyze method takes a Vector{…} with SpatialFilterConfig`), not a silent
 wrong result — see [error clarity](@ref "The Pipeline Model").
 
 ## The recommended structure
@@ -124,8 +124,8 @@ end
 
 ### 3. Summary dispatch
 
-`_step_summary` turns your info struct into the `Dict` shown in the pipeline's
-summary tables and `stats.md`:
+`_step_summary` turns your info struct into the `Dict` stored as `StepInfo.summary`, which
+`summary.md` draws on. (A `stats.md` in the step's folder is yours to write.)
 
 ```julia
 SMLMAnalysis._step_summary(info::SpatialFilterInfo) = Dict{Symbol,Any}(

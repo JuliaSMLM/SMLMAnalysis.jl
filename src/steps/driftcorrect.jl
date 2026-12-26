@@ -33,7 +33,13 @@ function driftcorrect_step(
     dir = step_outdir(outdir, step_number, cfg)
 
     # Log info
-    if cfg.n_chunks > 0 || cfg.chunk_frames > 0
+    wants_chunks = cfg.n_chunks > 0 || cfg.chunk_frames > 0
+    if wants_chunks && cfg.dataset_mode != :continuous
+        @warn "DriftConfig: n_chunks/chunk_frames have no effect with dataset_mode=$(repr(cfg.dataset_mode)); " *
+            "SMLMDriftCorrection splits datasets into chunks only with dataset_mode=:continuous"
+        wants_chunks = false
+    end
+    if wants_chunks
         chunks_info = cfg.n_chunks > 0 ? "$(cfg.n_chunks) chunks" : "$(cfg.chunk_frames) frames/chunk"
         v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg))" degree = cfg.degree dataset_mode = cfg.dataset_mode chunks = chunks_info
     else
@@ -48,12 +54,14 @@ function driftcorrect_step(
     t = @elapsed (corrected_smld, drift_info) = SMLMDriftCorrection.driftcorrect(smld, drift_cfg)
 
     drift_model = drift_info.model
-    n_datasets_val = drift_model.ndatasets
+    # The model holds one entry per dataset, or per chunk when :continuous datasets are split.
+    n_model = drift_model.ndatasets
+    part = n_model > smld.n_datasets ? "chunk" : "dataset"
     n_frames = smld.n_frames
 
     # Calculate inter-shift magnitudes (in nm)
     inter_shifts = _calc_inter_shifts(drift_model)
-    max_intershift = n_datasets_val > 1 ? maximum(inter_shifts[2:end]) : 0.0
+    max_intershift = n_model > 1 ? maximum(inter_shifts[2:end]) : 0.0
 
     # Calculate max drift (mode-aware reference frame, see _drift_nm)
     max_drift = _calc_max_drift(drift_model, cfg.dataset_mode)
@@ -65,14 +73,15 @@ function driftcorrect_step(
             "If data was acquired without registration, consider dataset_mode=:continuous"
     end
     if cfg.dataset_mode == :continuous && max_intershift > intershift_threshold_nm
-        v >= Verbosity.PROGRESS && @warn "  Large inter-dataset shifts ($(round(max_intershift, digits = 1))nm) " *
-            "unexpected for continuous acquisition - check data alignment"
+        v >= Verbosity.PROGRESS && @warn "  Large inter-$(part) shifts ($(round(max_intershift, digits = 1))nm) " *
+            "from the first; in continuous mode this is accumulated drift, or a chunk laid on the wrong structure: " *
+            "look for jumps in drift_trajectory.png"
     end
 
     if dir !== nothing
         converged = hasproperty(drift_info, :converged) ? drift_info.converged : nothing
         iterations = hasproperty(drift_info, :iterations) ? drift_info.iterations : nothing
-        _save_driftcorrect_outputs!(dir, drift_model, cfg, v, t, max_drift, inter_shifts, n_frames, converged, iterations, drift_info, corrected_smld)
+        _save_driftcorrect_outputs!(dir, drift_model, cfg, v, t, max_drift, inter_shifts, n_frames, smld.n_datasets, converged, iterations, drift_info, corrected_smld)
 
         if checkpoint >= Checkpoint.EXPENSIVE
             _save_step_smld(
@@ -84,10 +93,10 @@ function driftcorrect_step(
     end
 
     v >= Verbosity.PROGRESS && @info "  -> max drift $(round(max_drift, digits = 1))nm " *
-        "from $(_drift_reference(cfg.dataset_mode)), max inter-dataset shift " *
+        "from $(_drift_reference(cfg.dataset_mode)), max inter-$(part) shift " *
         "$(round(max_intershift, digits = 1))nm ($(round(t, digits = 2))s)"
     summary = (
-        drift_model = drift_model, n_datasets = n_datasets_val, inter_shifts = inter_shifts,
+        drift_model = drift_model, n_datasets = smld.n_datasets, inter_shifts = inter_shifts,
         max_intershift = max_intershift, max_drift = max_drift,
     )
     return (corrected_smld, drift_info, summary)
@@ -183,7 +192,7 @@ end
 
 function _save_driftcorrect_outputs!(
         dir::String, drift_model, cfg::SMLMDriftCorrection.DriftConfig, v::Int, t::Float64,
-        max_drift::Float64, inter_shifts::Vector{Float64}, n_frames::Int,
+        max_drift::Float64, inter_shifts::Vector{Float64}, n_frames::Int, n_datasets::Int,
         converged::Union{Bool, Nothing}, iterations::Union{Int, Nothing}, drift_info,
         corrected_smld = nothing
     )
@@ -192,8 +201,11 @@ function _save_driftcorrect_outputs!(
     _save_info!(dir, drift_info)
 
     if v >= Verbosity.STANDARD
-        _write_drift_stats(dir, cfg, drift_model, t, max_drift, inter_shifts, n_frames, converged, iterations, drift_info)
-        _save_drift_figures(dir, drift_model, n_frames, cfg.dataset_mode; n_chunks = cfg.n_chunks)
+        _write_drift_stats(
+            dir, cfg, drift_model, t, max_drift, inter_shifts, n_frames, converged, iterations, drift_info;
+            n_datasets = n_datasets
+        )
+        _save_drift_figures(dir, drift_model, n_frames, cfg.dataset_mode; chunked = drift_model.ndatasets > n_datasets)
         corrected_smld === nothing ||
             _save_drift_residual_variance(dir, corrected_smld, v)
     end
@@ -201,7 +213,7 @@ function _save_driftcorrect_outputs!(
     return if v >= Verbosity.DETAILED
         _save_drift_detailed(
             dir, drift_model, n_frames, inter_shifts, cfg.dataset_mode;
-            n_chunks = cfg.n_chunks
+            chunked = drift_model.ndatasets > n_datasets
         )
     end
 end
@@ -209,10 +221,13 @@ end
 function _write_drift_stats(
         dir, cfg, drift_model, t, max_drift, inter_shifts, n_frames,
         converged::Union{Bool, Nothing}, iterations::Union{Int, Nothing},
-        drift_info = nothing
+        drift_info = nothing; n_datasets::Int = drift_model.ndatasets
     )
-    n_datasets = drift_model.ndatasets
-    max_intershift = n_datasets > 1 ? maximum(inter_shifts[2:end]) : 0.0
+    # The model holds one entry per dataset, or per chunk when datasets were split.
+    n_model = drift_model.ndatasets
+    chunked = n_model > n_datasets
+    part = chunked ? "Chunk" : "Dataset"
+    max_intershift = n_model > 1 ? maximum(inter_shifts[2:end]) : 0.0
 
     mode_str = cfg.dataset_mode == :continuous ? "Continuous" : "Registered"
 
@@ -230,10 +245,11 @@ function _write_drift_stats(
             io, "- **Max drift**: $(round(max_drift, digits = 1)) nm from " *
                 _drift_reference(cfg.dataset_mode)
         )
-        if n_datasets > 1
-            println(io, "- **Max inter-dataset shift**: $(round(max_intershift, digits = 1)) nm")
+        if n_model > 1
+            println(io, "- **Max inter-$(lowercase(part)) shift**: $(round(max_intershift, digits = 1)) nm")
         end
         println(io, "- **Datasets**: $n_datasets")
+        chunked && println(io, "- **Chunks per dataset**: $(n_model ÷ n_datasets)")
         println(io, "- **Frames per dataset**: $n_frames")
         println(io, "- **Time**: $(round(t, digits = 2))s")
 
@@ -264,20 +280,14 @@ function _write_drift_stats(
             println(io, "- auto_roi: true")
         end
 
-        if n_datasets > 1
+        if n_model > 1
             println(io, "")
-            println(io, "## Inter-Dataset Shifts")
-            println(io, "| Dataset | Shift (nm) |")
+            println(io, "## Inter-$part Shifts")
+            println(io, "| $part | Shift (nm) |")
             println(io, "|---------|------------|")
             for (ds, shift) in enumerate(inter_shifts)
                 println(io, "| $ds | $(round(shift, digits = 1)) |")
             end
-        end
-
-        # Residual correlation diagnostics
-        if drift_info !== nothing && hasproperty(drift_info, :residual_correlation) &&
-                drift_info.residual_correlation !== nothing
-            _write_residual_correlation!(io, drift_info.residual_correlation, n_datasets)
         end
 
         # Entropy history (iterative quality)
@@ -302,64 +312,25 @@ function _write_drift_stats(
     end
 end
 
-"""Format a possibly-nothing numeric value for stats output."""
-_fmt_corr(v) = v === nothing ? "N/A" : "$(round(v, sigdigits = 3))"
-
-"""Write residual correlation section to stats.md."""
-function _write_residual_correlation!(io::IO, rc, n_datasets::Int)
-    println(io, "")
-    println(io, "## Residual Correlation")
-
-    if hasproperty(rc, :intra_summary) && rc.intra_summary !== nothing
-        s = rc.intra_summary
-        println(io, "")
-        println(io, "### Intra-Dataset (mean |correlation|)")
-        println(io, "- x: $(_fmt_corr(s.mean_abs_corr_x))")
-        println(io, "- y: $(_fmt_corr(s.mean_abs_corr_y))")
-        if s.mean_abs_corr_z !== nothing && s.mean_abs_corr_z != 0
-            println(io, "- z: $(_fmt_corr(s.mean_abs_corr_z))")
-        end
-    end
-
-    if hasproperty(rc, :intra_per_dataset) && rc.intra_per_dataset !== nothing && length(rc.intra_per_dataset) > 1
-        println(io, "")
-        println(io, "### Per-Dataset Residual Correlation")
-        println(io, "| Dataset | n_locs | corr_x | corr_y |")
-        println(io, "|---------|--------|--------|--------|")
-        for entry in rc.intra_per_dataset
-            println(io, "| $(entry.dataset) | $(entry.n_locs) | $(_fmt_corr(entry.corr_x)) | $(_fmt_corr(entry.corr_y)) |")
-        end
-    end
-
-    return if hasproperty(rc, :inter) && rc.inter !== nothing && n_datasets > 1
-        inter_rc = rc.inter
-        println(io, "")
-        println(io, "### Inter-Dataset")
-        println(io, "- corr_x: $(_fmt_corr(inter_rc.corr_x))")
-        println(io, "- corr_y: $(_fmt_corr(inter_rc.corr_y))")
-        if inter_rc.corr_z !== nothing && inter_rc.corr_z != 0
-            println(io, "- corr_z: $(_fmt_corr(inter_rc.corr_z))")
-        end
-    end
-end
-
 const RESIDUAL_MAX_LOCS = 150_000
 
 """
     _save_drift_residual_variance(dir, corrected_smld, v)
 
-Residual-drift variance analysis -> `drift_residual_variance.png` (+ the numbers in
-`residual_variance.md`).
+Residuals of the corrected positions against frame -> `drift_residual_variance.png` (+ how to
+read it in `residual_variance.md`).
 
 The trajectory plot shows the drift the model REMOVED; this shows what is LEFT. Via
 `SMLMDriftCorrection.position_frame_correlation`, each localization gets a residual against the
-mean of its K nearest spatial neighbours. If correction worked those residuals are uncorrelated
-with frame number, so the binned mean sits on zero and the binned variance is flat. A sloping
-mean, or a variance that grows with frame, is uncorrected drift.
+mean of its K nearest spatial neighbours. A binned mean that leaves zero, or a variance that grows
+with frame, is uncorrected drift. A flat figure does not show that the correction is right. The
+correlation of the residuals with frame number is not reported: it sees only a trend linear in
+frame number, which every fit removes, and was lower for some wrong corrections of simulated data
+than for the right one.
 
 Panels: (1) binned residual variance vs frame -- flat = good; (2) binned residual MEAN vs frame
--- the systematic part, should sit on zero; (3) per-dataset |correlation| of residual with frame;
-(4) inter-dataset residuals (multi-dataset only), i.e. leftover registration error.
+-- the systematic part, should sit on zero; (3) inter-dataset residuals (multi-dataset only),
+i.e. leftover registration error.
 
 Subsampled to RESIDUAL_MAX_LOCS because the diagnostic is a K-nearest-neighbour search and these
 cells reach 1.3M localizations. Sampling is deterministic (fixed stride, not RNG) so re-running
@@ -393,15 +364,11 @@ function _save_drift_residual_variance(dir, corrected_smld, v::Int)
     fig = Figure(size = (1500, 400))
     ax1 = Axis(
         fig[1, 1]; xlabel = "Frame", ylabel = "residual variance (nm²)",
-        title = "Residual variance vs frame (flat = corrected)"
+        title = "Residual variance vs frame"
     )
     ax2 = Axis(
         fig[1, 2]; xlabel = "Frame", ylabel = "mean residual (nm)",
         title = "Systematic residual (should be 0)"
-    )
-    ax3 = Axis(
-        fig[1, 3]; xlabel = "Dataset", ylabel = "|corr(residual, frame)|",
-        title = "Per-dataset residual–frame correlation"
     )
 
     for pd in intra.per_dataset
@@ -416,32 +383,18 @@ function _save_drift_residual_variance(dir, corrected_smld, v::Int)
     end
     hlines!(ax2, [0.0]; color = (:black, 0.6), linestyle = :dash)
 
-    dsx = [pd.dataset for pd in intra.per_dataset]
-    barplot!(
-        ax3, dsx .- 0.2, [abs(pd.corr_x) for pd in intra.per_dataset];
-        width = 0.4, color = (:steelblue, 0.8), label = "x"
-    )
-    barplot!(
-        ax3, dsx .+ 0.2, [abs(pd.corr_y) for pd in intra.per_dataset];
-        width = 0.4, color = (:crimson, 0.8), label = "y"
-    )
-    axislegend(ax3; position = :lt, framevisible = false)
-
     if inter !== nothing && inter.residuals_x !== nothing
-        ctrx, _, mmx = _bin_residuals(Float64.(inter.dataset_indices), inter.residuals_x .* 1000)
-        ctry, _, mmy = _bin_residuals(Float64.(inter.dataset_indices), inter.residuals_y .* 1000)
-        # Skip the panel entirely when binning yields nothing (e.g. metadata says
-        # n_datasets > 1 but every localization sits in one dataset): an axis with no
-        # labelled plots makes axislegend throw and would take the whole step down.
-        if !isempty(ctrx) || !isempty(ctry)
-            ax4 = Axis(
-                fig[1, 4]; xlabel = "Dataset index", ylabel = "residual (nm)",
+        datasets, mmx = _mean_by_dataset(inter.dataset_indices, inter.residuals_x .* 1000)
+        _, mmy = _mean_by_dataset(inter.dataset_indices, inter.residuals_y .* 1000)
+        if length(datasets) > 1      # not when every localization sits in one
+            ax3 = Axis(
+                fig[1, 3]; xlabel = "Dataset index", ylabel = "residual (nm)",
                 title = "Inter-dataset residual (registration)"
             )
-            isempty(ctrx) || lines!(ax4, ctrx, mmx; color = :steelblue, label = "x")
-            isempty(ctry) || lines!(ax4, ctry, mmy; color = :crimson, label = "y")
-            hlines!(ax4, [0.0]; color = (:black, 0.6), linestyle = :dash)
-            axislegend(ax4; position = :lt, framevisible = false)
+            lines!(ax3, datasets, mmx; color = :steelblue, label = "x")
+            lines!(ax3, datasets, mmy; color = :crimson, label = "y")
+            hlines!(ax3, [0.0]; color = (:black, 0.6), linestyle = :dash)
+            axislegend(ax3; position = :lt, framevisible = false)
         end
     end
 
@@ -449,24 +402,15 @@ function _save_drift_residual_variance(dir, corrected_smld, v::Int)
 
     open(joinpath(dir, "residual_variance.md"), "w") do io
         println(io, "# Residual Drift Variance\n")
-        println(io, "Residual of each localization vs the mean of its K=20 nearest neighbours,")
-        println(io, "correlated with frame (intra) / dataset index (inter). Near-zero correlation")
-        println(io, "means the drift model removed the systematic motion.\n")
+        println(io, "Residual of each localization vs the mean of its K=20 nearest neighbours, against")
+        println(io, "frame and, for several datasets, dataset index: drift_residual_variance.png.")
+        println(io, "A mean that leaves zero, or a variance that grows, is drift that is left. It is")
+        println(io, "larger than the figure shows, since the neighbours drifted too, and a flat figure")
+        println(io, "does not show that the correction is right.\n")
         println(
             io, "- **Localizations used**: $(length(smld_diag.emitters))",
             n > RESIDUAL_MAX_LOCS ? " (subsampled from $n)" : ""
         )
-        println(io, "- **mean |corr| x**: $(round(intra.summary.mean_abs_corr_x, digits = 4))")
-        println(io, "- **mean |corr| y**: $(round(intra.summary.mean_abs_corr_y, digits = 4))")
-        if inter !== nothing
-            println(io, "- **inter-dataset corr x**: $(round(inter.corr_x, digits = 4))")
-            println(io, "- **inter-dataset corr y**: $(round(inter.corr_y, digits = 4))")
-        end
-        println(io, "\n| Dataset | n_locs | corr_x | corr_y |")
-        println(io, "|---------|--------|--------|--------|")
-        for pd in intra.per_dataset
-            println(io, "| $(pd.dataset) | $(pd.n_locs) | $(round(pd.corr_x, digits = 4)) | $(round(pd.corr_y, digits = 4)) |")
-        end
     end
     return nothing
 end
@@ -484,7 +428,7 @@ function _bin_residuals(x::AbstractVector, y::AbstractVector; nbins::Int = 0)
     w = (hi - lo) / nbins
     ctr = Float64[]; vv = Float64[]; mm = Float64[]
     for b in 1:nbins
-        l = lo + (b - 1) * w; r = l + w
+        l = lo + (b - 1) * w; r = b == nbins ? hi : l + w     # not l + w: rounding can put that below hi
         idx = b == nbins ? findall(v -> l <= v <= r, x) : findall(v -> l <= v < r, x)
         length(idx) < 5 && continue
         push!(ctr, l + w / 2); push!(vv, var(@view y[idx])); push!(mm, mean(@view y[idx]))
@@ -492,12 +436,18 @@ function _bin_residuals(x::AbstractVector, y::AbstractVector; nbins::Int = 0)
     return (ctr, vv, mm)
 end
 
+# The datasets that hold values, in order, and the mean of each one's values.
+function _mean_by_dataset(dataset, values)
+    datasets = sort!(unique(dataset))
+    return (datasets, [mean(values[dataset .== d]) for d in datasets])
+end
+
 "rebuild an SMLD of the same type with a different emitter vector (for subsampling)"
 function _smld_with_emitters(smld::BasicSMLD, emitters)
     return BasicSMLD(emitters, smld.camera, smld.n_frames, smld.n_datasets, copy(smld.metadata))
 end
 
-function _save_drift_figures(dir, drift_model, n_frames, dataset_mode::Symbol; n_chunks::Int = 0)
+function _save_drift_figures(dir, drift_model, n_frames, dataset_mode::Symbol; chunked::Bool = false)
     DC = SMLMDriftCorrection
     n_datasets = drift_model.ndatasets
     continuous = dataset_mode == :continuous
@@ -526,14 +476,14 @@ function _save_drift_figures(dir, drift_model, n_frames, dataset_mode::Symbol; n
         save(joinpath(dir, "drift_trajectory.png"), fig)
     else
         # Multi-dataset: always show global frame continuous view
-        _save_continuous_drift_figure(dir, drift_model, n_frames; n_chunks = n_chunks, continuous = continuous)
+        _save_continuous_drift_figure(dir, drift_model, n_frames; chunked = chunked, continuous = continuous)
     end
 end
 
 """Plot drift trajectory with global frame view for multi-dataset acquisitions.
 Uses drift_trajectory default mode (inter + intra per chunk) so boundary
 discontinuities between chunks are visible as gaps."""
-function _save_continuous_drift_figure(dir, drift_model, n_frames; n_chunks::Int = 0, continuous::Bool = true)
+function _save_continuous_drift_figure(dir, drift_model, n_frames; chunked::Bool = false, continuous::Bool = true)
     DC = SMLMDriftCorrection
     n_datasets = drift_model.ndatasets
 
@@ -545,7 +495,7 @@ function _save_continuous_drift_figure(dir, drift_model, n_frames; n_chunks::Int
     drift_y = (traj.y .- traj.y[1]) .* 1000
 
     mode_str = continuous ? "Continuous" : "Registered"
-    label = n_chunks > 0 ? "Chunk" : "Dataset"
+    label = chunked ? "Chunk" : "Dataset"
     fig = Figure(size = (1200, 600))
 
     total_frames = maximum(traj.frames)
@@ -606,13 +556,13 @@ function _save_continuous_drift_figure(dir, drift_model, n_frames; n_chunks::Int
 end
 
 function _save_drift_detailed(
-        dir, drift_model, n_frames, inter_shifts, dataset_mode::Symbol; n_chunks::Int = 0
+        dir, drift_model, n_frames, inter_shifts, dataset_mode::Symbol; chunked::Bool = false
     )
     n_datasets = drift_model.ndatasets
 
     filepath = joinpath(dir, "per_dataset.md")
     return open(filepath, "w") do io
-        label = n_chunks > 0 ? "Chunk" : "Dataset"
+        label = chunked ? "Chunk" : "Dataset"
         println(io, "# Per-$label Drift Details\n")
         println(io, "Drift measured from $(_drift_reference(dataset_mode)).\n")
         println(io, "| $label | Max X (nm) | Max Y (nm) | Inter-Shift (nm) |")

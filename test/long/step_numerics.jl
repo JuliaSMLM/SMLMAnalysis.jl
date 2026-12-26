@@ -16,19 +16,19 @@ include(joinpath(dirname(@__DIR__), "filter_checks.jl"))
 end
 
 @testset "intensity-filter p₂ mixture estimator" begin
-    # Regression for the unbiased double-emitter fraction estimator.
-    # The mixture model must (a) recover a small KNOWN p₂ and, critically,
+    # The double-emitter fraction where single molecules follow the estimator's Gamma model
+    # (test/intensityfilter.jl has counts that do not). The mixture model must (a) recover a small KNOWN p₂ and, critically,
     # (b) return ≈0 when there are NO doubles — NOT the ~(1 - rate_percentile)
     # ≈ 5% floor that the legacy tail-ratio estimate is pinned at.
     rng = MersenneTwister(20260717)
-    # Peaked, identifiable single-emitter model: Gamma(k=3, θ=1) drawn as the sum
-    # of three exponentials. Field-normalized by the single-emitter p95 (→ ~1),
+    # Peaked, identifiable single-emitter model: Gamma(k=8, θ=1) drawn as the sum
+    # of eight exponentials. Field-normalized by the single-emitter p95 (→ ~1),
     # mirroring the pipeline's photons/λ(x,y).
-    gamma3(r) = -log(rand(r)) - log(rand(r)) - log(rand(r))
-    function make_normalized(p_true, N, r)
+    gamma(r, k = 8) = -sum(log(rand(r)) for _ in 1:k)
+    function make_normalized(p_true, N, r; k = 8)
         n_dbl = round(Int, N * p_true)
         n_sgl = N - n_dbl
-        raw = [gamma3(r) for _ in 1:(n_sgl + 2 * n_dbl)]
+        raw = [gamma(r, k) for _ in 1:(n_sgl + 2 * n_dbl)]
         scale = quantile(raw, 0.95)
         scale <= 0 && (scale = 1.0)
         singles = raw[1:n_sgl] ./ scale
@@ -40,14 +40,20 @@ end
     @test cfg.p2_method === :mixture   # new behavior is the default
 
     # (a) p_true = 1% → recovered within a few × and clearly off the 5% floor.
-    p_hat = SMLMAnalysis._estimate_p2_mixture(make_normalized(0.01, 60_000, rng), cfg)
+    p_hat, misfit = SMLMAnalysis._estimate_p2_mixture(make_normalized(0.01, 60_000, rng), cfg)
     @test p_hat !== nothing
+    @test misfit < 1.5
     @test 0.003 <= p_hat <= 0.03
 
     # (b) p_true = 0% → near zero, NOT pinned near 1 - rate_percentile (~0.05).
-    p_hat0 = SMLMAnalysis._estimate_p2_mixture(make_normalized(0.0, 60_000, rng), cfg)
+    p_hat0, _ = SMLMAnalysis._estimate_p2_mixture(make_normalized(0.0, 60_000, rng), cfg)
     @test p_hat0 !== nothing
     @test p_hat0 < 0.02
+
+    # (c) Molecules that differ more in brightness: a bright one looks like two, so no estimate,
+    # though the model describes the counts.
+    p_wide, misfit = SMLMAnalysis._estimate_p2_mixture(make_normalized(0.0, 60_000, rng; k = 3), cfg)
+    @test p_wide === nothing && misfit < 1.5
 end
 
 @testset "intensity-filter spatial binning matches the reference scan" begin

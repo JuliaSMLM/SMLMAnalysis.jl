@@ -464,7 +464,7 @@ Returns the path of the installed skill/bundle directory.
 ```julia
 using SMLMAnalysis
 install_agent_guide()                    # Claude skill in ./.claude, gitignored
-install_agent_guide(track=true)          # …and committed to the repo
+install_agent_guide(track=true)          # not gitignored, so you can commit it
 install_agent_guide(tool=:codex)         # Codex AGENTS.md + bundle in this repo
 install_agent_guide(scope=:user)         # Claude skill for all your projects
 ```

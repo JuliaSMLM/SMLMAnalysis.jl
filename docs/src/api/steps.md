@@ -41,7 +41,7 @@ SMLMFrameConnection.CalibrationResult
 
 ### Clustering (re-exported)
 
-The clustering verbs `cluster` / `cluster_statistics` and their config types
+The clustering config types
 (`DBSCANConfig`, `HDBSCANConfig`, `HierarchicalConfig`, `VoronoiConfig`,
 `HopkinsConfig`, `VoronoiDensityConfig`) are re-exported from
 [SMLMClustering](https://github.com/JuliaSMLM/SMLMClustering.jl) and dispatched as

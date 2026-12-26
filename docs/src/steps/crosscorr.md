@@ -37,9 +37,8 @@ computes a curve and writes it out, but the SMLDs pass through unmodified.
 
 - **Input:** the channel vector `smlds`. The two channels are picked by the
   1-based `channels` index tuple; they must be distinct and in range (the step
-  errors otherwise). The reference FOV (edge correction and the reported `area`)
-  comes from channel A's camera; channel B's density ``\rho_B`` uses B's **own**
-  camera FOV, and the step warns when the two FOVs differ.
+  errors otherwise). The two cameras may see different fields: the localizations
+  of A count only inside the field of B's camera, since no B can be seen elsewhere.
 - **Returns:** `(smlds, StepInfo)` — `smlds` is returned unchanged. The computed
   curve lives on `StepInfo.info`, a [`CrossCorrInfo`](@ref) carrying `r`, `g`,
   `n_a`, `n_b`, `area`, and the channel labels.
@@ -106,7 +105,7 @@ The step's `StepInfo.summary` reports the headline numbers:
 
 | field | meaning |
 |---|---|
-| `n_a`, `n_b` | localization counts in the two channels |
+| `n_a`, `n_b` | localizations used from the two channels |
 | `n_bins` | number of radial bins (`≈ r_max / dr`) |
 | `peak_g` | the maximum of ``g(r)`` — the strongest correlation observed |
 | `channel_a`, `channel_b` | the channel labels used (from the pipeline's `labels`, else `Ch1`, `Ch2`) |
@@ -124,13 +123,18 @@ shrink `dr` only when both channels are dense.
 - **Register channels first.** ``g(r)`` measures separation, so an uncorrected
   inter-channel offset shifts and smears the peak. Run [Cross-Alignment](@ref)
   upstream.
+- **The edge correction uses only localizations inside the camera field.** Drift correction
+  or alignment can move some outside it. They are left out, and the log and `stats.md` say how
+  many. With `edge_correction = false` every localization counts.
+- **Distances beyond half the field's shorter side** are measured only by the localizations that have at least 1 % of
+  a circle of that size inside the field. Beyond the field's diagonal there is no pair, and ``g(r)`` is `NaN`.
 - **It does not relabel emitters.** This is an analysis-only step; downstream
   steps see the same SMLDs. Use it alongside [Composite Render](@ref) to *see*
   the overlap you are quantifying.
-- **FOV mismatch.** ``\rho_B`` is computed from channel B's own camera FOV, but
-  the Ripley edge correction uses channel A's FOV and assumes the two coincide;
-  the step warns when they differ. Cropped or mismatched channels bias the
-  edge-corrected tail.
+- **Different fields.** Where the two cameras see different fields, the step uses the localizations
+  of A inside B's field, all of B, and the edges of B's field for the edge correction. Without any
+  relation between the channels ``g(r)`` is then 1, as for equal fields. The log and `stats.md` say how many
+  localizations of A were left out.
 - **Asymmetry.** Pairs are counted from A to B; for well-sampled channels
   ``g_{AB}(r)`` and ``g_{BA}(r)`` agree, but with very different counts the
   finite-sampling noise differs — check both if in doubt by swapping `channels`.

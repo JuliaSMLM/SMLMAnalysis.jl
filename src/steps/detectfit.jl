@@ -72,7 +72,7 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
     h5_format::Symbol = :auto
 
     # Auto-camera from MIC H5: when set with camera=nothing and h5_format=:mic,
-    # SCMOSCamera is built from H5 calibration at detectfit time
+    # an SCMOSCamera is built at detectfit time from the calibration in each file
     pixel_size::Union{Float64, Nothing} = nothing
     qe::Float64 = 1.0
 
@@ -203,6 +203,10 @@ function detectfit(
     v = verbose
     dir = step_outdir(outdir, step_number, cfg)
 
+    # With pixel_size set, the path is there to build the camera.
+    (cfg.path === nothing && cfg.paths === nothing) || cfg.pixel_size !== nothing ||
+        @warn "detectfit: fitting the images passed; none are read from DetectFitConfig's path/paths/dataset_frames"
+
     # Apply dataset selection (Option C: uniform across all source modes)
     selected_indices = cfg.datasets === nothing ? nothing : collect(cfg.datasets)
     data = _select_sources(data, cfg.datasets)
@@ -217,17 +221,94 @@ function detectfit(
     )
 end
 
+# How to get the counts of a TIFF from what TiffImages returns: gray pixels and the number type of the file.
+_tiff_counts(T) = "Array(reinterpret($T, stack))"
+const _GRAY_COUNTS = let Colors = CairoMakie.Makie.Colors, Fixed = Colors.FixedPointNumbers
+    Dict{Type, Type}(
+        Colors.Gray{Fixed.N0f8} => UInt8, Colors.Gray{Fixed.N0f16} => UInt16, Colors.Gray{Fixed.N0f32} => UInt32,
+        Colors.Gray{Fixed.Q0f15} => Int16, Colors.Gray{Float32} => Float32
+    )
+end
+
+# Whether the camera takes pixel values as photons: an IdealCamera, or a camera without offset and gain.
+_takes_photons(camera) = camera isa IdealCamera || (all(iszero, camera.offset) && all(isone, camera.gain))
+
+const _COUNTS_ADVICE = "For the counts a camera writes, give an SCMOSCamera with its read noise, offset, gain and quantum efficiency; " *
+    "photons, background and p-values are wrong without them."
+
+# What to say when a camera's counts come with a camera that takes them for photons; empty when they
+# do not. Counts are recognized by their type or by coming from a microscope's file.
+function _counts_problem(camera, images, from_file)
+    (from_file || eltype(images) <: Unsigned) && _takes_photons(camera) || return ""
+    source = from_file ? "the images come from a camera file" : "the images are unsigned integers, as cameras write them"
+    kind = camera isa IdealCamera ? "an IdealCamera" : "a camera with offset 0 and gain 1"
+    return "$source, but $kind takes pixel values as photons. $_COUNTS_ADVICE" * (from_file ? "" : " Images that hold photons can be given as Float32.")
+end
+
+# Fits of single molecules have p-values spread evenly from 0 to 1. Neighbors, a PSF unlike the
+# model and most errors of a calibration lower them. Only images less noisy than the camera model
+# says raise them: with the camera's offset taken for light, or averaged or smoothed. A median above
+# this value, over at least _MIN_NOISE_FITS fits, is worth a warning. Below about 1 photon of
+# background per pixel most pixels hold none, and right fits have such p-values too. Choices.
+const _LOW_NOISE_PVALUE = 0.95
+const _MIN_NOISE_FITS = 50
+const _MIN_NOISE_BACKGROUND = 1.0
+
+# What to say when images are less noisy than the camera model allows; empty when they are not.
+function _noise_problem(emitters, camera)
+    length(emitters) >= _MIN_NOISE_FITS && _has_pvalue(emitters) || return ""
+    median(e.pvalue for e in emitters) > _LOW_NOISE_PVALUE && median(e.bg for e in emitters) >= _MIN_NOISE_BACKGROUND || return ""
+    advice = _takes_photons(camera) ? "Raw counts with their offset are. $_COUNTS_ADVICE" :
+        "Check the camera's offset, gain and read noise, and that the images are neither averaged nor smoothed."
+    return "the images are less noisy than the camera model says (median p-value of the fits above $_LOW_NOISE_PVALUE). $advice"
+end
+
+# The detection threshold in units of the noise. Detection subtracts the image blurred by twice the PSF width from the
+# image blurred by the PSF width. With the width s in pixels, a spot of N photons then stands 0.252 N / (s * noise)
+# standard deviations above an even background, where `noise` is that of one pixel in photons (within 5 % for
+# s of 1 or more). Below about 4, false detections add up quickly; at 5 they are rare.
+const _SPOT_OVER_NOISE = 0.252
+const _GOOD_THRESHOLD = 5.0
+const _LOW_THRESHOLD = 4.0
+const _HIGH_THRESHOLD = 10.0
+# Photoelectrons. Below about 3 per pixel of background the noise has a longer tail than a Gaussian, and 5 times it lets more noise in.
+const _LEAST_THRESHOLD = 40.0
+
+_read_variance(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.readnoise)^2 : 0.0
+_median_qe(camera) = camera isa SMLMCore.SCMOSCamera ? median(camera.qe) : 1.0
+
+# How many times the noise `min_photons` is at the median background of the fits, and what 5 times is; `nothing` when the
+# threshold is not set in photons or nothing was fitted. The fitted background is in photoelectrons.
+function _threshold_over_noise(boxer, camera, emitters)
+    (boxer.psf_sigma === nothing || isempty(emitters)) && return nothing
+    background = max(median(e.bg for e in emitters), 0)
+    variance = background + _read_variance(camera)
+    variance > 0 || return nothing
+    width = boxer.psf_sigma / (camera.pixel_edges_x[2] - camera.pixel_edges_x[1])
+    qe = _median_qe(camera)
+    one = width * sqrt(variance) / qe / _SPOT_OVER_NOISE       # photons that stand one standard deviation above
+    return (; times = boxer.min_photons / one, good = max(_GOOD_THRESHOLD * one, _LEAST_THRESHOLD / qe), background)
+end
+
+function _threshold_text(t)
+    text = "$(round(t.times, sigdigits = 2)) times the noise at the median background of $(round(t.background, digits = 1)) photoelectrons per pixel; a good value is min_photons = $(round(Int, t.good))"
+    t.times > _HIGH_THRESHOLD && return "$text. Dimmer molecules are lost"
+    t.times < _LOW_THRESHOLD && return "$text. Many detections can be noise"
+    return text
+end
+
 # Shared core for both the in-memory and file-based detectfit paths. `image_stacks`
 # is any iterable yielding one image stack per dataset — a materialized Vector (in
 # memory) or a lazy generator that loads one file at a time (file-based). The two
 # public methods differ only in how they build `image_stacks`; everything from the
 # per-dataset detect/fit loop through overlay assembly, the SMLD build, and output
-# writing lives here.
+# writing lives here. `camera` is that of the first dataset, which the result carries;
+# `camera_of(ds)` is that of dataset `ds`, `nothing` when one camera counts for all.
 function _detectfit_core(
         image_stacks, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig;
         outdir::Union{String, Nothing}, dir::Union{String, Nothing},
         v::Int, checkpoint::Int, n_datasets_val::Int,
-        selected_indices::Union{Vector{Int}, Nothing}
+        selected_indices::Union{Vector{Int}, Nothing}, from_file::Bool = false, camera_of = nothing
     )
     # Process each dataset. Each dataset's fit yields an already-concretely-typed
     # emitter vector (BasicSMLD{T,E} is parametric); collect those per-dataset
@@ -239,6 +320,9 @@ function _detectfit_core(
     total_rois = 0
     total_fits = 0
     total_out_of_field = 0
+    counts_problem = ""          # a camera's counts given as photons; said once, before the fits
+    brightest = -Inf             # largest pixel of the datasets in which nothing was detected
+    calibrations = @NamedTuple{gain::Float64, offset::Float64, readnoise::Float64}[]      # of each dataset, when they have their own
 
     # Collect info from each dataset (tuple-pattern)
     all_boxes_info = []
@@ -251,22 +335,31 @@ function _detectfit_core(
     sample_roi_x = Int[]
     sample_roi_y = Int[]
     sample_roi_frames = Int[]       # remapped to 1:n_total_samples for indexing sample_images
-    sample_abs_frames = Int[]       # absolute frame labels for display
+    sample_ds_frames = Tuple{Int, Int}[]  # (dataset, frame in dataset) of each sampled frame
     samples_collected = 0
+    # With more datasets than samples, take one frame from each of n_sample_frames datasets
+    # spread from the first to the last, not from the first n_sample_frames datasets.
+    sampled_datasets = n_datasets_val > n_sample_frames ?
+        [round(Int, x) for x in range(1, n_datasets_val, length = n_sample_frames)] : collect(1:n_datasets_val)
     sample_movie_stacks = Vector{Any}()   # DEBUG: ~100-frame raw window per gallery frame
-    sample_movie_starts = Int[]           # absolute frame # of each window's first frame
-    frame_offset = 0
+    sample_movie_starts = Int[]           # frame in dataset of each window's first frame
 
     t = @elapsed begin
         for (ds, images) in enumerate(image_stacks)
             n_frames_ds = size(images, 3)
             n_frames_per_dataset = max(n_frames_per_dataset, n_frames_ds)
             push!(frames_per_dataset, n_frames_ds)
+            camera_ds = camera_of === nothing ? camera : camera_of(ds)
+            camera_of === nothing || push!(calibrations, map(_usual_value, (; camera_ds.gain, camera_ds.offset, camera_ds.readnoise)))
+            if isempty(counts_problem)
+                counts_problem = _counts_problem(camera_ds, images, from_file)
+                isempty(counts_problem) || @warn "detectfit: $counts_problem"
+            end
 
             v >= Verbosity.PROGRESS && @info "  Dataset $ds: $(size(images)) images"
 
             # Detect (tuple-pattern: returns (ROIBatch, BoxesInfo))
-            (roi_batch, boxes_info) = SMLMBoxer.getboxes(images, camera, cfg.boxer)
+            (roi_batch, boxes_info) = SMLMBoxer.getboxes(images, camera_ds, cfg.boxer)
             push!(all_boxes_info, boxes_info)
             n_rois = length(roi_batch)
             total_rois += n_rois
@@ -276,6 +369,7 @@ function _detectfit_core(
                 v >= Verbosity.PROGRESS && @warn "detectfit: Dataset $ds has no detected ROIs; skipping fitting"
                 smld_ds = nothing
                 fit_info = _empty_gaussmle_fit_info()
+                brightest = max(brightest, maximum(images; init = -Inf))
                 n_fits = 0
                 n_out_of_field = 0
             else
@@ -291,21 +385,21 @@ function _detectfit_core(
             v >= Verbosity.PROGRESS && @info "    $n_rois ROIs -> $n_fits fits (detect: $(round(boxes_info.elapsed_s, digits = 2))s/$(boxes_info.backend), fit: $(round(fit_info.elapsed_s, digits = 2))s/$(fit_info.backend)$removed)"
 
             # Capture sample data spread across all datasets for overlay plots
-            if dir !== nothing && samples_collected < n_sample_frames
+            if dir !== nothing && samples_collected < n_sample_frames && ds in sampled_datasets
                 remaining = n_sample_frames - samples_collected
-                remaining_ds = n_datasets_val - ds + 1
+                remaining_ds = count(>=(ds), sampled_datasets)
                 n_this = clamp(remaining ÷ remaining_ds, 1, min(n_frames_ds, remaining))
                 idxs = n_this == 1 ? [cld(n_frames_ds, 2)] : [round(Int, x) for x in range(1, n_frames_ds, length = n_this)]
 
                 for idx in idxs
                     push!(sample_image_slices, collect(images[:, :, idx]))
-                    push!(sample_abs_frames, frame_offset + idx)
+                    push!(sample_ds_frames, (ds, idx))
                     if v >= Verbosity.DEBUG
                         # 100-frame window kept in-block (shifted if idx near the block end);
-                        # the gallery frame idx is always within it. Order matches sample_abs_frames.
+                        # the gallery frame idx is always within it. Order matches sample_ds_frames.
                         i1 = clamp(idx, 1, max(1, n_frames_ds - 99))
                         push!(sample_movie_stacks, collect(images[:, :, i1:min(i1 + 99, n_frames_ds)]))
-                        push!(sample_movie_starts, frame_offset + i1)
+                        push!(sample_movie_starts, i1)
                     end
                 end
 
@@ -320,7 +414,6 @@ function _detectfit_core(
                 end
                 samples_collected += n_this
             end
-            frame_offset += n_frames_ds
 
             # Set dataset field in place (all emitter types are mutable) and
             # accumulate this dataset's already-concretely-typed vector.
@@ -332,16 +425,22 @@ function _detectfit_core(
             end
         end
 
+        # Absolute frame of a dataset's frame, by the rule every later step uses (the filter
+        # step matches fits to these frames with it), known once every dataset is loaded.
+        abs_frame(d, f) = (d - 1) * n_frames_per_dataset + f
+        sample_abs_frames = [abs_frame(d, f) for (d, f) in sample_ds_frames]
+        sample_movie_starts = [abs_frame(d, f) for ((d, _), f) in zip(sample_ds_frames, sample_movie_starts)]
+
         # Assemble sample data for overlay plots
         sample_images = nothing
         sample_roi_batch = nothing
         sample_original_frames = nothing
         if !isempty(sample_image_slices)
-            sample_images = cat(sample_image_slices..., dims = 3)
+            sample_images = stack(sample_image_slices)
             sample_original_frames = sample_abs_frames
             if !isempty(sample_roi_data)
                 sample_roi_batch = ROIBatch(
-                    cat(sample_roi_data..., dims = 3),
+                    stack(sample_roi_data),      # cat(boxes...) overflows the stack from some thousands of boxes on
                     sample_roi_x, sample_roi_y, sample_roi_frames, camera
                 )
             end
@@ -363,7 +462,11 @@ function _detectfit_core(
             "detectfit: no localizations found across all $n_datasets_val dataset(s) " *
                 "($total_rois ROIs detected, 0 fits). Common causes: detection threshold too " *
                 "high, boxsize too small, or a camera gain/offset mismatch. Check " *
-                "BoxerConfig (psf_sigma, minval) and the camera calibration."
+                "BoxerConfig (psf_sigma, min_photons) and the camera calibration." *
+                (
+                0 < brightest <= 1 ? " No pixel is above $(round(brightest, sigdigits = 3)): a TIFF opened with TiffImages holds " *
+                    "gray values from 0 to 1, and $(_tiff_counts(UInt16)) gives the counts of a 16-bit file." : ""
+            )
         )
     end
 
@@ -378,14 +481,23 @@ function _detectfit_core(
             "$total_out_of_field outside the camera); returning an empty result."
     end
 
-    smld = BasicSMLD(emitters, camera, n_frames_per_dataset, n_datasets_val, Dict{String, Any}())
+    problem = isempty(counts_problem) ? _noise_problem(emitters, camera) : ""
+    isempty(problem) || @warn "detectfit: $problem"
+
+    set_width = cfg.boxer.psf_sigma
+    metadata = Dict{String, Any}("frames_per_dataset" => frames_per_dataset)
+    set_width === nothing || (metadata[_SET_WIDTH_KEY] = set_width)
+    if !isempty(calibrations)        # the result's camera is only the first dataset's
+        foreach(f -> metadata["camera_$(f)_by_dataset"] = getproperty.(calibrations, f), fieldnames(eltype(calibrations)))
+    end
+    smld = BasicSMLD(emitters, camera, n_frames_per_dataset, n_datasets_val, metadata)
 
     detect_info = DetectFitInfo(
         boxes_info = all_boxes_info, fit_info = all_fit_info,
         n_datasets = n_datasets_val, n_rois = total_rois, n_fits = total_fits,
         n_frames_per_dataset = n_frames_per_dataset, elapsed_s = t,
         selected_source_indices = selected_indices, n_nonfinite = n_nonfinite,
-        n_out_of_field = total_out_of_field
+        n_out_of_field = total_out_of_field, width_stats = _width_stats(smld, frames_per_dataset, set_width)
     )
 
     if dir !== nothing
@@ -393,7 +505,7 @@ function _detectfit_core(
             dir, outdir, smld, camera, cfg, v, t, total_rois, total_fits,
             n_datasets_val, n_frames_per_dataset,
             sample_images, sample_roi_batch, sample_original_frames,
-            detect_info
+            detect_info, calibrations
         )
 
         if v >= Verbosity.DEBUG && !isempty(sample_movie_stacks)
@@ -407,6 +519,10 @@ function _detectfit_core(
             _save_step_smld(dir, smld; filename = "smld_raw.h5")
         end
     end
+
+    threshold = v >= Verbosity.PROGRESS ? _threshold_over_noise(cfg.boxer, camera, emitters) : nothing
+    threshold !== nothing && !(_LOW_THRESHOLD <= threshold.times <= _HIGH_THRESHOLD) &&
+        @info "  detection threshold: $(_threshold_text(threshold))"
 
     v >= Verbosity.PROGRESS && @info "  -> $total_fits fits from $total_rois ROIs across $n_datasets_val datasets ($(round(t, digits = 2))s)"
 
@@ -436,6 +552,11 @@ function detectfit(
         verbose::Int = Verbosity.STANDARD,
         checkpoint::Int = Checkpoint.EXPENSIVE
     )
+    return _detectfit_files(camera, cfg, false; outdir, step_number, verbose, checkpoint)
+end
+
+# With `own_calibration`, each file is fitted with the calibration it holds, and `camera` is that of the first one.
+function _detectfit_files(camera, cfg::DetectFitConfig, own_calibration::Bool; outdir, step_number, verbose, checkpoint)
     (cfg.path !== nothing || cfg.paths !== nothing) || throw(ArgumentError("File-based detectfit requires path or paths in config"))
     sources = _resolve_file_sources(cfg)
 
@@ -448,14 +569,103 @@ function detectfit(
     n_datasets_val = length(sources)
 
     v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg)) [file-based]" n_datasets = n_datasets_val psf_model = typeof(cfg.fitter.psf_model)
+    paths = [s.path for s in sources]
+    own_calibration = own_calibration && length(unique(paths)) > 1
+    problem = own_calibration ? "" : _calibration_problem(camera, [s.path for s in sources if s.format === :mic])
+    isempty(problem) || @warn "detectfit: $problem"
 
     # Lazy per-dataset load: the generator loads one stack at a time as the core
     # iterates, so only a single dataset is resident in memory at once.
     image_stacks = (_load_source(source, v) for source in sources)
     return _detectfit_core(
         image_stacks, camera, cfg; outdir = outdir, dir = dir, v = v, checkpoint = checkpoint,
-        n_datasets_val = n_datasets_val, selected_indices = selected_indices
+        n_datasets_val = n_datasets_val, selected_indices = selected_indices, from_file = true,
+        camera_of = own_calibration ? _file_cameras(cfg, paths, camera) : nothing
     )
+end
+
+# The camera of each dataset, built from the calibration in its own file, `paths[ds]`. Every file is looked at before the
+# first fit: one without a usable calibration is fitted with the first one's, which a warning says, and one with images
+# of another size stops the run. Only the last camera is kept: the maps of many files with a large sensor fill the memory.
+function _file_cameras(cfg::DetectFitConfig, paths, first_camera)
+    first_path, first_size = first(paths), _n_pixels(first_camera)
+    unusable = String[]
+    for path in unique(paths)
+        path == first_path && continue
+        camera, reason = try
+            _camera_from_file(cfg, path), ""
+        catch err
+            err isa InterruptException && rethrow()
+            nothing, sprint(showerror, err)
+        end
+        images = camera === nothing ? _image_size(path) : _n_pixels(camera)
+        images == first_size || throw(
+            ArgumentError(
+                "DetectFitConfig.paths: the images of $path are $(join(images, " x ")) pixels (height x width), those of $first_path " *
+                    "$(join(first_size, " x ")). Datasets of one analysis share a field; analyze these files on their own."
+            )
+        )
+        camera === nothing || continue
+        push!(unusable, path)
+        @warn "detectfit: $(basename(path)) is fitted with the calibration of $(basename(first_path)), because its own cannot be used: $reason"
+    end
+    current, camera = first_path, first_camera
+    return function (ds)
+        path = paths[ds] in unusable ? first_path : paths[ds]
+        path == current || ((current, camera) = (path, path == first_path ? first_camera : _camera_from_file(cfg, path)))
+        return camera
+    end
+end
+_n_pixels(camera) = (length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1)
+function _image_size(path)
+    info = Logging.with_logger(() -> load_mic_h5_info(path), Logging.NullLogger())
+    return (info.height, info.width)
+end
+
+# The median of a calibration value over the pixels where it is finite.
+_usual_value(v) = (w = filter(isfinite, vec(collect(v))); isempty(w) ? NaN : Float64(median(w)))
+
+# The usual gain (electrons per count) and offset (counts) of the calibration in a MIC file; `nothing` when it holds none,
+# none that can be read, or a placeholder (offset 0 and gain 1, or a gain of 0). An unusable calibration is a reason to
+# give a camera, so this never throws.
+function _file_calibration(path)
+    maps = try
+        SMLMio.load_mic_h5_calibration(path)
+    catch err
+        err isa InterruptException && rethrow()
+        return nothing
+    end
+    counts, offset = _usual_value(maps.gain), _usual_value(maps.offset)
+    isfinite(offset) && counts > 0 && !(offset == 0 && counts == 1) || return nothing
+    return (gain = 1 / counts, offset = offset)
+end
+
+# How far the gain (as a share) and offset (in counts) of a file's calibration may lie from the camera's before the
+# difference is worth a warning. Choices.
+const _SAME_GAIN = 0.02
+const _SAME_OFFSET = 5.0
+
+# What to say when a camera is used for files that hold another calibration; empty when they agree or hold none.
+function _calibration_problem(camera, paths)
+    _takes_photons(camera) && return ""      # _counts_problem speaks about these
+    gain, offset = _usual_value(camera.gain), _usual_value(camera.offset)
+    r(x) = round(x, sigdigits = 3)
+    differ = String[]
+    for path in unique(paths)
+        own = _file_calibration(path)
+        own === nothing && continue
+        found = String[]
+        ratio, light = gain / own.gain, (own.offset - offset) * gain
+        abs(ratio - 1) > _SAME_GAIN && push!(found, "gain $(r(own.gain)), so photons come out $(r(ratio)) times as many as with it")
+        abs(own.offset - offset) > _SAME_OFFSET &&
+            push!(found, "offset $(r(own.offset)), so the background comes out $(r(abs(light))) photoelectrons per pixel $(light > 0 ? "higher" : "lower") than with it")
+        isempty(found) || push!(differ, "$(basename(path)) holds $(join(found, " and "))")
+    end
+    isempty(differ) && return ""
+    more = length(differ) > 3 ? "; and $(length(differ) - 3) more files" : ""
+    return "the camera (gain $(r(gain)) electrons per count, offset $(r(offset)) counts, medians) is not that of the calibration in the images' files: " *
+        "$(join(first(differ, 3), "; "))$more. If the files are right, analyze(DetectFitConfig(paths = ..., pixel_size = ..., qe = ...)), without images " *
+        "or camera, fits each with its own calibration."
 end
 
 # ============================================================
@@ -474,7 +684,12 @@ ignored. Build the camera with `build_camera_from_mic_h5(path; pixel_size, qe)` 
 it to `AnalysisConfig(...; camera=...)` instead.
 """
 function _inject_camera(cfg::DetectFitConfig, camera::SMLMCore.AbstractCamera)
-    cfg.camera !== nothing && return cfg
+    if cfg.camera !== nothing
+        differ = _camera_differences(cfg.camera, camera)
+        isempty(differ) || @warn "DetectFitConfig has its own camera, which differs from AnalysisConfig's in $(join(differ, ", ", " and ")). The fit uses " *
+            "DetectFitConfig's, which the detection step's config.toml records; the run's config.toml records AnalysisConfig's"
+        return cfg
+    end
     if cfg.pixel_size !== nothing || cfg.qe != 1.0
         throw(
             ArgumentError(
@@ -489,23 +704,46 @@ function _inject_camera(cfg::DetectFitConfig, camera::SMLMCore.AbstractCamera)
     return DetectFitConfig(; camera = camera, [f => getfield(cfg, f) for f in fieldnames(DetectFitConfig) if f != :camera]...)
 end
 
-"""
-    _auto_camera(cfg::DetectFitConfig) -> AbstractCamera
-
-Resolve camera from DetectFitConfig. Uses cfg.camera if set, otherwise auto-builds
-from MIC H5 calibration when pixel_size is provided.
-"""
-function _auto_camera(cfg::DetectFitConfig)
-    cfg.camera !== nothing && return cfg.camera
-    if cfg.pixel_size !== nothing
-        h5_path = cfg.path !== nothing ? cfg.path :
-            cfg.paths !== nothing ? cfg.paths[1] :
-            throw(ArgumentError("Auto-camera requires path or paths in DetectFitConfig"))
-        format = cfg.h5_format == :auto ? detect_h5_format(h5_path) : cfg.h5_format
-        format == :mic || throw(ArgumentError("Auto-camera from H5 only supported for :mic format, got :$format"))
-        return build_camera_from_mic_h5(h5_path; pixel_size = cfg.pixel_size, qe = cfg.qe)
+# What two cameras differ in, in words; empty when a fit gives the same with both.
+function _camera_differences(a, b)
+    a === b && return String[]
+    value(camera, f) = hasproperty(camera, f) ? getproperty(camera, f) : nothing
+    # A map of one value is that value, and Float32 and Float64 round differently.
+    function same(x, y)
+        (x === nothing || y === nothing) && return x === y
+        x isa AbstractArray && y isa AbstractArray && size(x) != size(y) && return false
+        return all(isapprox.(x, y; rtol = 1.0e-4, nans = true))
     end
-    throw(ArgumentError("DetectFitConfig requires camera or pixel_size for auto-camera from MIC H5"))
+    names = (:pixel_edges_x => "pixels", :pixel_edges_y => "pixels", :offset => "offset", :gain => "gain", :readnoise => "read noise", :qe => "quantum efficiency")
+    return unique(name for (f, name) in names if !same(value(a, f), value(b, f)))
+end
+
+"""
+    _auto_camera(cfg::DetectFitConfig, n_stacks = nothing) -> AbstractCamera
+
+Resolve camera from DetectFitConfig. Uses cfg.camera if set, otherwise builds it, when
+pixel_size is provided, from the calibration in the MIC H5 file of the first selected dataset.
+`n_stacks` is the number of image stacks when they are given in memory.
+"""
+function _auto_camera(cfg::DetectFitConfig, n_stacks = nothing)
+    cfg.camera !== nothing && return cfg.camera
+    cfg.pixel_size === nothing && throw(ArgumentError("DetectFitConfig requires camera or pixel_size for auto-camera from MIC H5"))
+    cfg.path === nothing && cfg.paths === nothing && throw(ArgumentError("Auto-camera requires path or paths in DetectFitConfig"))
+    return _camera_from_file(cfg, cfg.path !== nothing ? cfg.path : first(_dataset_files(cfg, n_stacks)))
+end
+
+# The files of the selected datasets. Stacks in memory belong to the files one by one when there are as many; otherwise
+# nothing says which belongs to which, and the first file stands for all. A dataset out of range has its own error later.
+function _dataset_files(cfg::DetectFitConfig, n_stacks = nothing)
+    something(n_stacks, length(cfg.paths)) == length(cfg.paths) || return cfg.paths[1:1]
+    chosen = cfg.datasets === nothing ? eachindex(cfg.paths) : filter(in(eachindex(cfg.paths)), cfg.datasets)
+    return isempty(chosen) ? cfg.paths[1:1] : cfg.paths[chosen]
+end
+
+function _camera_from_file(cfg::DetectFitConfig, path)
+    format = cfg.h5_format == :auto ? detect_h5_format(path) : cfg.h5_format
+    format == :mic || throw(ArgumentError("Auto-camera from H5 only supported for :mic format, got :$format"))
+    return build_camera_from_mic_h5(path; pixel_size = cfg.pixel_size, qe = cfg.qe)
 end
 
 # ============================================================
@@ -531,7 +769,11 @@ function analyze(
         outdir = nothing, step_number::Int = 1, verbose::Int = Verbosity.STANDARD,
         checkpoint::Int = Checkpoint.EXPENSIVE
     )
-    camera = _auto_camera(cfg)
+    camera = _auto_camera(cfg, length(data))
+    if cfg.camera === nothing && cfg.paths !== nothing
+        problem = _calibration_problem(camera, _dataset_files(cfg, length(data)))
+        isempty(problem) || @warn "detectfit: $problem"
+    end
     t = @elapsed (smld, detect_info) = detectfit(
         data, camera, cfg;
         outdir = outdir, step_number = step_number, verbose = verbose, checkpoint = checkpoint
@@ -569,8 +811,8 @@ function analyze(
         checkpoint::Int = Checkpoint.EXPENSIVE
     )
     camera = _auto_camera(cfg)
-    t = @elapsed (smld, detect_info) = detectfit(
-        camera, cfg;
+    t = @elapsed (smld, detect_info) = _detectfit_files(
+        camera, cfg, cfg.camera === nothing;
         outdir = outdir, step_number = step_number, verbose = verbose, checkpoint = checkpoint
     )
     return (smld, StepInfo(step_number, cfg, t, _step_summary(detect_info); info = detect_info))
@@ -724,10 +966,18 @@ function _save_detectfit_outputs!(
         dir, outdir, smld, camera, cfg, v, t, n_rois, n_fits,
         n_datasets, n_frames_per_dataset,
         sample_images, sample_roi_batch, sample_original_frames,
-        detect_info
+        detect_info, calibrations
     )
     mkpath(dir)
+    # The filter draws its boxes on these images: those of an earlier run must not stay when this one saves none.
+    outdir === nothing || rm(joinpath(cache_dir(outdir), _SAMPLE_CACHE); force = true)
     _save_config!(dir, cfg)
+    open(joinpath(dir, "config.toml"), "a") do io
+        _write_camera!(io, camera)
+        isempty(calibrations) && return
+        println(io, "# The camera of the first dataset. Each file was fitted with the calibration it holds; their medians by dataset:")
+        foreach(f -> println(io, "$(f)_by_dataset = $(_toml_value(getproperty.(calibrations, f)))"), fieldnames(eltype(calibrations)))
+    end
 
     # Write DetectFit totals, then append upstream per-dataset info sections.
     _save_info!(dir, detect_info)
@@ -744,7 +994,7 @@ function _save_detectfit_outputs!(
     end
 
     return if v >= Verbosity.STANDARD
-        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field)
+        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field, width_stats = detect_info.width_stats)
 
         # Generate detection overlay and save sample cache for filter step
         if sample_images !== nothing && sample_roi_batch !== nothing
@@ -761,7 +1011,9 @@ function _save_detectfit_outputs!(
     end
 end
 
-function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0)
+const _SAMPLE_CACHE = "detectfit_samples.jld2"
+
+function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, width_stats = nothing)
     emitters = smld.emitters
     n = length(emitters)
 
@@ -772,16 +1024,7 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
     pvalue = [e.pvalue for e in emitters]
 
     # Calculate photobleaching rate from localizations per frame (absolute frames)
-    n_frames = smld.n_frames
-    n_total = n_frames * smld.n_datasets
-    frame_counts = zeros(Int, n_total)
-    for e in emitters
-        abs_frame = (e.dataset - 1) * n_frames + e.frame
-        if abs_frame >= 1 && abs_frame <= n_total
-            frame_counts[abs_frame] += 1
-        end
-    end
-    bleach_result = _estimate_bleaching_rate(frame_counts)
+    bleach_result = _estimate_bleaching_rate(_loc_per_frame(smld)...)
 
     filepath = joinpath(dir, "stats.md")
     return open(filepath, "w") do io
@@ -795,14 +1038,16 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "- **Time**: $(round(t, digits = 2))s ($(round(n_fits / t / 1000, digits = 1))k fits/s)")
 
         # Photobleaching rate (observed)
-        if bleach_result !== nothing && bleach_result.r_squared > 0.5
+        if bleach_result !== nothing
             println(io, "")
             println(io, "## Photobleaching (from loc/frame decay)")
             println(io, "- **Model**: N(t) = a + b*exp(-k*t)")
             println(io, "- **k_observed**: $(round(bleach_result.k_bleach, sigdigits = 3)) /frame")
             println(io, "- **Half-life**: $(round(bleach_result.half_life, digits = 0)) frames")
-            println(io, "- **a (offset)**: $(round(Int, bleach_result.offset)) loc/frame")
-            println(io, "- **b (amplitude)**: $(round(Int, bleach_result.N_0)) loc/frame")
+            2 * bleach_result.half_life > length(bleach_result.valid_frames) &&
+                println(io, "  - The movie is shorter than two half-lives, so a slower decay to a lower level describes it nearly as well: the true half-life can be several times longer.")
+            println(io, "- **a (offset)**: $(round(bleach_result.offset, sigdigits = 3)) loc/frame")
+            println(io, "- **b (amplitude)**: $(round(bleach_result.N_0, sigdigits = 3)) loc/frame")
             println(io, "- **R^2**: $(round(bleach_result.r_squared, digits = 3))")
             println(io, "")
             println(io, "*Note: k_observed = k_bleach * P_on. For GenericFluor, divide by duty cycle.*")
@@ -813,6 +1058,8 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "- boxsize: $(cfg.boxer.boxsize)")
         println(io, "- min_photons: $(cfg.boxer.min_photons)")
         println(io, "- psf_sigma: $(cfg.boxer.psf_sigma)")
+        threshold = _threshold_over_noise(cfg.boxer, smld.camera, emitters)
+        threshold === nothing || println(io, "- detection threshold: $(_threshold_text(threshold))")
         println(io, "")
         println(io, "## Fit Parameters")
         println(io, "- psf_model: $(typeof(cfg.fitter.psf_model))")
@@ -834,6 +1081,7 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         pval_pass = sum(pvalue .> 0.001) / n
         println(io, "- pvalue > 0.001: $(round(100 * pval_pass, digits = 1))%")
         println(io, "- pvalue > 0.01: $(round(100 * sum(pvalue .> 0.01) / n, digits = 1))%")
+        width_stats === nothing || _write_width_stats(io, width_stats)
     end
 end
 
@@ -844,7 +1092,7 @@ Decomposes ROIBatch into plain arrays (avoids camera serialization issues with J
 """
 function _save_detectfit_sample_cache(outdir, smld, sample_images, sample_roi_batch, sample_original_frames)
     return save_cache(
-        outdir, "detectfit_samples.jld2";
+        outdir, _SAMPLE_CACHE;
         sample_images = sample_images,
         sample_roi_data = sample_roi_batch.data,
         sample_roi_x = sample_roi_batch.x_corners,

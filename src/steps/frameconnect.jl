@@ -67,7 +67,7 @@ function _step_summary(info::SMLMFrameConnection.FrameConnectInfo)
         :n_before => info.n_input,
         :n_after => info.n_combined,
         :n_filtered => info.n_filtered,
-        :compression => round(info.n_input / max(1, info.n_combined), digits = 1),
+        :compression => info.n_combined == 0 ? 0.0 : round(info.n_input / info.n_combined, digits = 1),
     )
     cal = info.calibration
     if cal !== nothing && cal.calibration_applied
@@ -118,7 +118,7 @@ function _save_frameconnect_outputs!(
 end
 
 function _write_frameconnect_stats(dir, cfg, n_before, n_after, n_filtered, t, koff_stats = nothing, cal = nothing)
-    compression = n_before / n_after
+    compression = n_after == 0 ? 0.0 : n_before / n_after
 
     filepath = joinpath(dir, "stats.md")
     return open(filepath, "w") do io
@@ -146,12 +146,13 @@ function _write_frameconnect_stats(dir, cfg, n_before, n_after, n_filtered, t, k
             println(io, "## Uncertainty Calibration")
             println(io, "- **k (CRLB scale)**: $(round(cal.k_scale, digits = 2))")
             println(io, "- **sigma_motion**: $(round(cal.sigma_motion_nm, digits = 1)) nm")
-            println(io, "- **Mean chi2**: $(round(cal.mean_chi2, digits = 2)) (expected: 2.0)")
+            println(io, "- **Mean chi2**: $(round(cal.mean_chi2, digits = 2)) (before calibration; 2.0 if the uncertainties were already right)")
             println(io, "- **R2**: $(round(cal.r_squared, digits = 3))")
             println(io, "- **Frame pairs**: $(cal.n_pairs)")
             if cal.n_tracks_filtered > 0
                 println(io, "- **Tracks filtered (chi2)**: $(cal.n_tracks_filtered)")
             end
+            isempty(cal.warning) || println(io, "- **Warning**: $(cal.warning)")
         elseif cal !== nothing && !cal.calibration_applied
             println(io, "")
             println(io, "## Uncertainty Calibration")
@@ -208,7 +209,10 @@ function _save_frameconnect_figures(dir, smld_connected)
     fig = Figure(size = (800, 500))
     ax = Axis(fig[1, 1], xlabel = "Localizations per Track", ylabel = "Count", title = "Track Size Distribution")
     max_locs = min(maximum(locs_per_track), 50)
-    hist!(ax, clamp.(locs_per_track, 1, max_locs), bins = max_locs)
+    # Counts are integers: one bin per integer, edges at the half-integers, so each bar is
+    # centered on its count (`bins = max_locs` spread the edges over the data range instead).
+    # Tracks longer than `max_locs` are clamped into the last bar.
+    hist!(ax, clamp.(locs_per_track, 1, max_locs), bins = 0.5:1:(max_locs + 0.5))
     vlines!(ax, [median(locs_per_track)], color = :red, linestyle = :dash, label = "Median")
     vlines!(ax, [koff_stats.mean_length], color = :blue, linestyle = :dot, label = "Mean")
 
@@ -246,7 +250,7 @@ function _save_calibration_figures(
 
     _save_calibration_plot(dir, cal)
     _save_shift_histogram(dir, cal)
-    return _save_drift_jitter_plot(dir, smld_connected)
+    return _save_drift_jitter_plot(dir, smld_connected, cal.k_scale)
 end
 
 """
@@ -377,13 +381,14 @@ function _save_shift_histogram(dir, cal::SMLMFrameConnection.CalibrationResult)
 end
 
 """
-Plot frame-to-frame drift jitter and cumulative drift from linked emitters.
-Three panels: jitter X, jitter Y (top), cumulative drift (bottom).
-Uses global frame numbering (absolute_frame across datasets).
+    _linked_shifts(smld_connected) -> Dict(dataset => (; gframes, dx, dy, σ_dx, σ_dy))
+
+The weighted mean shift (nm) of the emitters linked from each frame to the next, and what the localization
+errors give for its σ, `1 / sqrt(Σ 1/(σ₁² + σ₂²))`, which grows where fewer emitters are linked. `gframes` are
+absolute frames.
 """
-function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
+function _linked_shifts(smld_connected::BasicSMLD)
     emitters = smld_connected.emitters
-    isempty(emitters) && return
     n_frames = smld_connected.n_frames
 
     # Group emitters by track_id
@@ -427,8 +432,6 @@ function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
         end
     end
 
-    isempty(shift_accum) && return
-
     # Build per-dataset arrays with global frame numbering
     datasets = sort(unique(first.(keys(shift_accum))))
 
@@ -465,38 +468,27 @@ function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
             σ_dx = σ_dx_nm[perm], σ_dy = σ_dy_nm[perm],
         )
     end
+    return dataset_data
+end
 
-    # Build global sorted arrays for cumulative drift
-    all_gframes = Int[]
-    all_dx = Float64[]
-    all_dy = Float64[]
-    all_σ_dx = Float64[]
-    all_σ_dy = Float64[]
-    for (_, dd) in dataset_data
-        append!(all_gframes, dd.gframes)
-        append!(all_dx, dd.dx)
-        append!(all_dy, dd.dy)
-        append!(all_σ_dx, dd.σ_dx)
-        append!(all_σ_dy, dd.σ_dy)
-    end
-    gperm = sortperm(all_gframes)
-    all_gframes = all_gframes[gperm]
-    all_dx = all_dx[gperm]
-    all_dy = all_dy[gperm]
-    all_σ_dx = all_σ_dx[gperm]
-    all_σ_dy = all_σ_dy[gperm]
+# Twice the σ of each shift, averaged over 51 frames: about 95 % of the shifts lie within it when localization errors alone
+# cause them. It grows as molecules bleach. `k_scale` is the calibration's scale of the uncertainties of the fits.
+_shift_limit(σ, k_scale) = [2 * k_scale * mean(view(σ, max(1, i - 25):min(length(σ), i + 25))) for i in eachindex(σ)]
 
-    # Cumulative drift and uncertainty
-    cum_dx = cumsum(all_dx)
-    cum_dy = cumsum(all_dy)
-    cum_σ_dx = sqrt.(cumsum(all_σ_dx .^ 2))
-    cum_σ_dy = sqrt.(cumsum(all_σ_dy .^ 2))
+"""
+    _save_drift_jitter_plot(dir, smld_connected, k_scale)
+
+Plot the mean shift of the linked emitters from each frame to the next, in x and in y, with the range that their
+localization errors explain (`_shift_limit`).
+"""
+function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD, k_scale)
+    dataset_data = _linked_shifts(smld_connected)
+    isempty(dataset_data) && return
+    datasets = sort!(collect(keys(dataset_data)))
 
     colors = [:blue, :red, :green, :orange, :purple, :cyan, :magenta, :brown]
 
-    fig = Figure(size = (900, 700))
-
-    # Top row: jitter
+    fig = Figure(size = (900, 350))
     ax1 = Axis(
         fig[1, 1], xlabel = "Global Frame", ylabel = "DX (nm)",
         title = "Frame-to-Frame X Shift (jitter)"
@@ -509,24 +501,16 @@ function _save_drift_jitter_plot(dir, smld_connected::BasicSMLD)
     for (di, ds) in enumerate(datasets)
         dd = dataset_data[ds]
         c = colors[mod1(di, length(colors))]
-        lines!(ax1, dd.gframes, dd.dx, color = (c, 0.5), linewidth = 0.5)
-        lines!(ax2, dd.gframes, dd.dy, color = (c, 0.5), linewidth = 0.5)
+        for (ax, d, σ) in ((ax1, dd.dx, dd.σ_dx), (ax2, dd.dy, dd.σ_dy))
+            lines!(ax, dd.gframes, d, color = (c, 0.5), linewidth = 0.5)
+            for sign in (-1, 1)
+                lines!(ax, dd.gframes, sign .* _shift_limit(σ, k_scale), color = :black, linewidth = 1.5, label = "± 2 σ of the localization errors")
+            end
+        end
     end
+    axislegend(ax1, position = :rt, framevisible = false, labelsize = 10, unique = true)
     hlines!(ax1, [0], color = :black, linestyle = :dash, linewidth = 0.5)
     hlines!(ax2, [0], color = :black, linestyle = :dash, linewidth = 0.5)
-
-    # Bottom row: cumulative drift with confidence band
-    ax3 = Axis(
-        fig[2, 1:2], xlabel = "Global Frame", ylabel = "Cumulative Drift (nm)",
-        title = "Cumulative Drift from Linked Emitters"
-    )
-
-    band!(ax3, all_gframes, cum_dx .- cum_σ_dx, cum_dx .+ cum_σ_dx, color = (:red, 0.2))
-    lines!(ax3, all_gframes, cum_dx, color = :red, linewidth = 1, label = "X")
-    band!(ax3, all_gframes, cum_dy .- cum_σ_dy, cum_dy .+ cum_σ_dy, color = (:blue, 0.2))
-    lines!(ax3, all_gframes, cum_dy, color = :blue, linewidth = 1, label = "Y")
-    hlines!(ax3, [0], color = :black, linestyle = :dash, linewidth = 0.5)
-    axislegend(ax3, position = :lt)
 
     return save(joinpath(dir, "drift_jitter.png"), fig)
 end

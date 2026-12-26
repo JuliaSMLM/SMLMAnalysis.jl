@@ -48,5 +48,5 @@ Checkpoint
 | 0 | `Verbosity.SILENT` | Errors only |
 | 1 | `Verbosity.PROGRESS` | Step names, counts, timing |
 | 2 | `Verbosity.STANDARD` | + stats.md, basic figures |
-| 3 | `Verbosity.DETAILED` | + diagnostic plots, per-filter breakdowns |
-| 4 | `Verbosity.DEBUG` | + MP4 animations, frame-by-frame analysis |
+| 3 | `Verbosity.DETAILED` | + per-criterion filter and per-dataset drift tables |
+| 4 | `Verbosity.DEBUG` | + MP4 movies of the detection sample frames |

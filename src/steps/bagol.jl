@@ -49,10 +49,12 @@ function bagol_step(
     )
 
     # Diagnostic outputs via SMLMBaGoL report system
-    if dir !== nothing && v >= Verbosity.STANDARD
+    if dir !== nothing
         mkpath(dir)
         _save_config!(dir, cfg)
         _save_info!(dir, diagnostics)
+    end
+    if dir !== nothing && v >= Verbosity.STANDARD
         # compute_report wants locs WITHOUT FC link IDs (track_id is not a GT emitter
         # assignment). Operate on a copy so the shared pipeline smld is never mutated in place
         # (downstream steps / the caller may still read the original track_id).

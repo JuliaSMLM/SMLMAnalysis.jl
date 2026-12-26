@@ -21,7 +21,7 @@ Every step is a `…Config` you drop into an `AnalysisConfig` (or call standalon
 | **Frame connection** (`FrameConnectConfig`) | Links repeated blinks of one fluorophore across frames (spatiotemporal LAP) | Schodt 2021 [⁴](#references) |
 | **Drift correction** (`DriftConfig`) | Fiducial-free sample-drift estimation by entropy minimization (DME) | Cnossen 2021 [⁵](#references); Wester 2021 [⁶](#references) |
 | **BaGoL** (`BaGoLConfig`) | Bayesian Grouping of Localizations — RJMCMC grouping for sub-nm precision | Fazel 2022 [⁷](#references) |
-| **Clustering** (`DBSCANConfig`, `HDBSCANConfig`, `HierarchicalConfig`, `VoronoiConfig`) | Groups localizations into clusters | DBSCAN: Ester 1996 [⁸](#references); HDBSCAN: Campello 2013 [⁹](#references); Voronoi/SR-Tesseler: Levet 2015 [¹⁰](#references) |
+| **Clustering** (`DBSCANConfig`, `HDBSCANConfig`, `HierarchicalConfig`, `VoronoiConfig`) | Groups localizations into clusters | DBSCAN: Ester 1996 [⁸](#references); HDBSCAN: Campello 2013 [⁹](#references); Voronoi: by the area of each localization's own cell, after the idea of SR-Tesseler, Levet 2015 [¹⁰](#references), whose rule counts the neighboring cells too and gives other clusters |
 | **Spatial statistics** (`HopkinsConfig`, `VoronoiDensityConfig`) | Clustering-tendency and local-density statistics | Hopkins 1954 [¹¹](#references); Levet 2015 [¹⁰](#references) |
 | **Cross-correlation** (`CrossCorrConfig`) | Pair-correlation *g(r)* between two channels (co-localization) | Sengupta 2011 [¹²](#references); Veatch 2012 [¹³](#references) |
 | **Edge classification** (`KdeValleyConfig`, `OuterPolygonConfig`) | Labels localizations as cell interior / membrane / outside | Backed by [SMLMClustering](https://github.com/JuliaSMLM/SMLMClustering.jl) |
@@ -56,16 +56,20 @@ for details.
 ```julia
 using SMLMAnalysis
 
-cam = IdealCamera(512, 512, 0.1)  # 512x512, 100nm pixels
+# 512x512 pixels of 100 nm, and the camera's own values, from its data sheet or a calibration:
+# read noise (electrons), offset (counts), gain (electrons per count), quantum efficiency
+cam = SCMOSCamera(512, 512, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
 
 config = AnalysisConfig(
     camera = cam,
     steps = [
-        DetectFitConfig(boxer=BoxerConfig(boxsize=9, psf_sigma=0.130),
+        DetectFitConfig(boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200),
             fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
-        FilterConfig(photons=(500.0, Inf), precision=(0.0, 0.007)),
+        FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),    # drops fits of two molecules, by their width, and failed fits
         FrameConnectConfig(max_frame_gap=5),
-        DriftConfig(degree=2, dataset_mode=:registered),
+        # One long movie. For several movies with the stage brought back to its place between them:
+        # DriftConfig(degree=2, dataset_mode=:registered)
+        DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
     ],
     outdir = "output/",
@@ -73,11 +77,17 @@ config = AnalysisConfig(
 (result, info) = analyze(image_stacks, config)
 ```
 
+**Set `min_photons` for your movie.** Dimmer molecules are not detected, and far below the right value noise is. A good threshold is 5 times the noise. Run the detection step
+once: its report, `stats.md`, gives that value, from the background it measured and your camera. With the camera, pixels and PSF width above it is about 130 at a background of 10 photoelectrons per pixel, 200 at 30,
+and 290 at 60. Take boxes about 5 PSF widths wide, or 4 (`boxsize=5` here) for a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame.
+
+**Drift.** The chunks of 2500 frames need at least 500 localizations each after frame connection. With fewer, leave out `chunk_frames` and take `degree=5`; the drift correction page of the documentation says more.
+
 ![Super-resolution render](docs/src/assets/render_gaussian.png)
 
 ## Loading Data
 
-`image_stacks` above is your **raw camera data** — pixel intensities (ADU), not
+`image_stacks` above is your **raw camera data**: the counts the camera wrote, not
 localizations. It is one or more 3D arrays of shape `(height, width, frames)`, each
 array being one *dataset* (a continuous acquisition). Pass a `Vector` of them for a
 multi-dataset experiment, or a single 3D array for one:
@@ -87,7 +97,16 @@ image_stacks = [stack1, stack2]   # 2 datasets, each an (height, width, frames) 
 image_stacks = stack              # 1 dataset — a single 3D array is also accepted
 ```
 
-There are three ways to get it.
+**The camera has to match the images.** It says how counts become light, so a wrong one gives wrong
+photon numbers and p-values.
+
+| Your images hold | Camera |
+|---|---|
+| raw counts of an sCMOS camera | `SCMOSCamera(nx, ny, pixel_size, readnoise; offset, gain, qe)`. The `photons` of a localization are then detected photoelectrons |
+| photons: simulated, or already converted | `IdealCamera(nx, ny, pixel_size)`. On raw counts it gives photon numbers that are wrong by the gain, and a background that holds the offset |
+| raw counts of an EMCCD | `IdealCamera` on `(counts .- offset) .* electrons_per_count ./ em_gain ./ 2`. The gain register doubles the variance; with the values halved, noise and mean agree again, so errors and p-values are right, while `photons` and `bg` are half the detected ones |
+
+`nx` is the image's width and `ny` its height. There are three ways to get the images.
 
 **1. Load an H5 file into memory.** The package ships loaders for two microscope
 formats. Both return images as `[y, x]` then frame, `(ny, nx, frames)`, and camera maps as
@@ -109,6 +128,9 @@ image_stacks = [load_mic_h5_block("data/experiment.h5", i) for i in 1:n]
 (result, info) = analyze(image_stacks, config)
 ```
 
+For blocks between which the microscope brought the stage back to its place, `config` needs the other drift setting,
+`DriftConfig(degree=2, dataset_mode=:registered)`. With the one for a long movie the errors of the stage stay in.
+
 **2. Stream from files — no in-memory array.** Point `DetectFitConfig` at the
 file(s) and call `analyze(config)` with no data argument. MIC blocks are
 auto-detected as separate datasets. This is the memory-efficient path for large
@@ -120,18 +142,27 @@ cam = build_camera_from_mic_h5("data/experiment.h5"; pixel_size=0.1)
 
 config = AnalysisConfig(camera = cam, steps = [
     DetectFitConfig(path="data/experiment.h5", h5_format=:mic,
-                    boxer=BoxerConfig(boxsize=9, psf_sigma=0.130)),
-    FilterConfig(photons=(500.0, Inf)),
+                    boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200)),
+    FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
     RenderConfig(zoom=20),
 ])
 (result, info) = analyze(config)      # each dataset is loaded from disk in turn
 ```
 
-Multiple files, one dataset each: `DetectFitConfig(paths=["d1.h5", "d2.h5"], ...)`.
+Multiple files, one dataset each: `DetectFitConfig(paths=["d1.h5", "d2.h5"], ...)`. The one camera counts for all of them, and
+detection warns when a file holds another calibration; the [detection page](https://JuliaSMLM.github.io/SMLMAnalysis.jl/dev/steps/detectfit/) says how to fit each file with its own.
 
-**3. Any other source.** Any `Array{<:Real,3}` of `(height, width, frames)` works —
-a TIFF stack read with [TiffImages.jl](https://github.com/tlnagy/TiffImages.jl), or
-simulated data from `SMLMSim` (`gen_images`). See
+**3. Any other source.** Any `Array{<:Real,3}` of `(height, width, frames)` works. For a TIFF,
+[TiffImages.jl](https://github.com/tlnagy/TiffImages.jl) gives a 16-bit stack as gray values
+from 0 to 1, so get the counts back first:
+
+```julia
+using TiffImages                      # Pkg.add("TiffImages")
+stack = Array(reinterpret(UInt16, TiffImages.load("data/movie.tif")))   # counts, (height, width, frames)
+(result, info) = analyze(stack, config)
+```
+
+Simulated images come from `SMLMSim` (`gen_images`). See
 [`examples/loading_data.jl`](examples/loading_data.jl) for a runnable walkthrough of
 all three, and the other [examples](examples/) for full simulated pipelines.
 
@@ -154,13 +185,13 @@ Steps from upstream packages (`DriftConfig`, `FrameConnectConfig`, `RenderConfig
 Each step works standalone with the same `analyze()` dispatch:
 
 ```julia
-cam = IdealCamera(512, 512, 0.1)
+cam = SCMOSCamera(512, 512, 0.1, 1.6; offset=100.0, gain=0.46, qe=0.72)
 
 (smld, _) = analyze(image_stacks, DetectFitConfig(
-    camera=cam, boxer=BoxerConfig(boxsize=9, psf_sigma=0.130)))
-(smld, _) = analyze(smld, FilterConfig(photons=(500.0, Inf)))
+    camera=cam, boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200)))
+(smld, _) = analyze(smld, FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)))
 (smld, _) = analyze(smld, FrameConnectConfig(max_frame_gap=5))
-(smld, _) = analyze(smld, DriftConfig(degree=2))
+(smld, _) = analyze(smld, DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500))
 (smld, _) = analyze(smld, RenderConfig(zoom=20, colormap=:inferno))  # writes an image when an outdir is set; use SMLMRender.render(smld, cfg) for the image in memory
 
 # Save/load intermediate results
@@ -174,19 +205,20 @@ After `DetectFitConfig` (which produces localizations from images), steps can be
 
 ```julia
 # Minimal: detect and render
-steps = [DetectFitConfig(boxer=BoxerConfig(boxsize = 9, psf_sigma = 0.135)), RenderConfig(zoom=20)]
+steps = [DetectFitConfig(boxer=BoxerConfig(boxsize = 7, psf_sigma = 0.135, min_photons = 200)), RenderConfig(zoom=20)]
 
 # Multiple renders at different scales
-steps = [DetectFitConfig(...), DriftConfig(degree=2),
+steps = [DetectFitConfig(...), DriftConfig(...),
          RenderConfig(zoom=10, colormap=:viridis),
          RenderConfig(zoom=20, colormap=:inferno)]
 
-# Repeated filtering: coarse before connection, tight after
+# Filters where they fit: two molecules fitted as one before connection, isolated localizations after drift correction
+# (this drops molecules seen only once; leave it out to count molecules)
 steps = [DetectFitConfig(...),
-         FilterConfig(photons=(500.0, Inf)),
+         FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
          FrameConnectConfig(max_frame_gap=5),
-         FilterConfig(precision=(0.0, 0.005)),
-         DriftConfig(degree=2),
+         DriftConfig(...),
+         DensityFilterConfig(min_neighbors=1),
          RenderConfig(zoom=20)]
 ```
 
@@ -204,7 +236,7 @@ Dataset boundaries are encoded in the data structure:
 # File-based: MIC format auto-detects blocks as datasets
 config = AnalysisConfig(
     camera = cam,
-    steps = [DetectFitConfig(path="data.h5", h5_format=:mic), ...],
+    steps = [DetectFitConfig(path="data.h5", h5_format=:mic, boxer=BoxerConfig(...)), ...],
 )
 (result, info) = analyze(config)
 ```
@@ -277,7 +309,7 @@ of every sub-package — assembled from the versions resolved in your environmen
 ```julia
 using SMLMAnalysis
 install_agent_guide()                      # Claude Code skill in ./.claude (gitignored by default)
-install_agent_guide(track=true)            # …and committed, to share with the repo
+install_agent_guide(track=true)            # instead: not gitignored, so you can commit and share it
 install_agent_guide(tool=:codex)           # Codex AGENTS.md + reference bundle in this repo
 install_agent_guide(scope=:user)           # install once for all your projects (~/.claude)
 ```

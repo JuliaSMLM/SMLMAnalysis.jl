@@ -12,7 +12,7 @@ a **native SMLMAnalysis step** (no upstream package): the thresholding logic
 lives in this package.
 
 ```julia
-analyze(smld, FilterConfig(photons = (500.0, Inf)))   # → (filtered_smld, StepInfo)
+analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))   # → (filtered_smld, StepInfo)
 ```
 
 ## When to use / prerequisites
@@ -23,10 +23,10 @@ analyze(smld, FilterConfig(photons = (500.0, Inf)))   # → (filtered_smld, Step
 - The step is **repeatable** (see [The Pipeline Model](@ref)): a common pattern
   is a *coarse* filter early (e.g. a loose photon floor) and a *tighter* filter
   after [frame connection](@ref "Frame Connection"), once linked blinks have
-  sharper precision and goodness-of-fit estimates.
+  sharper precision.
 - Filtering on `precision`, `psf_sigma`, `z`, or `sigma_z` requires emitters that
-  actually carry those fields; the `z` / `sigma_z` filters are **no-ops on 2D
-  SMLDs** (emitters without `z` / `σ_z`).
+  actually carry those fields; a filter on a missing field warns and does
+  nothing (`z` / `sigma_z` on 2D SMLDs, `pvalue` / `psf_sigma` after frame connection).
 
 ## Inputs, returns & artifacts
 
@@ -55,15 +55,17 @@ pay only for the criteria you set.
 - `precision` — lateral localization precision in microns, tested as
   `max(σ_x, σ_y)`. These σ are the *exact* CRLB fit uncertainties from the MLE
   Fisher information (Smith et al. 2010; Huang et al. 2013 for sCMOS), not an
-  analytical approximation; a precision ceiling is the most direct way to bound
-  reconstruction resolution.
+  analytical approximation. A ceiling on it bounds the resolution of the reconstruction, and removes the
+  molecules at the edge of the image first (see [Precision limits and the edge of the image](@ref)).
 - `pvalue` — goodness-of-fit p-value from the fit's log-likelihood-ratio statistic
   (Huang et al. 2011); a floor rejects fits whose residuals are inconsistent with
   the PSF model (often multi-emitter or contaminated ROIs).
 - `psf_sigma` — fitted PSF width. Real single molecules cluster tightly around
   one width; out-of-band widths flag defocus or blends. Pass an explicit
-  `(min, max)` in microns, or `:auto` to bound the population **mode ± 10 %**
-  (computed per axis for anisotropic `σx`/`σy` models).
+  `(min, max)` in microns, `:auto` to bound the population **mode ± 10 %**
+  (computed per axis for anisotropic `σx`/`σy` models), or `:single` to drop the fits
+  that hold two molecules (see [Two molecules fitted as one](@ref)). One number is the width of a
+  single molecule, for the same rule.
 - `z`, `sigma_z` — axial position and axial precision (microns) for 3D fits;
   the axial analogs of `photons`-window and `precision`. The `z` window is
   handy to drop localizations railed to the z-grid edge.
@@ -75,30 +77,22 @@ criteria still apply, and diagnostics omit the p-value panel and overlay label.
 ## Configuration
 
 All fields are `(min, max)` tuples (microns where a length), `nothing` to
-disable; `psf_sigma` also accepts the `:auto` symbol.
+disable; `psf_sigma` also accepts the symbols `:auto` and `:single`, or one width.
 
 | field | typical | meaning |
 |---|---|---|
-| `photons` | `(500.0, Inf)` | photon-count window; floor removes dim fits |
-| `precision` | `(0.0, 0.007)` | lateral precision `max(σ_x, σ_y)` window, µm (≤7 nm here) |
-| `pvalue` | `(1e-3, 1.0)` | goodness-of-fit p-value window; floor rejects bad fits |
-| `psf_sigma` | `:auto` | PSF-width window, µm — or `:auto` for mode ± 10 % |
+| `photons` | `nothing` | photon-count window. A floor removes dim molecules, which the [Detection threshold](@ref) should decide on; an upper limit removes [beads](@ref "Beads") |
+| `precision` | `(0.0, 0.05)` | lateral precision `max(σ_x, σ_y)` window, µm. 50 nm drops failed fits only; a lower limit also drops molecules. Read [Precision limits and the edge of the image](@ref) first |
+| `pvalue` | `nothing` | goodness-of-fit p-value window. A floor such as `(1e-3, 1.0)` rejects bad fits, and in crowded movies many good ones; see [Two molecules fitted as one](@ref) |
+| `psf_sigma` | `:single` | widths up to that of a single molecule, with room for the error of each fit; or a window in µm; or `:auto`, mode ± 10 %, which drops half of the single molecules below 300 photons |
 | `z` | `(-0.4, 0.4)` | axial-position window, µm (3D only; no-op on 2D) |
 | `sigma_z` | `(0.0, 0.030)` | axial-precision window, µm (3D only; no-op on 2D) |
 
 See the [API Reference](@ref) for the complete field list.
 
 ```julia
-# Coarse cut after detection…
-(smld, _) = analyze(smld, FilterConfig(photons = (500.0, Inf)))
-
-# …then a tighter pass after frame connection
-(smld, info) = analyze(smld, FilterConfig(
-    photons   = (1000.0, Inf),
-    precision = (0.0, 0.007),     # ≤ 7 nm lateral
-    pvalue    = (1e-3, 1.0),
-    psf_sigma = :auto,            # keep widths within mode ± 10 %
-))
+# Right after detection: p-value and PSF width exist only on single fits
+(smld, info) = analyze(smld, FilterConfig(psf_sigma = :single, precision = (0.0, 0.05)))
 
 info.info.n_after / info.info.n_before    # acceptance fraction
 ```
@@ -121,18 +115,149 @@ spike at the edge of the `z` panel signals grid-railed degenerate fits that the
 `z` window should remove. The per-criterion `detailed_stats.md` (DETAILED
 verbosity) shows which single criterion is responsible for most of the loss.
 
+## Precision limits and the edge of the image
+
+**Always drop failed fits,** with `precision = (0.0, 0.05)`. About 0.5 % of the fits find no molecule and report an uncertainty up to many micrometers; `psf_sigma = :single` keeps them, because their width is
+uncertain too. One such fit can join the tracks of several molecules, and [Bayesian grouping](@ref "Bayesian Grouping (BaGoL)") can run out of memory on it. In simulated movies at backgrounds of 5 to 60 photons per pixel
+no more than 0.15 % of the molecules had an uncertainty above 50 nm, most of them within 0.1 µm of the edge.
+
+A much lower limit removes good fits of single molecules: the dim ones everywhere, and at the edge of the image also bright ones. Only part of the light of a molecule at the edge
+falls on the image, so the fit knows its position across the edge less well, and says so. In simulated movies fitted with GaussMLE 0.4.2, with a PSF width of 0.13 µm and 1800 detected photons per molecule:
+
+| Distance from the edge | 0.3 µm | 0.2 µm | 0.15 µm | 0.1 µm | 0.05 µm | 0.025 µm |
+|---|---|---|---|---|---|---|
+| Reported precision across the edge, times that in the middle | 1.0 | 1.2 | 1.4 | 1.7 | 2.3 | 2.7 |
+| Shift of the fitted positions into the image | 0 nm | 0 nm | 0 nm | 1 nm | 4 nm | 7 nm |
+
+With `precision = (0.0, 0.007)` these molecules, 3.8 nm in the middle, are lost within 0.08 µm of the edge. Of molecules with 720 photons a quarter is lost in the middle, and all within 0.2 µm of the edge.
+
+- **To count molecules, or measure their density,** set no lower limit on `precision`, and none on `photons`; set the [Detection threshold](@ref) right.
+- **To measure distances between neighbors,** leave out the outermost 0.1 µm by position, which treats all brightnesses alike and takes the shifted positions out:
+
+```julia
+(x1, x2), (y1, y2) = extrema(smld.camera.pixel_edges_x), extrema(smld.camera.pixel_edges_y)      # the image in µm; a crop does not start at 0
+inside(e) = x1 + 0.1 < e.x < x2 - 0.1 && y1 + 0.1 < e.y < y2 - 0.1
+smld = SMLMAnalysis.BasicSMLD(filter(inside, smld.emitters), smld.camera, smld.n_frames, smld.n_datasets, smld.metadata)
+```
+
+- **For a picture** a limit does little harm. Choose it from the precision histogram in `fit_quality.png`, at three times its peak or more.
+
+## Beads
+
+A bead used as a marker is on in every frame, and later steps would take it for a structure. Drop it right after detection, in a filter of its own: the width and the intensity filter
+measure what a single molecule looks like on all fits they get, and a bead has one in every frame.
+
+- **A bead brighter than the molecules:** an upper limit on `photons` above the brightest molecules in `fit_quality.png`, such as `FilterConfig(photons = (0.0, 50_000.0))`.
+- **A bead as bright as a molecule:** an upper limit on the length of a track in [frame connection](@ref "Frame Connection"), `FrameConnectConfig(track_length = (1.0, 50.0))`. This does not remove bright beads: they
+  move by more than their small reported error from frame to frame and come out as many short tracks.
+- **Any bead whose place you know:**
+
+```julia
+away(e) = hypot(e.x - 3.2, e.y - 9.0) > 0.5                          # a bead at (3.2, 9.0) µm
+smld = SMLMAnalysis.BasicSMLD(filter(away, smld.emitters), smld.camera, smld.n_frames, smld.n_datasets, smld.metadata)
+```
+
+## Two molecules fitted as one
+
+Two molecules that emit in the same frame less than about three PSF widths apart are often
+fitted as one spot between them. The fit is bright and reports a small uncertainty, so neither
+`photons` nor `precision` removes it, and later steps take it for a molecule of its own. The
+detection report states how crowded a movie is (see [Detection and fitting](detectfit.md)).
+
+The fitted width shows them. `psf_sigma = :single` keeps a fit when
+
+```math
+\sigma \le \sigma_0 + 3 \sqrt{\left(\epsilon \, \frac{\sigma_0^2}{\sigma^2}\right)^2 + s^2}
+```
+
+where ``\sigma_0`` is the usual width of a single molecule, ``\epsilon`` the width error the fit
+reports, and ``s`` the spread of the widths beyond their errors. The error of a width grows about as
+its square, so the factor turns the reported error into the one a molecule of the usual width would
+have. Without it, a wide spot would excuse itself by its own large error.
+
+``\sigma_0`` is the most common width among the fits whose width is known to 10 % and lies within 1.5
+times the `psf_sigma` that detection was set to (`BoxerConfig`). It is measured on each dataset, since
+the focus can differ. The range leaves out bright single pixels and most fits on the edge of the
+illuminated area. ``s`` is measured on the narrow side of ``\sigma_0`` and is at least 2 % of it, which keeps
+molecules up to about 200 nm out of focus. `stats.md` lists both.
+
+```julia
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = :single))
+
+# with the width of a single molecule given, in microns
+(smld, _) = analyze(smld, FilterConfig(psf_sigma = 0.13))
+```
+
+A given width is used as it is. It is needed for localizations that do not carry the detection setting,
+such as those from a file of an earlier version; `:single` then stops with an error that says so.
+
+**What it does.** In simulated movies with 1,000 photons per molecule on average and a background of 10
+photons per pixel, it removes about three quarters of the fused fits and at most 1.1 % of the others, at
+0.03 to 0.3 active molecules per µm² per frame. At 1 molecule it removes about 60 %. A cut at
+`pvalue = (1e-3, 1.0)` removes about as many or more, but takes 5 % of the good fits at 0.1 molecules per
+µm² per frame and 17 % at 0.3, because light from a neighbor at the edge of the box lowers the p-value of
+a good fit. It also removes bright single molecules whenever the real PSF is not the model's.
+
+**What it misses.** Two molecules closer than about 150 nm at 1,000 photons look like one. A wide PSF or
+a high background hides more pairs: with a PSF of 1.7 pixels and a background of 25 to 80 photons per pixel
+it removes 44 to 68 % of the fused fits when all molecules have 1,000 photons and 22 to 48 % when their
+brightness varies, with at most 0.4 % of the good fits. Above 1 bright molecule per µm² per frame, neighbors
+change nearly every width, and it removes about half. It finds little where most fits are fused, because these then
+set the usual width: in dense clusters, with 2 or more molecules on at a time within 100 nm, and from 3 bright molecules
+per µm² per frame. A usual width in `stats.md` well above the detection setting is the sign.
+The [intensity filter](intensityfilter.md) after it finds many of the pairs that lie on top of each other.
+
+**What it costs.** Of molecules with only 200 photons it takes 2 to 7 % of the good fits, because the scatter
+of a width with a large error is skewed to wide spots; over a background of 50 photons per pixel no such fit
+has a precise width, and the usual one is not found. A higher [Detection threshold](@ref) keeps dim molecules out instead.
+When molecules lie at different depths it takes those far out of focus, whose spots really are wider: up to
+3 % of the good fits over ±200 nm, 8 to 14 % over ±300 nm, and about a quarter over ±400 nm, a third when
+all are bright. The loss can fall on one stretch of time, when the focus is lost during a movie, or on one corner
+of the image, when the field is curved; a loss in one corner gives no warning.
+
+**Warnings.** The filter warns when
+
+- the width of a single molecule was not found in a dataset: fewer than 20 fits have a precise width in the
+  range, or the most common one lies at its end. Either `BoxerConfig(psf_sigma)` is wrong, or most fits are not
+  single molecules in focus. Every fit of that dataset is kept, also when a fit with a width along x and one along y
+  lacks only one of them;
+- a width given as a number is more than 1.5 times away from the detection setting, such as `130` for `0.13`;
+- it drops more than a quarter of a dataset, or of the fits in a tenth of its frames. The movie is then very
+  crowded, shows a bright edge or lost its focus, or the width is wrong. The message gives the width that was
+  used. Look at `fit_quality.png` before going on.
+
+The warnings also stand in the filter's `stats.md`.
+
+**Hot pixels.** A pixel that is bright in every frame is fitted in every frame, as a very narrow spot. `:single`
+drops only wide fits, so it keeps these. Many of them in a sparse movie also shift the usual width, without a
+warning: in a simulated movie with 25 hot pixels and 3 molecules per frame, more than nine in ten fits were hot
+pixels, the usual width came out 6 % too small, and 16 % of the good fits were dropped. Few hot pixels rarely do it: of 120 simulated
+movies, 2 lost more than 20 % of the good fits, where two hot pixels lay side by side. The signs are fits at the
+same place in every frame and a large share of low p-values in the detection report. SMLMAnalysis has no pixel
+mask, so replace such pixels in the images before detection, for example by the median of their neighbors. If that
+is not possible, give the width as a number: in that movie about 1 % of the good fits were then dropped. A second
+filter with a lower limit, such as `psf_sigma = (0.08, Inf)` for a PSF of 0.13 µm, then removes most of the fits of
+the hot pixels.
+
+Two kinds of molecule with different widths are not told apart: the more common one sets the width, and the
+wider one is dropped if it is the rarer. Beads and other spots that are on in every frame count in every frame, so a
+few of them can set the width in a sparse movie, and the molecules are then dropped if they are wider.
+
+It needs a model with a free width, such as `GaussianXYNBS`, and it belongs before frame connection, which
+does not keep the widths. Otherwise it warns and keeps every fit.
+
 ## Notes & caveats
 
-- **Order matters for downstream precision.** Filtering on `precision` /
-  `psf_sigma` before frame connection uses single-blink CRLB values; the same
+- **Order matters for downstream precision.** Filtering on `precision`
+  before frame connection uses single-blink CRLB values; the same
   filter after connection acts on the combined, higher-precision tracks. Decide
   which population you mean to threshold.
-- **`:auto` follows the data.** The mode ± 10 % band adapts to each dataset's
-  fitted-width distribution, so the *same* `FilterConfig(psf_sigma = :auto)`
+- **`:auto` follows the data.** The mode ± 10 % band adapts to the fitted-width
+  distribution of the whole `smld`, one band for all its datasets, so the *same* `FilterConfig(psf_sigma = :auto)`
   yields different bounds on different acquisitions — a feature for batch runs,
   but check the bounds drawn in `fit_quality.png` if a dataset is unusual.
-- **3D filters silently no-op on 2D.** `z` / `sigma_z` are skipped when emitters
-  lack those fields, so leaving them set in a shared config is harmless.
+- **3D filters do nothing on 2D.** `z` / `sigma_z` are skipped, with a warning, when
+  emitters lack those fields, so leaving them set in a shared config is harmless.
 - **Disabled by default.** An empty `FilterConfig()` passes everything through
   unchanged.
 

@@ -15,11 +15,11 @@ config = AnalysisConfig(
     camera = cam,
     steps = [
         DetectFitConfig(
-            boxer=BoxerConfig(boxsize=9, psf_sigma=0.130),
+            boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200),
             fitter=GaussMLEConfig(psf_model=GaussianXYNBS(), iterations=20)),
-        FilterConfig(photons=(500.0, Inf)),
+        FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)),
         FrameConnectConfig(max_frame_gap=5),
-        DriftConfig(degree=2, dataset_mode=:registered),
+        DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500),
         RenderConfig(zoom=20, colormap=:inferno),
     ],
     outdir = "output/",
@@ -28,13 +28,13 @@ config = AnalysisConfig(
 
 # Individual steps via analyze() dispatch
 (smld, info) = analyze(image_stacks, DetectFitConfig(
-    camera=cam, boxer=BoxerConfig(boxsize=9, psf_sigma=0.130)))
-(smld, info) = analyze(smld, FilterConfig(photons=(500.0, Inf)))
+    camera=cam, boxer=BoxerConfig(boxsize=7, psf_sigma=0.130, min_photons=200)))
+(smld, info) = analyze(smld, FilterConfig(psf_sigma=:single, precision=(0.0, 0.05)))
 (smld, info) = analyze(smld, FrameConnectConfig(max_frame_gap=5))
-(smld, info) = analyze(smld, DriftConfig(degree=2))
+(smld, info) = analyze(smld, DriftConfig(degree=3, dataset_mode=:continuous, chunk_frames=2500))
 # RenderConfig is a pass-through step: it returns (smld, StepInfo) and writes the
 # image to outdir. For the image in-memory, call SMLMRender.render(smld, cfg) directly.
-(smld, info) = analyze(smld, RenderConfig(zoom=20, colormap=:inferno))
+(smld, info) = analyze(smld, RenderConfig(zoom=20, colormap=:inferno); outdir="output/")
 ```
 
 # Re-exported Types
@@ -67,6 +67,9 @@ using TOML: TOML
 # re-export the same objects, so code written against SMLMData.BasicSMLD still matches.
 using SMLMCore: SMLMCore, AbstractEmitter, BasicSMLD, Emitter2DFit, Emitter3DFit,
     IdealCamera, ROIBatch, SCMOSCamera
+# Version 0.2.0 took them from SMLMData. Scripts that reach its functions by that path, such as
+# SMLMAnalysis.SMLMData.filter_roi, keep working until 0.3.
+const SMLMData = SMLMCore
 using SMLMio: SMLMio, build_camera_from_mic_h5, detect_h5_format, load_mic_h5, load_mic_h5_block,
     load_mic_h5_calibration, load_mic_h5_calibration_for_scmos, load_mic_h5_info, load_smart_h5,
     load_smart_h5_info, smart_h5_to_array
@@ -85,7 +88,7 @@ using JLD2: JLD2
 # Makie's plotting names (and FileIO's save) come through CairoMakie; Makie itself is not a
 # direct dependency.
 using CairoMakie: CairoMakie, Axis, Colorbar, DataAspect, Figure, GridLayout, Label, Legend,
-    Point2d, Point2f, axislegend, band!, barplot!, heatmap!, hidedecorations!, hidespines!,
+    Point2d, Point2f, axislegend, band!, barplot!, stairs!, heatmap!, hidedecorations!, hidespines!,
     hideydecorations!, hist!, hlines!, lines!, poly!, save, scatter!, text, text!, vlines!,
     vspan!, xlims!, ylims!
 using NearestNeighbors: NearestNeighbors, KDTree, inrange
@@ -186,6 +189,7 @@ function analyze end
 include("steps/common.jl")  # Shared helpers for steps (step_outdir is an
 # extension hook, not exported — see workflows/extending.md)
 
+include("steps/width_rule.jl")  # used by detectfit and filter
 include("steps/detectfit.jl")
 export DetectFitConfig
 

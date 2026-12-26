@@ -178,3 +178,94 @@ end
         @test SMLMAnalysis.DetectFitInfo(args..., trailing...).n_out_of_field == 0
     end
 end
+
+@testset "DetectFit overlay samples: spread and labels" begin
+    cfg = DetectFitConfig(
+        camera = IdealCamera(40, 32, 0.1),
+        boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+    )
+    stack(n) = repeat(_field_stack(12)[:, :, 1:1], 1, 1, n)
+    samples(stacks) = mktempdir() do dir
+        smld, _ = analyze(stacks, cfg; outdir = dir, verbose = Verbosity.STANDARD)
+        frames = SMLMAnalysis.load_cache(dir, "detectfit_samples.jld2")["sample_original_frames"]
+        # A later run into the folder that saves no samples takes these away: its filter would draw on them.
+        analyze(stacks, cfg; outdir = dir, verbose = Verbosity.SILENT)
+        @test SMLMAnalysis.load_cache(dir, "detectfit_samples.jld2") === nothing
+        return smld, frames
+    end
+    # 20 datasets of 2 frames: the samples used to stop at dataset 12 (frame 23).
+    _, frames = samples([stack(2) for _ in 1:20])
+    @test length(frames) == 12
+    @test first(frames) <= 2 && last(frames) >= 39
+    # Unequal lengths: labels follow the rule later steps use to match fits to frames,
+    # (dataset - 1) * n_frames + frame, here with n_frames = 6.
+    smld, frames = Logging.with_logger(() -> samples([stack(2), stack(6), stack(6)]), Logging.NullLogger())
+    @test smld.n_frames == 6
+    @test smld.metadata["frames_per_dataset"] == [2, 6, 6]
+    @test frames == [1, 2, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18]
+end
+
+@testset "a box takes the color of its fit when pixels are not square" begin
+    # Pixels of 0.1 x 0.2 µm, a box of 7 pixels around x = 50, y = 60: its fit lies at (5, 12) µm. With the size along x for both it lay 60 pixels off.
+    camera = IdealCamera(100, 100, (0.1, 0.2))
+    fit = SMLMAnalysis.Emitter2DFit{Float64}(5.0, 12.0, 1000.0, 5.0, 0.01, 0.01, 10.0, 1.0)
+    boxes = SMLMAnalysis.ROIBatch(zeros(Float32, 7, 7, 1), [47], [57], [1], camera)
+    @test SMLMAnalysis._fit_box_colors([(fit, 4)], boxes, Dict(1 => 4), camera, FilterConfig(), nothing) == [:green]
+    @test SMLMAnalysis._fit_box_colors([(fit, 4)], boxes, Dict(1 => 5), camera, FilterConfig(), nothing) == [:gray]
+end
+
+@testset "DetectFit draws the boxes of a movie with thousands of spots in each frame" begin
+    # 30,000 boxes in the 12 sampled frames. Joining them by cat(boxes...) overflowed the stack, after all the fitting.
+    spot = [200 * exp(-(x^2 + y^2) / (2 * 1.3^2)) for y in -4:5, x in -4:5]
+    images = repeat(round.(UInt16, 20 .+ repeat(spot, 50, 50)), 1, 1, 12)
+    cfg = DetectFitConfig(
+        camera = IdealCamera(500, 500, 0.1),
+        boxer = BoxerConfig(boxsize = 5, psf_sigma = 0.13, min_photons = 500.0, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNB(0.13f0), iterations = 5, backend = :cpu)
+    )
+    mktempdir() do dir
+        smld, _ = Logging.with_logger(() -> analyze(images, cfg; outdir = dir, verbose = Verbosity.STANDARD), Logging.NullLogger())
+        @test length(smld.emitters) > 28_000
+        @test length(SMLMAnalysis.load_cache(dir, "detectfit_samples.jld2")["sample_roi_x"]) > 28_000
+        @test isfile(joinpath(dir, "01_detectfit", "detection_overlay.png"))
+    end
+end
+
+@testset "DetectFit warns when its camera differs from the pipeline's" begin
+    cfg(cam) = DetectFitConfig(
+        camera = cam, boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+    )
+    cam, other = IdealCamera(40, 32, 0.1), IdealCamera(40, 32, 0.2)
+    # Photons, so not the unsigned integers of a camera, which warn with an IdealCamera.
+    run(step_cam) = analyze([Float32.(_field_stack(12))], AnalysisConfig(cfg(step_cam); camera = cam, verbose = Verbosity.SILENT))
+    @test_logs (:warn, r"differs from AnalysisConfig's in pixels") match_mode = :any run(other)
+    @test_logs min_level = Logging.Warn run(IdealCamera(40, 32, 0.1))
+    # Cameras with the same pixels but another gain give other photon numbers.
+    scmos(gain) = SMLMAnalysis.SCMOSCamera(40, 32, 0.1, 1.5; offset = 0.0, gain = gain, qe = 1.0)
+    @test SMLMAnalysis._camera_differences(scmos(2.0), scmos(2.0)) == []
+    @test SMLMAnalysis._camera_differences(scmos(2.0), scmos(fill(2.0, 32, 40))) == []        # one value, or a map of it
+    dead = [i == 1 ? NaN : 0.3 for _ in 1:32, i in 1:40]
+    @test SMLMAnalysis._camera_differences(scmos(dead), scmos(copy(dead))) == []
+    @test SMLMAnalysis._camera_differences(scmos(0.3), scmos(Float64(0.3f0))) == []
+    @test SMLMAnalysis._camera_differences(scmos(2.0), scmos(1.0)) == ["gain"]
+    @test SMLMAnalysis._camera_differences(scmos(2.0), IdealCamera(40, 32, 0.2)) == ["pixels", "offset", "gain", "read noise", "quantum efficiency"]
+    @test_logs (:warn, r"differs from AnalysisConfig's in gain\. The fit uses DetectFitConfig's") match_mode = :any SMLMAnalysis._inject_camera(cfg(scmos(2.0)), scmos(1.0))
+end
+
+@testset "DetectFit warns when images replace a file source" begin
+    cfg = DetectFitConfig(
+        camera = IdealCamera(40, 32, 0.1), path = "not_read.h5",
+        boxer = BoxerConfig(boxsize = 9, psf_sigma = 0.13, backend = :cpu),
+        fitter = GaussMLEConfig(psf_model = GaussianXYNBS(), iterations = 20, backend = :cpu)
+    )
+    @test_logs (:warn, r"none are read from DetectFitConfig's path") match_mode = :any analyze(
+        [_field_stack(12)], cfg; verbose = Verbosity.SILENT
+    )
+    # With pixel_size the path is used: it builds the camera.
+    from_file = DetectFitConfig(path = "camera.h5", pixel_size = 0.1, boxer = cfg.boxer, fitter = cfg.fitter)
+    @test_logs min_level = Logging.Warn SMLMAnalysis.detectfit(
+        [Float32.(_field_stack(12))], cfg.camera, from_file; verbose = Verbosity.SILENT
+    )
+end

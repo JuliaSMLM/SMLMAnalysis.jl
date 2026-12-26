@@ -7,9 +7,19 @@ photon count. This step estimates the spatially-varying expected single-emitter 
 using a high percentile of the per-bin photon distribution, then fits a smooth field
 model and applies a Poisson upper-tail test to reject statistical outliers.
 
-The per-bin percentile captures the upper bound of single-emitter emission at each
-spatial position, accounting for both the excitation field profile and on-time variance.
+The per-bin percentile stands for the brightness of one molecule that is lit during the whole
+frame. That holds while fewer than `1 - rate_percentile` of the localizations are doubles.
 """
+
+# The fraction of doubles is reported only from this many localizations on, and only when the
+# model describes their counts to this misfit (chi-squared per degree of freedom). Choices, from
+# simulated counts: every case that follows the model stayed below 1.45, and every one of blinking
+# molecules lay above 5.
+const _MIN_P2_COUNT = 5000
+const _MAX_P2_MISFIT = 1.5
+# The least shape of the fitted Gamma distribution: single molecules that differ in brightness by up to
+# 1 / sqrt(5) = 45 %. Where they differ more, a bright one looks like two, and shares of 10 to 22 % came out where there were none.
+const _MIN_P2_SHAPE = 5.0
 
 """
     IntensityFilterConfig <: AbstractSMLMConfig
@@ -18,10 +28,14 @@ Intensity-based multi-emitter rejection. Estimates the spatially-varying expecte
 single-emitter photon rate and rejects localizations whose photon count is statistically
 inconsistent with single-emitter emission (Poisson upper-tail test).
 
-The rate estimate uses the `rate_percentile` of the per-bin photon distribution
-(default: 95th percentile). This captures the upper bound of single-emitter emission
-at each spatial position, accounting for both excitation field variation and stochastic
-on-time variance. The Gaussian field fit then smooths across bins.
+The rate is the `rate_percentile` of the photon counts in each bin (default: 95th percentile),
+smoothed over the bins by the fit of a Gaussian field. It stands for the brightness of one molecule
+that is lit during the whole frame, which rests on two assumptions:
+
+- Fewer than `1 - rate_percentile` of the localizations are doubles. With more, the percentile lies
+  among the doubles, and most of them pass.
+- Molecules are about equally bright. Otherwise the brightest single molecules, up to
+  `1 - rate_percentile` of all, are rejected too.
 
 # Keywords
 - `cutoff::Float64`: P-value cutoff; emitters with p < cutoff are rejected (default: 0.01)
@@ -30,21 +44,24 @@ on-time variance. The Gaussian field fit then smooths across bins.
 - `n_bins::Int`: Spatial grid bins per axis for field estimation (default: 10)
 - `min_bin_count::Int`: Minimum emitters per bin for rate estimation (default: 30)
 - `rate_percentile::Float64`: Percentile of per-bin photon distribution used as the
-  expected single-emitter rate (default: 0.95). Higher = more permissive.
+  expected single-emitter rate (default: 0.95). Higher = more permissive. Where more than 5 % of the
+  localizations may be doubles, choose it below one minus that share.
 
 # p₂ (double-emitter fraction, info-only)
 `p₂` is the estimated fraction of localizations that are actually two overlapping
 emitters. It is reported in `IntensityFilterInfo` and does **not** affect which
-localizations are filtered.
+localizations are filtered. Photon counts alone do not determine it: any distribution of counts
+could be that of single molecules, so an estimate is as good as its model of a single molecule.
 
 - `estimate_p2::Bool`: Whether to estimate p₂ (default: `true`).
 - `p2_method::Symbol`: Estimator for p₂ (default: `:mixture`).
-    - `:mixture` — threshold-free two-component mixture fit of the field-normalized
-      photon distribution: `h(x) = (1-p)·f_single(x) + p·f_double(x)` with
-      `f_double = f_single ⊛ f_single`. `f_single` is a Gamma model fit jointly with
-      the mixing weight `p`; `p` is returned directly as the double fraction. Uses the
-      whole distribution (no tail threshold), so it is unbiased and does not floor near
-      `1 - rate_percentile`.
+    - `:mixture` — two-component mixture fit of the field-normalized photon distribution:
+      `h(x) = (1-p)·f_single(x) + p·f_double(x)` with `f_double = f_single ⊛ f_single`.
+      `f_single` is a Gamma distribution, fitted together with `p`. There is an estimate only
+      when that model describes the counts, molecules differ in brightness by less than about 45 %, and
+      there are at least 5000 counts; otherwise
+      `p2_estimate` is `nothing`. The counts of molecules that switch on and off within a frame do
+      not follow a Gamma distribution.
     - `:tail` — legacy tail-ratio estimate `Σh(>τ) / Σf_double(>τ)` at `p2_tail_threshold`.
       Biased high (floored near `1 - rate_percentile`) because it attributes the entire
       single-emitter tail to doubles. Kept for comparison/back-compat only.
@@ -62,6 +79,22 @@ localizations are filtered.
     p2_method::Symbol = :mixture
     p2_tail_threshold::Float64 = 1.0
     p2_n_bins::Int = 200
+
+    # Checked here, so a misspelled mode fails before a pipeline runs: any field_mode other
+    # than :uniform used to run the Gaussian field.
+    function IntensityFilterConfig(
+            cutoff, field_mode, n_bins, min_bin_count, rate_percentile,
+            estimate_p2, p2_method, p2_tail_threshold, p2_n_bins
+        )
+        field_mode in (:uniform, :gaussian) ||
+            throw(ArgumentError("IntensityFilterConfig: unknown field_mode $(repr(field_mode)); expected :uniform or :gaussian"))
+        p2_method in (:mixture, :tail) ||
+            throw(ArgumentError("IntensityFilterConfig: unknown p2_method $(repr(p2_method)); expected :mixture or :tail"))
+        return new(
+            cutoff, field_mode, n_bins, min_bin_count, rate_percentile,
+            estimate_p2, p2_method, p2_tail_threshold, p2_n_bins
+        )
+    end
 end
 
 """
@@ -91,8 +124,13 @@ function intensityfilter_step(
         v >= Verbosity.PROGRESS && @warn "  → Too few emitters ($n_before < 100), skipping intensity filter"
         info = IntensityFilterInfo(
             n_before, n_before, cfg.field_mode, 0.0, nothing, 0.0, 0.0,
-            nothing, cfg.p2_tail_threshold, nothing, nothing
+            nothing, cfg.p2_tail_threshold, nothing, nothing, nothing
         )
+        if dir !== nothing
+            mkpath(dir)
+            _save_config!(dir, cfg)
+            _save_info!(dir, info)
+        end
         return (smld, info)
     end
 
@@ -121,22 +159,28 @@ function intensityfilter_step(
     n_rejected = n_before - n_after
 
     # Estimate double-emitter fraction via mixture decomposition
-    p2_est, p2_tail_obs, p2_tail_f2 = if cfg.estimate_p2
+    p2_est, p2_tail_obs, p2_tail_f2, p2_misfit = if cfg.estimate_p2
         _estimate_p2(xs, ys, photons, field_model, cfg)
     else
-        (nothing, nothing, nothing)
+        (nothing, nothing, nothing, nothing)
+    end
+    # The legacy tail ratio is at least 1 - rate_percentile by construction, so it says nothing here
+    if cfg.p2_method === :mixture && p2_est !== nothing && p2_est > 1 - cfg.rate_percentile
+        @warn "intensityfilter: about $(round(100 * p2_est, digits = 1))% of the localizations look like two molecules, more than the " *
+            "$(round(100 * (1 - cfg.rate_percentile), digits = 1))% that rate_percentile = $(cfg.rate_percentile) allows for. The rate then lies " *
+            "among them and most pass the filter; choose rate_percentile below $(round(1 - p2_est, digits = 2))."
     end
 
     info = IntensityFilterInfo(
         n_before, n_after, actual_mode, lambda_global, field_params, field_r2, t_total,
-        p2_est, cfg.p2_tail_threshold, p2_tail_obs, p2_tail_f2
+        p2_est, cfg.p2_tail_threshold, p2_tail_obs, p2_tail_f2, p2_misfit
     )
 
     if dir !== nothing
         _save_intensityfilter_outputs!(dir, cfg, v, info, xs, ys, photons, pvals, keep, field_model)
     end
 
-    p2_str = p2_est !== nothing ? ", p₂=$(round(100 * p2_est, digits = 2))%" : ""
+    p2_str = p2_est !== nothing ? ", p₂=$(round(100 * p2_est, digits = 2))%" : cfg.estimate_p2 ? ", p₂ not estimated" : ""
     v >= Verbosity.PROGRESS && @info "  → $n_rejected rejected ($actual_mode field, λ_global=$(round(lambda_global, digits = 0)), R²=$(round(field_r2, digits = 3))$p2_str) ($(round(t_total, digits = 2))s)"
     return (filtered_smld, info)
 end
@@ -155,8 +199,15 @@ function _step_summary(info::IntensityFilterInfo)
         d[:p2_tail_obs] = round(info.p2_tail_obs, sigdigits = 3)
         d[:p2_tail_f2] = round(info.p2_tail_f2, sigdigits = 3)
     end
+    info.p2_misfit === nothing || (d[:p2_misfit] = round(info.p2_misfit, sigdigits = 3))
     return d
 end
+
+# Why there is no estimate of the fraction of doubles.
+_no_p2_text(info::IntensityFilterInfo) = info.p2_misfit === nothing ?
+    "not estimated: that takes at least $_MIN_P2_COUNT localizations" :
+    info.p2_misfit <= _MAX_P2_MISFIT ? "not estimated: the localizations differ so much in brightness that a bright molecule looks like two" :
+    "not estimated: the photon counts do not follow the model of a single molecule that it needs (misfit $(round(info.p2_misfit, sigdigits = 3)), at most $_MAX_P2_MISFIT)"
 
 """
     analyze(smld, cfg::IntensityFilterConfig; outdir, step_number, verbose, checkpoint) -> (filtered_smld, StepInfo)
@@ -442,43 +493,18 @@ end
 """
     _p2_tail_masses(normalized, cfg) -> (tail_obs, tail_f2)
 
-Diagnostic tail masses at `τ = cfg.p2_tail_threshold`: the observed mass above τ and
-the self-convolution (double-emitter) mass above τ, using a `[0, p99.5]` histogram with
-`cfg.p2_n_bins` bins. These populate `IntensityFilterInfo` and back the legacy `:tail`
-estimator. Returns `(nothing, nothing)` on failure.
+Shares at or above `τ = cfg.p2_tail_threshold`: of the localizations, and of all sums of two of them, which stand for
+two molecules. These populate `IntensityFilterInfo` and back the legacy `:tail` estimator.
 """
 function _p2_tail_masses(normalized, cfg::IntensityFilterConfig)
-    upper = quantile(normalized, 0.995)
-    upper <= 0 && return (nothing, nothing)
-
-    n_bins = cfg.p2_n_bins
-    bin_width = upper / n_bins
-    τ = cfg.p2_tail_threshold
-
-    h = zeros(Float64, n_bins)
-    n_in_range = 0
-    for v in normalized
-        if 0 <= v < upper
-            idx = clamp(floor(Int, v / bin_width) + 1, 1, n_bins)
-            h[idx] += 1.0
-            n_in_range += 1
-        end
-    end
-    n_in_range == 0 && return (nothing, nothing)
-    h ./= n_in_range
-
-    f2 = _convolve_1d(h)
-
-    τ_bin = clamp(floor(Int, τ / bin_width) + 1, 1, n_bins)
-    tail_obs = sum(h[τ_bin:end])
-    τ_bin_f2 = clamp(floor(Int, τ / bin_width) + 1, 1, length(f2))
-    tail_f2 = sum(f2[τ_bin_f2:end])
-
-    return (tail_obs, tail_f2)
+    τ, n = cfg.p2_tail_threshold, length(normalized)
+    x = sort(normalized)
+    above(v) = n - searchsortedfirst(x, v) + 1
+    return (above(τ) / n, sum(v -> above(τ - v) / n, x) / n)
 end
 
 """
-    _estimate_p2_mixture(normalized, cfg) -> Union{Float64, Nothing}
+    _estimate_p2_mixture(normalized, cfg) -> (p2, misfit)
 
 Threshold-free double-emitter fraction via a two-component mixture fit of the
 field-normalized photon distribution:
@@ -495,13 +521,19 @@ pinned by the bulk, so any excess near `x ≈ 2` (where singles are scarce) is a
 doubles rather than assumed away. It therefore removes the `~1 - rate_percentile` floor and
 returns ≈0 when there are no doubles.
 
+All of this holds only for counts that follow the model. Molecules that switch on and off have a
+shoulder of partly lit frames below the counts of fully lit ones; a Gamma then takes in the shoulder
+with a long tail that also takes in the doubles, and `p` comes out near 0 at any true fraction. So
+the misfit is measured, and `p2` is `nothing` above `_MAX_P2_MISFIT`, below a Gamma shape of
+`_MIN_P2_SHAPE`, or with fewer than `_MIN_P2_COUNT` localizations; `misfit` is `nothing` when no fit was made.
+
 Note: identifiability requires a peaked single-emitter distribution (mode away from 0). For
 a near-exponential single (Gamma shape ≈ 1) a small double fraction is partly absorbable by
-the Gamma shape and may be under-estimated. Returns `nothing` if the fit fails.
+the Gamma shape and may be under-estimated.
 """
 function _estimate_p2_mixture(normalized, cfg::IntensityFilterConfig)
     x = filter(v -> isfinite(v) && v > 0, normalized)
-    length(x) < 100 && return nothing
+    length(x) < _MIN_P2_COUNT && return (nothing, nothing)
 
     # Histogram grid extended past the double regime (~2×) so f_double fits on-grid.
     upper = clamp(quantile(x, 0.999), 3.0, 12.0)
@@ -518,7 +550,7 @@ function _estimate_p2_mixture(normalized, cfg::IntensityFilterConfig)
             n_in_range += 1
         end
     end
-    n_in_range == 0 && return nothing
+    n_in_range == 0 && return (nothing, nothing)
 
     # Method-of-moments init for the Gamma single-emitter model.
     μ = mean(x)
@@ -532,7 +564,9 @@ function _estimate_p2_mixture(normalized, cfg::IntensityFilterConfig)
         s = sum(fs)
         (s <= 0 || !isfinite(s)) && return nothing
         fs ./= s
+        # Two bin centers add up to the edge between two bins, so each term belongs half to either.
         fd = _convolve_1d(fs)[1:n_bins]
+        fd = [(fd[i] + (i > 1 ? fd[i - 1] : 0.0)) / 2 for i in 1:n_bins]
         return (1 - p) .* fs .+ p .* fd
     end
 
@@ -556,43 +590,62 @@ function _estimate_p2_mixture(normalized, cfg::IntensityFilterConfig)
     catch err
         err isa InterruptException && rethrow()
         @warn "intensityfilter: p₂ mixture fit failed; reporting no estimate" exception = err
-        return nothing
+        return (nothing, nothing)
     end
 
-    p = 1 / (1 + exp(-Optim.minimizer(res)[3]))
-    return isfinite(p) ? clamp(p, 0.0, 1.0) : nothing
+    best = Optim.minimizer(res)
+    p = 1 / (1 + exp(-best[3]))
+    m = model(exp(best[1]), exp(best[2]), p)
+    (m === nothing || !isfinite(p)) && return (nothing, nothing)
+    misfit = _histogram_misfit(counts, n_in_range .* m, 3)
+    return (misfit <= _MAX_P2_MISFIT && exp(best[1]) >= _MIN_P2_SHAPE ? clamp(p, 0.0, 1.0) : nothing, misfit)
+end
+
+# Chi-squared per degree of freedom of a histogram against its expected counts, after a fit of
+# `n_params` numbers. Neighboring bins are joined until at least 10 counts are expected.
+function _histogram_misfit(counts, expected, n_params)
+    chi2, groups, seen, due = 0.0, 0, 0.0, 0.0
+    for i in eachindex(counts, expected)
+        seen += counts[i]
+        due += expected[i]
+        (due >= 10 || (i == lastindex(counts) && seen + due > 0)) || continue
+        chi2 += (seen - due)^2 / max(due, 1.0)
+        groups += 1
+        seen = due = 0.0
+    end
+    return chi2 / max(1, groups - 1 - n_params)
 end
 
 """
-    _estimate_p2(xs, ys, photons, field_model, cfg) -> (p2, tail_obs, tail_f2)
+    _estimate_p2(xs, ys, photons, field_model, cfg) -> (p2, tail_obs, tail_f2, misfit)
 
 Estimate the double-emitter fraction p₂ (info-only) from field-normalized photons.
 
 `p2` is produced by `cfg.p2_method`:
-- `:mixture` (default) — threshold-free mixture fit (`_estimate_p2_mixture`); unbiased.
+- `:mixture` (default) — threshold-free mixture fit (`_estimate_p2_mixture`), given only when its
+  model of a single molecule describes the counts.
 - `:tail` — legacy tail-ratio `tail_obs / tail_f2` at `cfg.p2_tail_threshold`; biased high.
 
 `tail_obs` / `tail_f2` are always returned as tail-mass diagnostics regardless of method.
-Returns `(nothing, nothing, nothing)` if there are too few localizations to estimate.
+All are `nothing` if there are fewer than 100 localizations.
 """
 function _estimate_p2(xs, ys, photons, field_model, cfg::IntensityFilterConfig)
     n = length(xs)
-    n < 100 && return (nothing, nothing, nothing)
+    n < 100 && return (nothing, nothing, nothing, nothing)
 
     normalized = _field_normalized_photons(xs, ys, photons, field_model)
 
     tail_obs, tail_f2 = _p2_tail_masses(normalized, cfg)
 
-    p2 = if cfg.p2_method === :mixture
+    p2, misfit = if cfg.p2_method === :mixture
         _estimate_p2_mixture(normalized, cfg)
     elseif cfg.p2_method === :tail
-        (tail_obs === nothing || tail_f2 === nothing || tail_f2 <= 0) ? nothing :
-            tail_obs / tail_f2
+        ((tail_obs === nothing || tail_f2 === nothing || tail_f2 <= 0) ? nothing : tail_obs / tail_f2, nothing)
     else
         throw(ArgumentError("Unknown p2_method $(cfg.p2_method); expected :mixture or :tail"))
     end
 
-    return (p2, tail_obs, tail_f2)
+    return (p2, tail_obs, tail_f2, misfit)
 end
 
 # ============================================================
@@ -620,7 +673,7 @@ function _write_intensityfilter_stats(dir, cfg, info)
         println(io, "## Summary")
         println(io, "- **Input**: $(info.n_before)")
         println(io, "- **Output**: $(info.n_after)")
-        println(io, "- **Rejected**: $n_rejected ($rej_pct%)")
+        println(io, "- **Rejected**: $n_rejected ($rej_pct%); single molecules of unequal brightness alone give up to $(round(100 * (1 - cfg.rate_percentile), digits = 1))%")
         println(io, "- **P-value cutoff**: $(cfg.cutoff)")
         println(io, "- **Rate percentile**: $(cfg.rate_percentile)")
         println(io, "- **Field mode**: $(info.field_mode)")
@@ -637,7 +690,11 @@ function _write_intensityfilter_stats(dir, cfg, info)
             println(io, "- w: $(round(p.w, digits = 3)) μm")
             println(io, "- bg: $(round(p.bg, digits = 1))")
         end
-        if info.p2_estimate !== nothing
+        if info.p2_estimate === nothing && cfg.estimate_p2 && cfg.p2_method === :mixture
+            println(io, "")
+            println(io, "## Double-Emitter Rate (p₂)")
+            println(io, "- **p₂**: $(_no_p2_text(info))")
+        elseif info.p2_estimate !== nothing
             println(io, "")
             println(io, "## Double-Emitter Rate (p₂)")
             println(io, "- **p₂**: $(round(100 * info.p2_estimate, digits = 2))%")
