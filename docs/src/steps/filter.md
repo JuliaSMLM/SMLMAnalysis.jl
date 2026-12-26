@@ -135,7 +135,8 @@ With `precision = (0.0, 0.007)` these molecules, 3.8 nm in the middle, are lost 
 - **To measure distances between neighbors,** leave out the outermost 0.1 µm by position, which treats all brightnesses alike and takes the shifted positions out:
 
 ```julia
-inside(e) = 0.1 < e.x < width - 0.1 && 0.1 < e.y < height - 0.1      # width and height of the image in µm
+(x1, x2), (y1, y2) = extrema(smld.camera.pixel_edges_x), extrema(smld.camera.pixel_edges_y)      # the image in µm; a crop does not start at 0
+inside(e) = x1 + 0.1 < e.x < x2 - 0.1 && y1 + 0.1 < e.y < y2 - 0.1
 smld = SMLMAnalysis.BasicSMLD(filter(inside, smld.emitters), smld.camera, smld.n_frames, smld.n_datasets, smld.metadata)
 ```
 

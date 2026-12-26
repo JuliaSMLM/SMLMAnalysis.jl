@@ -154,6 +154,10 @@ With fewer molecules the share of false detections is larger, because their numb
 **Box size.** Take boxes about 5 PSF widths wide, 7 pixels for the values above. Larger boxes hold more neighbors: in the same simulations boxes of 9 pixels gave more false and less exact fits, above all in
 crowded movies. Astigmatic 3D spots are wider and need larger boxes.
 
+For a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame, take boxes of 4 PSF widths, 5 pixels here, and leave the rest as it is. In simulated movies with 1 molecule on
+per µm² they found 72 % of the molecules, not 62 %, when all were equally bright, and 57 to 63 %, not 53 to 57 %, when their brightness varied. The positions were about 1 nm less exact. At 0.3 per µm²,
+which the report gives as 0.2, and below they gained little or nothing. One molecule is fitted in each box, so in such movies many that overlap are missed with any setting.
+
 ## Output & interpretation
 
 `DetectFitInfo` reports how detection and fitting went:

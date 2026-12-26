@@ -21,7 +21,7 @@ Every step is a `…Config` you drop into an `AnalysisConfig` (or call standalon
 | **Frame connection** (`FrameConnectConfig`) | Links repeated blinks of one fluorophore across frames (spatiotemporal LAP) | Schodt 2021 [⁴](#references) |
 | **Drift correction** (`DriftConfig`) | Fiducial-free sample-drift estimation by entropy minimization (DME) | Cnossen 2021 [⁵](#references); Wester 2021 [⁶](#references) |
 | **BaGoL** (`BaGoLConfig`) | Bayesian Grouping of Localizations — RJMCMC grouping for sub-nm precision | Fazel 2022 [⁷](#references) |
-| **Clustering** (`DBSCANConfig`, `HDBSCANConfig`, `HierarchicalConfig`, `VoronoiConfig`) | Groups localizations into clusters | DBSCAN: Ester 1996 [⁸](#references); HDBSCAN: Campello 2013 [⁹](#references); Voronoi/SR-Tesseler: Levet 2015 [¹⁰](#references) |
+| **Clustering** (`DBSCANConfig`, `HDBSCANConfig`, `HierarchicalConfig`, `VoronoiConfig`) | Groups localizations into clusters | DBSCAN: Ester 1996 [⁸](#references); HDBSCAN: Campello 2013 [⁹](#references); Voronoi: by the area of each localization's own cell, after the idea of SR-Tesseler, Levet 2015 [¹⁰](#references), whose rule counts the neighboring cells too and gives other clusters |
 | **Spatial statistics** (`HopkinsConfig`, `VoronoiDensityConfig`) | Clustering-tendency and local-density statistics | Hopkins 1954 [¹¹](#references); Levet 2015 [¹⁰](#references) |
 | **Cross-correlation** (`CrossCorrConfig`) | Pair-correlation *g(r)* between two channels (co-localization) | Sengupta 2011 [¹²](#references); Veatch 2012 [¹³](#references) |
 | **Edge classification** (`KdeValleyConfig`, `OuterPolygonConfig`) | Labels localizations as cell interior / membrane / outside | Backed by [SMLMClustering](https://github.com/JuliaSMLM/SMLMClustering.jl) |
@@ -88,7 +88,7 @@ config = AnalysisConfig(
 
 **Set `min_photons` for your movie.** Dimmer molecules are not detected, and far below the right value noise is. A good threshold is 5 times the noise. Run the detection step
 once: its report, `stats.md`, gives that value, from the background it measured and your camera. With the camera, pixels and PSF width above it is about 130 at a background of 10 photoelectrons per pixel, 200 at 30,
-and 290 at 60. Take boxes about 5 PSF widths wide.
+and 290 at 60. Take boxes about 5 PSF widths wide, or 4 (`boxsize=5` here) for a dense movie, when `stats.md` gives more than about 0.3 active molecules per µm² per frame.
 
 **Drift.** The chunks of 2500 frames need at least 500 localizations each after frame connection. With fewer, leave out `chunk_frames` and take `degree=5`; the drift correction page of the documentation says more.
 

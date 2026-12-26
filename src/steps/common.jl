@@ -207,14 +207,11 @@ function _box_overlay_figure(
         heatmap!(ax, images[:, :, frame_num]', colormap = :grays, colorrange = _plot_colorrange(pmin, pmax))
 
         frame_mask = frame_indices .== frame_num
-        if any(frame_mask)
-            for (x, y, c) in zip(x_corners[frame_mask], y_corners[frame_mask], box_colors[frame_mask])
-                lines!(
-                    ax, [x, x + box_size, x + box_size, x, x],
-                    [y, y, y + box_size, y + box_size, y],
-                    color = c, linewidth = 0.5
-                )
-            end
+        # One line for all boxes of a color, broken by NaN: a plot for each box takes minutes with thousands of them.
+        for c in unique(box_colors[frame_mask])
+            corners = zip(x_corners[frame_mask .& (box_colors .== c)], y_corners[frame_mask .& (box_colors .== c)])
+            outline = [Point2f(x + dx, y + dy) for (x, y) in corners for (dx, dy) in ((0, 0), (box_size, 0), (box_size, box_size), (0, box_size), (0, 0), (NaN, NaN))]
+            lines!(ax, outline, color = c, linewidth = 0.5)
         end
         hidedecorations!(ax)
     end
@@ -238,8 +235,10 @@ end
 """
     _estimate_bleaching_rate(frame_counts, frames = eachindex(frame_counts)) -> NamedTuple or nothing
 
-Fit `N(t) = a + b*exp(-k*t)` to a per-frame localization count vector via
-linearized initial guess + Nelder-Mead refinement.
+Fit `N(t) = a + b*exp(-k*t)` to a per-frame localization count vector by maximum likelihood
+for Poisson counts (Nelder-Mead), from a linearized guess on the smoothed counts. The fit takes
+the counts as they are: a fit to the smoothed ones makes a fast decay come out too slow. Their
+smoothed version is for the figure, and `r_squared` compares it with the model smoothed the same way.
 
 This is the OBSERVED decay rate, not the true k_bleach for GenericFluor:
 bleaching only occurs from the On state, so `k_observed = k_bleach * P_on`,
@@ -249,7 +248,7 @@ where `P_on = k_on/(k_on+k_off)` is the duty cycle. To get true k_bleach:
 `frames` are the frames that were recorded; one without a localization is a count of zero.
 
 Returns `(k_bleach, N_0, offset, half_life, r_squared, valid_frames, smoothed)`
-or `nothing` if the fit fails.
+or `nothing` if the fit fails, its half-life is under one frame, or a constant describes the counts about as well.
 """
 function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(frame_counts))
     count(>(0), frame_counts) < 10 && return nothing
@@ -257,11 +256,8 @@ function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(
     valid_counts = frame_counts[valid_frames]
 
     window = min(50, length(valid_counts) ÷ 10)
-    if window > 1
-        smoothed = [mean(valid_counts[max(1, i - window):min(end, i + window)]) for i in 1:length(valid_counts)]
-    else
-        smoothed = Float64.(valid_counts)
-    end
+    smooth(v) = window > 1 ? [mean(view(v, max(1, i - window):min(length(v), i + window))) for i in eachindex(v)] : Float64.(v)
+    smoothed = smooth(valid_counts)
 
     # Initial guess from linearized fit
     tail_start = max(1, round(Int, 0.9 * length(smoothed)))
@@ -293,11 +289,13 @@ function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(
     # fits the mean equally well as any physical solution — R² stays high while the fit
     # is meaningless. Inf penalties on negative a or b block that basin.
     t = Float64.(valid_frames)
-    function cost(p)
+    function cost(p)      # the negative log-likelihood, without its constant term
         a, b, k = p
         (k <= 0 || a < 0 || b < 0) && return Inf
-        pred = a .+ b .* exp.(-k .* t)
-        return sum((smoothed .- pred) .^ 2)
+        return sum(zip(t, valid_counts)) do (tᵢ, nᵢ)
+            λ = a + b * exp(-k * tᵢ)
+            nᵢ == 0 ? λ : λ > 0 ? λ - nᵢ * log(λ) : Inf
+        end
     end
 
     result = Optim.optimize(
@@ -310,14 +308,21 @@ function _estimate_bleaching_rate(frame_counts::Vector{Int}, frames = eachindex(
 
     half_life = log(2) / k_fit
 
-    # Degeneracy guards: reject fits that are effectively constant (no decay over window)
-    # or where the decaying component is negligible compared to baseline.
-    max_val = maximum(smoothed)
-    n_window = length(smoothed)
-    half_life > 5 * n_window && return nothing
-    b_fit < 0.01 * max_val && return nothing
+    # Nothing to report: one bright frame, which does not fix both the amplitude and the rate, or no decay within the movie.
+    1 <= half_life <= 5 * length(valid_counts) || return nothing
 
-    y_pred = a_fit .+ b_fit .* exp.(-k_fit .* t)
+    # The decay has to describe the counts better than a constant does: a gain in log-likelihood of 10, which Poisson counts
+    # without a decay reach in fewer than 1 movie in 1000. Counts of blinking molecules scatter more than Poisson counts, so
+    # the gain is divided by how much more: the χ² per degree of freedom of the counts in 20 blocks of frames.
+    expected = a_fit .+ b_fit .* exp.(-k_fit .* t)
+    step = cld(length(t), 20)
+    blocks = [i:min(i + step - 1, length(t)) for i in 1:step:length(t)]
+    chi2(r) = (E = sum(view(expected, r)); E > 0 ? (sum(view(valid_counts, r)) - E)^2 / E : 0.0)
+    scatter = max(1.0, sum(chi2, blocks) / max(1, length(blocks) - 3))
+    constant = sum(valid_counts) * (1 - log(mean(valid_counts)))
+    constant - Optim.minimum(result) > 10 * scatter || return nothing
+
+    y_pred = smooth(expected)
     ss_res = sum((smoothed .- y_pred) .^ 2)
     ss_tot = sum((smoothed .- mean(smoothed)) .^ 2)
     r_squared = ss_tot > 0 ? 1 - ss_res / ss_tot : 0.0

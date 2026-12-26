@@ -436,11 +436,11 @@ function _detectfit_core(
         sample_roi_batch = nothing
         sample_original_frames = nothing
         if !isempty(sample_image_slices)
-            sample_images = cat(sample_image_slices..., dims = 3)
+            sample_images = stack(sample_image_slices)
             sample_original_frames = sample_abs_frames
             if !isempty(sample_roi_data)
                 sample_roi_batch = ROIBatch(
-                    cat(sample_roi_data..., dims = 3),
+                    stack(sample_roi_data),      # cat(boxes...) overflows the stack from some thousands of boxes on
                     sample_roi_x, sample_roi_y, sample_roi_frames, camera
                 )
             end
@@ -1038,12 +1038,14 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "- **Time**: $(round(t, digits = 2))s ($(round(n_fits / t / 1000, digits = 1))k fits/s)")
 
         # Photobleaching rate (observed)
-        if bleach_result !== nothing && bleach_result.r_squared > 0.5
+        if bleach_result !== nothing
             println(io, "")
             println(io, "## Photobleaching (from loc/frame decay)")
             println(io, "- **Model**: N(t) = a + b*exp(-k*t)")
             println(io, "- **k_observed**: $(round(bleach_result.k_bleach, sigdigits = 3)) /frame")
             println(io, "- **Half-life**: $(round(bleach_result.half_life, digits = 0)) frames")
+            2 * bleach_result.half_life > length(bleach_result.valid_frames) &&
+                println(io, "  - The movie is shorter than two half-lives, so a slower decay to a lower level describes it nearly as well: the true half-life can be several times longer.")
             println(io, "- **a (offset)**: $(round(bleach_result.offset, sigdigits = 3)) loc/frame")
             println(io, "- **b (amplitude)**: $(round(bleach_result.N_0, sigdigits = 3)) loc/frame")
             println(io, "- **R^2**: $(round(bleach_result.r_squared, digits = 3))")

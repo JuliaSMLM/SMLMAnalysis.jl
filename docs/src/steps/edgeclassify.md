@@ -75,8 +75,9 @@ for the algorithm details and the full per-config parameter list.
 Edge classification is a method native to
 [SMLMClustering](https://github.com/JuliaSMLM/SMLMClustering.jl) (`KdeValleyConfig`
 / `OuterPolygonConfig`). The outer-cell boundary is built from an
-alpha-shape / concave-hull of the localization cloud; the Voronoi-area density that
-the KDE-valley gate builds on is that of SR-Tesseler:
+alpha-shape / concave-hull of the localization cloud. `KdeValleyConfig` cuts a kernel
+density at a valley of its distribution; SR-Tesseler, a related method, cuts a density from
+Voronoi cells at a multiple of the mean density:
 
 - F. Levet, *et al.* "SR-Tesseler: a method to segment and quantify
   localization-based super-resolution microscopy data." *Nature Methods* **12**,

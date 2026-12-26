@@ -62,7 +62,7 @@ and links to the backing package's documentation for the algorithm details.
   Clustering Based on Hierarchical Density Estimates." *PAKDD 2013*, LNCS
   **7819**, 160–172.
   [doi:10.1007/978-3-642-37456-2_14](https://doi.org/10.1007/978-3-642-37456-2_14)
-- **Voronoi / SR-Tesseler.** F. Levet, *et al.* "SR-Tesseler: a method to
+- **SR-Tesseler**, whose idea the Voronoi backend follows with another rule. F. Levet, *et al.* "SR-Tesseler: a method to
   segment and quantify localization-based super-resolution microscopy data."
   *Nature Methods* **12**, 1065–1071 (2015).
   [doi:10.1038/nmeth.3579](https://doi.org/10.1038/nmeth.3579)

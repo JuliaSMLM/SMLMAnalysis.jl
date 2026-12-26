@@ -99,3 +99,17 @@ end
     @test mean(at85[double]) > 0.8
     @test mean(at85[.!double]) < 0.01
 end
+
+@testset "the share above the tail threshold is counted, not read from a histogram" begin
+    masses(x, τ) = SMLMAnalysis._p2_tail_masses(x, IntensityFilterConfig(p2_tail_threshold = τ))
+    x = collect(2001.0:3000.0) ./ 2500
+    for τ in (0.9, 1.0, 1.1)
+        observed, doubles = masses(x, τ)
+        @test observed == count(>=(τ), x) / length(x)
+        @test doubles == 1
+    end
+    # Nothing is that bright: 1.5 % was reported.
+    @test masses(x, 1.3) == (0.0, 1.0)
+    # Sums of two: 0.5 + 0.5, 0.5 + 1 twice, 1 + 1
+    @test masses([1.0, 0.5], 1.2) == (0.0, 0.75)
+end

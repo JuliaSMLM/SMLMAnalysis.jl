@@ -57,9 +57,8 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
     re-export, so `SMLMData.BasicSMLD` and the camera types still match SMLMAnalysis's.
     SMLMData does not re-export the MIC and SMART readers; they come from SMLMio, and
     SMLMAnalysis re-exports them.
-  - SMLMData is no longer a dependency, so `SMLMAnalysis.SMLMData` no longer exists. Code that
-    reached SMLMData's functions through it (`SMLMAnalysis.SMLMData.filter_roi`) uses
-    `SMLMAnalysis.SMLMCore.filter_roi`, or adds SMLMData or SMLMCore to its own environment.
+  - SMLMData is no longer a dependency. Code written for 0.2.0 that reaches its functions through this package, such as `SMLMAnalysis.SMLMData.filter_roi`, still works: the name now
+    stands for SMLMCore, and will go in 0.3. Write `SMLMAnalysis.SMLMCore.filter_roi`. Only the readers and writers of smite files are not found by that path; they are in SMLMio.
   - `IdealCamera` given pixel ranges (SMLMCore 0.1.1) throws `ArgumentError` for a range that
     starts anywhere but 0 or 1 (a crop such as `101:200`); such a range silently gave a camera
     at 0 µm. Build a cropped camera from its pixel edges.
@@ -107,7 +106,23 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   that file out, so photon numbers were wrong by the ratio of the gains. A file without a usable calibration is still fitted with that of the first file selected, now with a warning. The gain,
   offset and read noise of each dataset are recorded.
 - A camera on `DetectFitConfig` that differs from the pipeline's in gain, offset, read noise or quantum efficiency gives a warning; only different pixels did.
+- DetectFit with an output folder no longer hangs, after all the fitting, on a movie with more than about a thousand spots in a frame. The figures with the detected boxes take a second or two for them, not minutes.
 - The filter no longer draws its boxes on the images of an earlier run in the same folder when the detection step saved none.
+- The half-life of the localizations per frame, in the detection report and the figure, is fitted to the counts themselves. It was fitted to counts smoothed over 101 frames, or a fifth of a
+  short movie, which made a fast decay too slow with a good R²: in simulated movies 2.9 times at a half-life of 10 frames, 1.2 times at 50, 2 % at 200. None is given when a constant describes the counts
+  about as well: up to 16 of 100 movies without a decay got one.
+- The frame connection figure `drift_jitter.png` no longer has its panel "Cumulative Drift from Linked Emitters". It added up the localization errors of every frame, so it wandered off by hundreds of
+  nanometers without any drift. The figure now shows the range that these errors explain, which widens as molecules bleach.
+- The README of a multi-channel run names the colors that each composite was drawn with. It gave the run's colors also when a `CompositeRenderConfig` had its own.
+- The drift report's figure of the residual between datasets shows every dataset. Rounding left out the last of 8, 15, 24 and other numbers of datasets, and above 40 neighbors were averaged.
+- Cross-correlation gives no bin beyond `r_max` when `r_max / dr` is a whole number that rounding puts a little higher, as for 0.07 and 0.01. At distances beyond half the field's diagonal, which needs a field
+  under 1.4 µm at the default `r_max`, it no longer falls below 1 for unrelated channels. Beyond the field's diagonal, where there is no pair, it is `NaN`, not 0.
+- The intensity filter counts the share of localizations above its tail threshold; it read it from a histogram, up to a bin off. `p2_method = :tail` changes with it, by about as much.
+- `WidthStats.usual_width` has an entry for a dataset without fits, as documented. The filter's overlay uses the pixel size along y for y.
+- The figure `track_histogram.png` of the frame connection has one bar for each number of localizations. Its bars lay between the whole numbers.
+- The p-value panel of `fit_quality.png` reaches down to 0.0001 at least, with all smaller values in its first bar, gives the share below 0.001, and names its red curve.
+- Documentation: the Voronoi clustering is no longer called SR-Tesseler. It takes each localization's own cell, SR-Tesseler the cell with its neighbors, and the clusters differ. The tutorial's calibration example ran on a variable that did not exist yet, and its second filter left out the limit on failed fits; the filter guide's cut at the image edge removed everything
+  on a cropped camera.
 - The README, the tutorial and the data-loading example use an `SCMOSCamera` for the counts of a camera; they used an
   `IdealCamera`, which takes them for photons. They show how to load a TIFF.
 - The drift report no longer gives the residual correlation, nor the figure its bars. It sees only a trend linear in
@@ -120,6 +135,7 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 - The quick start, the tutorial and the examples set the detection threshold from the background, 5 times the noise, with boxes of 7 pixels and the filter
   `psf_sigma = :single, precision = (0.0, 0.05)`, which drops fits of two molecules and failed fits. They used the default of 500 photons and a filter on photons and precision, which together lost most of the molecules
   in simulated movies. The default itself has not changed. The detection page has the rule and what it finds.
+- The quick start and the detection page give a smaller box for dense movies.
 - The quick start, the tutorial and the examples no longer set `precision = (0.0, 0.007)`. It removed dim molecules, and at the
   edge of the image, where only part of a spot is seen and the position is less certain, bright ones too. The filter's page explains this, and how
   to drop beads.
