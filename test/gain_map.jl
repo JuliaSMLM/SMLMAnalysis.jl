@@ -4,7 +4,7 @@ using Random
 using Statistics
 using Test
 
-# A camera's gain map against the images: detection says when the map has nothing to do with the pixels, and
+# A camera's gain map against the images: detection says when the map does not fit the pixels, and
 # `gain = :uniform` takes one gain for all of them.
 const SA = SMLMAnalysis
 const N = 96
@@ -49,6 +49,16 @@ _problem(images, camera) = (c = SA._check_gain_map(images, camera); c !== nothin
     @test SA._check_gain_map(fill(100.0, N, N, 5), useless) === nothing
     @test SA._check_gain_map(images[1:20, 1:20, :], _sensor(counts[1:20, 1:20])) === nothing
     @test SA._check_gain_map(images[1:2, 1:2, :], _sensor(counts[1:2, 1:2])) === nothing
+
+    # A camera that evens out its pixels itself: each detects another share of the light, and is multiplied by a factor that
+    # makes even light give even counts. Its gain map, variance over mean, holds that factor: right about the noise, and useless
+    # for the positions. A quantum efficiency that takes the factor out again changes nothing in the fit, so neither here.
+    share = _counts(rng, 0.03)
+    raw = SCMOSCamera(N, N, 0.1, 1.6; offset = 100.0, gain = 0.5, qe = 0.8 .* share)
+    evened = 100 .+ (_movie(rng, raw, 100) .- 100) ./ share
+    @test _problem(evened, SCMOSCamera(N, N, 0.1, 1.6; offset = 100.0, gain = 0.5 .* share, qe = 0.8))
+    @test _problem(evened, SCMOSCamera(N, N, 0.1, 1.6; offset = 100.0, gain = 0.5 .* share, qe = 0.8 .* share))
+    @test !_problem(_movie(rng, raw, 100), SCMOSCamera(N, N, 0.1, 1.6; offset = 100.0, gain = 0.5 ./ share, qe = 0.8))      # measured under even light
 
     # Dead pixels and pixels whose counts are far off say nothing
     broken = copy(images)

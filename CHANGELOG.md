@@ -10,11 +10,12 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 ### Added
 
 - Detection compares the camera's gain map with the images, and warns when the map does not fit them. A
-  gain map measured on too few frames holds mostly noise. It moves the positions by the same amount in
-  every frame, by up to about 6 nm in simulated movies with a map wrong by 3 %, and no later step
-  shows it. In the mean of the frames neighboring pixels must differ as the map says; the warning comes
-  when they are more alike without the map than with it. `stats.md` gives the numbers, and
-  `DetectFitInfo.gain_check` holds them.
+  gain taken from the variance of the counts against their mean says how noisy a pixel is, not how strongly
+  it answers to light. The two differ when the camera evens out its pixels itself, or when the map was
+  measured on few frames. Such a map moves the positions by the same amount in every frame, by up to 9 nm
+  in simulated movies of pixels that differ by 5 %, and no later step shows it. In the mean of the frames
+  neighboring pixels must differ as the map says; the warning comes when they are more alike without the
+  map than with it. `stats.md` gives the numbers, and `DetectFitInfo.gain_check` holds them.
 - `DetectFitConfig(gain = :uniform)` takes one gain for all pixels instead of the camera's gain map, and
   keeps the maps of offset and read noise. Pixels whose gain lies more than a factor of 2 from the median
   are left out like dead ones. The default, `gain = :map`, changes nothing.

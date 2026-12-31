@@ -68,12 +68,13 @@ for 3D); inspect the overlay figure after each adjustment. See
 
 **Symptom.** Detection warns that the mean of the frames confirms little of the gain map.
 
-**Cause.** The map holds mostly noise, because it was measured on too few frames; or it is right
-and lies wrong on the images (turned, mirrored, of another part of the sensor); or the images are
-dim and the camera's offset is too low. The positions are then off by the same amount in every frame.
+**Cause.** The map says how noisy each pixel is, not how strongly it answers to light: the two differ
+when the camera evens out its pixels itself, or when the map was measured on few frames. Or the map
+lies wrong on the images (turned, mirrored, of another part of the sensor); or the images are dim and
+the camera's offset is too low. The positions are then off by the same amount in every frame.
 
 **Fix.** Check how the map lies and the offset. When they are right, fit with
-`DetectFitConfig(gain = :uniform)` and measure the camera's gain again. See
+`DetectFitConfig(gain = :uniform)`. See
 [A gain map that does not fit](@ref).
 
 ## Large inter-dataset shift warnings / bad drift

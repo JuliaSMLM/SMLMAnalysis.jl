@@ -246,7 +246,7 @@ Whether the camera's gain map explains the differences between neighboring pixel
 - `with_map`, `one_gain`: how far a pixel lies from the mean of its eight neighbors, as a share of it (robust standard
   deviation), with the gain map and with one gain for all pixels. Alike where structure in the image outweighs the map.
 - `slope`, `slope_error`: how much of the map the pixels confirm, and its standard error. 1 for a right map, 0 for one that
-  has nothing to do with them; below 1/2 the image is rougher with the map than without it.
+  says nothing about how they answer to light; below 1/2 the image is rougher with the map than without it.
 - `added`: the roughness that the map adds, as a share; 0 where it takes some away.
 """
 @kwdef struct GainMapCheck

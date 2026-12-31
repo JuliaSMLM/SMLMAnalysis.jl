@@ -124,12 +124,17 @@ stepinfo(info, :detectfit).info    # the DetectFitInfo
 
 ## A gain map that does not fit
 
-The gain map of an sCMOS camera corrects for pixels that give more or fewer counts per electron than others. A map measured on too few frames holds mostly noise, and then it adds
-differences between pixels instead of taking them away. That moves the positions. The error belongs to the pixels, so it is the same in every frame: repeated positions agree with each other,
-joining frames does not average it out, and no later step shows it.
+The fit needs to know how strongly each pixel answers to light: neighbors that see the same light must come out with the same number of electrons. A gain map is mostly measured in another way, from the
+variance of the counts against their mean, and that says how noisy a pixel is. The two agree when pixels differ only in their counts per electron. They do not when
+
+- the camera evens out its pixels itself, by a factor for each. Even light then gives even counts, and the factor shows in the noise alone;
+- the map was measured on few frames, and holds mostly its own noise.
+
+In both cases the map adds differences between pixels instead of taking them away, and that moves the positions. The error belongs to the pixels, so it is the same in every frame: repeated positions agree
+with each other, joining frames does not average it out, and no later step shows it.
 
 Detection therefore compares the map with the images. Neighboring pixels see nearly the same light, so in the mean of many frames they differ mostly by their own gain. The report `stats.md`
-says how much of the map's differences between neighbors that mean confirms: 100 % for a right map, 0 % for one that has nothing to do with the pixels. Below 50 % the mean image is
+says how much of the map's differences between neighbors that mean confirms: 100 % for a right map, 0 % for one that says nothing about how they answer to light. Below 50 % the mean image is
 rougher with the map than without it. When it is below by at least 5 times its uncertainty, and the map adds at least 0.5 % to the differences between neighbors, a warning says so. Structure in the image,
 few frames and dim light make the share uncertain, so there the check says nothing rather than something wrong. It takes about 0.1 s for each gain map.
 
@@ -152,8 +157,14 @@ wrong by 3 % (nm; two thirds of the molecules lie within this distance of their 
 | `gain = :uniform` | 0.7 | 1.1 | 2.1 |
 | uncertainty of one fit | 6.2 | 9.3 | 13.1 |
 
+For a simulated camera that evens out pixels which differ by 5 %, the map moved the mean positions by 1.6, 4.5 and 9 nm at a background of 10, 100 and 250. With `gain = :uniform` they were off by 0.5 to 0.9 nm,
+no more than the noise of the mean. The exact description of such a camera is its gain map together with a quantum efficiency proportional to 1 over the counts per electron. It gives the same positions and uncertainties as one gain, to
+within 1 %, in a fit that uses the quantum efficiency. This one uses it only to find dead pixels, so a map of the quantum efficiency does not help here.
+
+More frames mend a map only in the second case. If the pixels of a camera do differ under even light, measure that: a gain for each pixel in proportion to 1 over its mean counts above the offset is what the fit needs.
+
 A map that is right but lies wrong on the images gives the same warning: one that is turned, mirrored, or of another part of the sensor. So does an offset that is too low, in images with less light than the offset is off by. Check these
-first, and measure the gain again when they are right.
+first.
 
 ## Detection threshold
 

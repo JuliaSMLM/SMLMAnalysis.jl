@@ -43,11 +43,17 @@ const _GAIN_CHECK_TILES = 16
 
 Whether the gain map of `camera` explains the differences between neighboring pixels in the mean of `images`.
 
+The fit needs to know how strongly each pixel answers to light. A map taken from the variance of the counts against their mean
+says how noisy it is, which is something else when the camera evens out its pixels itself.
+
 Neighbors see nearly the same light, so in the mean of many frames a pixel differs from them mostly by its own gain. With
 `u` the share by which a pixel lies above the mean of its eight neighbors when all have one gain, and `v` the same with the
-map, the map changes it by `w = u - v`. The slope of `u` against `w` is 1 for a right map and 0 for one that has nothing to
-do with the pixels. Below 1/2 the image is rougher with the map than without it, since `sum(v^2) > sum(u^2)`: there the map
+map, the map changes it by `w = u - v`. The slope of `u` against `w` is 1 for a right map and 0 for one that says
+nothing about how the pixels answer to light. Below 1/2 the image is rougher with the map than without it, since `sum(v^2) > sum(u^2)`: there the map
 does more harm than good.
+
+The images are taken as the fit takes them: it uses the quantum efficiency only to find dead pixels, so a map of it that would
+even out the image does not count.
 
 Structure in the image, noise and few frames do not move the slope, because they have nothing to do with the map; they make
 it uncertain. `nothing` without a gain map, and where too few pixels hold light.
@@ -60,8 +66,9 @@ function _check_gain_map(images::AbstractArray{<:Real, 3}, camera::SCMOSCamera)
     for frame in range(1, size(images, 3), length = n_frames)
         light .+= Array(view(images, :, :, round(Int, frame)))
     end
-    light .= (light ./ n_frames .- camera.offset) ./ camera.qe
-    light[.!(isfinite.(light) .& isfinite.(camera.gain) .& (camera.gain .> 0) .& isfinite.(camera.readnoise))] .= NaN      # dead pixels
+    light .= light ./ n_frames .- camera.offset
+    live(x) = isfinite(x) && x > 0
+    light[.!(isfinite.(light) .& live.(camera.gain) .& live.(camera.qe) .& isfinite.(camera.readnoise))] .= NaN      # dead pixels
     u, v = _above_neighbors(light), _above_neighbors(light .* camera.gain)
 
     # Beads, broken pixels and the like are left out by their distance from the middle between a right map and a useless one,
@@ -141,5 +148,5 @@ end
 
 # What to say about a gain map that does harm.
 const _GAIN_ADVICE = "A wrong map moves the positions by the same amount in every frame, which no later step shows or averages out. " *
-    "Fit with DetectFitConfig(gain = :uniform), which takes one gain for all pixels, and measure the camera's gain again."
+    "Fit with DetectFitConfig(gain = :uniform), which takes one gain for all pixels."
 _gain_map_problem(c::GainMapCheck) = "the camera's gain map does not fit the images: $(_gain_check_text(c)). $_GAIN_ADVICE"
