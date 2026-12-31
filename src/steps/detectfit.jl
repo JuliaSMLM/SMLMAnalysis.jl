@@ -49,7 +49,8 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
 - `pixel_size`, `qe`: build it from the calibration in a MIC file instead
 - `gain`: `:map` takes the gain of each pixel from the camera's gain map; `:uniform` takes one gain
   for all pixels, 1 over the mean of the map's counts per electron, and keeps the maps of offset and
-  read noise. For a camera whose gain map is wrong, of which detection warns
+  read noise. Pixels more than a factor of 2 from the median count as dead. For a camera whose gain
+  map is wrong, of which detection warns
 
 # Dataset Selection
 - `datasets`: Optional `AbstractVector{Int}` (e.g. `1:19` or `[1,2,3,5]`) selecting a

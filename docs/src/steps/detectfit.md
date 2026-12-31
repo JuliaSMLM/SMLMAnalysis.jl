@@ -139,8 +139,8 @@ few frames and dim light make the share uncertain, so there the check says nothi
 DetectFitConfig(gain = :uniform, boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200))
 ```
 
-The gain is 1 over the mean of the map's counts per electron, without dead pixels and without those more than a factor of 2 from the median. The offset stays that of each pixel, and so does the read
-noise in counts. The camera of the result and of the step's `config.toml` is the one with this gain. Without a warning, keep the map.
+The gain is 1 over the mean of the map's counts per electron. Pixels more than a factor of 2 from the median are left out of the mean, and out of detection and fits like dead pixels: a broken pixel taken
+for one like its neighbors moves the positions of molecules beside it by tens of nanometers. The offset stays that of each pixel, and so does the read noise in counts. The camera of the result and of the step's `config.toml` is the one with this gain. Without a warning, keep the map.
 
 How far a wrong map moves the positions depends on the background. In simulated movies of molecules with 1400 photons per frame, on a camera whose pixels differ by 1 %, with a map that is
 wrong by 3 % (nm; two thirds of the molecules lie within this distance of their place along each axis, after averaging over 150 frames):

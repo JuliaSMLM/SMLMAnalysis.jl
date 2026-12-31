@@ -5,22 +5,27 @@
 """
     _uniform_gain(camera) -> camera
 
-The camera with one gain for all pixels in place of its gain map. The gain is 1 over the mean of the
-counts per electron of the live pixels, without those more than a factor of 2 from their median: one
-broken pixel must not set the gain of all. Dead pixels stay dead. The offset stays as it is. So does
-a map of the read noise in counts: in electrons it was made with the gain map, and is made again with
-the one gain. A camera without a gain map is returned as it is.
+The camera with one gain for all pixels in place of its gain map: 1 over the mean of the counts per
+electron. A pixel more than a factor of 2 from the median of the live ones does not count in the mean
+and is marked dead, with a gain of 0. If it is broken, as the map says, it pulls the positions of
+molecules by tens of nanometers when it is taken for one like its neighbors; if the map is wrong there,
+leaving out a good pixel costs a little precision. Pixels that are dead in the map stay so.
+
+The offset stays as it is. So does a map of the read noise in counts: in electrons it was made with the
+gain map, and is made again with the one gain. A camera without a gain map is returned as it is.
 """
 _uniform_gain(camera) = camera
 function _uniform_gain(c::SCMOSCamera{T}) where {T}
     c.gain isa AbstractMatrix || return c
     live = map(g -> isfinite(g) && g > 0, c.gain)
     any(live) || throw(ArgumentError("gain = :uniform takes the mean of the camera's gain map, but no pixel of it is above 0 and finite"))
-    counts = 1 ./ Float64.(c.gain[live])
-    middle = median(counts)
-    gain = T(1 / mean(filter(x -> middle / 2 <= x <= 2 * middle, counts)))
-    readnoise = c.readnoise isa AbstractMatrix ? ifelse.(live, c.readnoise ./ c.gain .* gain, c.readnoise) : c.readnoise
-    return SCMOSCamera{T}(c.pixel_edges_x, c.pixel_edges_y, c.offset, all(live) ? gain : ifelse.(live, gain, c.gain), readnoise, c.qe)
+    counts = 1 ./ Float64.(c.gain)
+    middle = median(counts[live])
+    good = live .& (middle / 2 .<= counts .<= 2 * middle)
+    gain = T(1 / mean(counts[good]))
+    gains = all(good) ? gain : ifelse.(good, gain, ifelse.(live, zero(T), c.gain))
+    readnoise = c.readnoise isa AbstractMatrix ? ifelse.(good, c.readnoise ./ c.gain .* gain, c.readnoise) : c.readnoise
+    return SCMOSCamera{T}(c.pixel_edges_x, c.pixel_edges_y, c.offset, gains, readnoise, c.qe)
 end
 
 # The check needs no more than this many pixel values: 380 frames of 512 x 512 pixels. The frames are spread over the movie.

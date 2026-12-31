@@ -92,20 +92,33 @@ end
 end
 
 @testset "one gain for all pixels" begin
-    # Counts per electron as a file holds them. The mean is that of 1.5, 2, 2.5 and 2.4: 10 is too far from the median, and
-    # 0 marks a dead pixel. SMLMio has the same test.
-    counts, variance = [1.5 2.0 2.5; 2.4 10.0 0.0], fill(4.0, 2, 3)
-    camera = SCMOSCamera(3, 2, 0.1, sqrt.(variance) ./ counts; offset = [100.0 101.0 102.0; 103.0 104.0 105.0], gain = 1 ./ counts, qe = 0.8)
+    # Counts per electron as a file holds them, 2 counts of read noise in every pixel. SMLMio has the same tests.
+    file_camera(counts) = SCMOSCamera(3, size(counts, 1), 0.1, 2 ./ counts; offset = 100 .+ counts, gain = 1 ./ counts, qe = 0.8)
+    # The mean is that of 1.5, 2, 2.5 and 2.4: 10 is too far from the median and marked dead, and 0 is a dead pixel already.
+    camera = file_camera([1.5 2.0 2.5; 2.4 10.0 0.0])
     one = SA._uniform_gain(camera)
-    @test one.gain[1:5] ≈ fill(1 / 2.1, 5) && one.gain[6] == Inf
-    @test one.readnoise[1:5] ≈ fill(2 / 2.1, 5) && one.readnoise[6] == Inf       # 2 counts in every pixel
+    good = [1, 2, 3, 5]      # by column
+    @test one.gain[good] ≈ fill(1 / 2.1, 4) && one.gain[4] == 0 && one.gain[6] == Inf
+    @test one.readnoise[good] ≈ fill(2 / 2.1, 4) && one.readnoise[[4, 6]] == camera.readnoise[[4, 6]]
     @test one.offset == camera.offset && one.qe == camera.qe && one.pixel_edges_x == camera.pixel_edges_x
+    # Too low counts, limits of a factor of 2 and a median of the live pixels alone: the mean is that of 2, 2 and 2.4.
+    one = SA._uniform_gain(file_camera([2.0 2.0 2.4; 0.9 4.6 0.0; 0.0 0.0 0.0]))
+    @test one.gain[1, :] ≈ fill(3 / 6.4, 3) && one.gain[2, 1:2] == [0, 0]
     # Without a dead pixel it is a number, in the camera's number type.
     alive = SA._uniform_gain(SCMOSCamera(2, 2, 0.1f0, 1.6f0; gain = Float32[0.5 0.4; 0.5 0.4]))
     @test alive.gain ≈ 1 / 2.25 && alive.gain isa Float32 && alive.readnoise == 1.6f0
     for camera in (IdealCamera(4, 4, 0.1), SCMOSCamera(4, 4, 0.1, 1.6; gain = 0.5))
         @test SA._uniform_gain(camera) === camera
     end
+    # A broken pixel beside a molecule, which gives a third of the counts of the others, as the map says
+    rng = Xoshiro(4)
+    counts = ones(N, N)
+    counts[33, 33] = 0.3
+    images = _movie(rng, _sensor(counts), 100; blinking = 0, always = [(3.33, 3.28)])
+    boxer, fitter = BoxerConfig(boxsize = 9, psf_sigma = 0.13, min_photons = 400.0, backend = :cpu), GaussMLEConfig(psf_model = GaussianXYNB(0.13f0), backend = :cpu)
+    smld, _ = analyze(images, DetectFitConfig(; camera = _sensor(counts), gain = :uniform, boxer, fitter); verbose = Verbosity.SILENT)
+    near = [e for e in smld.emitters if hypot(e.x - 3.33, e.y - 3.28) < 0.1]
+    @test length(near) == 100 && 1000 * hypot(mean(e.x for e in near) - 3.33, mean(e.y for e in near) - 3.28) < 3      # 10 when it counts like the others
     @test_throws r"no pixel of it is above 0" SA._uniform_gain(SCMOSCamera(2, 2, 0.1, 1.6; gain = zeros(2, 2)))
     @test_throws r"gain must be :map .* or :uniform .* not :mean" DetectFitConfig(gain = :mean)
 end

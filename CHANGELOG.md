@@ -16,7 +16,8 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   when they are more alike without the map than with it. `stats.md` gives the numbers, and
   `DetectFitInfo.gain_check` holds them.
 - `DetectFitConfig(gain = :uniform)` takes one gain for all pixels instead of the camera's gain map, and
-  keeps the maps of offset and read noise. The default, `gain = :map`, changes nothing.
+  keeps the maps of offset and read noise. Pixels whose gain lies more than a factor of 2 from the median
+  are left out like dead ones. The default, `gain = :map`, changes nothing.
 
 ## [0.3.0] - 2026-12-26
 
