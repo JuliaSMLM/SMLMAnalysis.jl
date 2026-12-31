@@ -237,6 +237,29 @@ value that cannot be measured is NaN.
 end
 
 """
+    GainMapCheck
+
+Whether the camera's gain map explains the differences between neighboring pixels in the mean image of a movie.
+
+- `n_frames`: frames in the mean.
+- `spread`: how far a pixel's gain lies from that of its neighbors in the map, as a share (robust standard deviation).
+- `with_map`, `one_gain`: how far a pixel lies from the mean of its eight neighbors, as a share of it (robust standard
+  deviation), with the gain map and with one gain for all pixels. Alike where structure in the image outweighs the map.
+- `slope`, `slope_error`: how much of the map the pixels confirm, and its standard error. 1 for a right map, 0 for one that
+  has nothing to do with them; below 1/2 the image is rougher with the map than without it.
+- `added`: the roughness that the map adds, as a share; 0 where it takes some away.
+"""
+@kwdef struct GainMapCheck
+    n_frames::Int
+    spread::Float64
+    with_map::Float64
+    one_gain::Float64
+    slope::Float64
+    slope_error::Float64
+    added::Float64
+end
+
+"""
     DetectFitInfo <: AbstractSMLMInfo
 
 Info from combined detection and fitting step.
@@ -255,6 +278,9 @@ camera's first or last pixel edge. `n_fits` counts fits before these removals.
 `width_stats` holds what the fitted widths say (a `SMLMAnalysis.WidthStats`): the usual width, the
 share of fits wider than a single molecule, the density of active molecules over the movie, and the
 p-value of isolated fits. `nothing` in results built without it.
+
+`gain_check` says whether the camera's gain map fits the images (a `SMLMAnalysis.GainMapCheck`). `nothing` for a camera
+without one.
 """
 @kwdef struct DetectFitInfo <: SMLMCore.AbstractSMLMInfo
     boxes_info::Vector{SMLMBoxer.BoxesInfo}
@@ -268,9 +294,12 @@ p-value of isolated fits. `nothing` in results built without it.
     n_nonfinite::Int = 0
     n_out_of_field::Int = 0
     width_stats::Union{WidthStats, Nothing} = nothing
+    gain_check::Union{GainMapCheck, Nothing} = nothing
 end
 
 # Back-compat constructors (older positional forms default newer fields)
+DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field, width_stats) =
+    DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field, width_stats, nothing)
 DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field) =
     DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field, nothing)
 DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s) =

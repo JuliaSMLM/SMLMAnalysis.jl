@@ -44,6 +44,13 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
 `[x, y]`) are converted once at load, see [`load_smart_h5`](@ref) and
 [`load_mic_h5`](@ref). The camera's per-pixel maps must be `(ny, nx)`.
 
+# Camera
+- `camera`: the camera of the images
+- `pixel_size`, `qe`: build it from the calibration in a MIC file instead
+- `gain`: `:map` takes the gain of each pixel from the camera's gain map; `:uniform` takes one gain
+  for all pixels, 1 over the mean of the map's counts per electron, and keeps the maps of offset and
+  read noise. For a camera whose gain map is wrong, of which detection warns
+
 # Dataset Selection
 - `datasets`: Optional `AbstractVector{Int}` (e.g. `1:19` or `[1,2,3,5]`) selecting a
   subset of the resolved source slots. Applies uniformly across all source modes:
@@ -76,6 +83,9 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
     pixel_size::Union{Float64, Nothing} = nothing
     qe::Float64 = 1.0
 
+    # :map takes the gain of each pixel from the camera's map, :uniform one gain for all pixels
+    gain::Symbol = :map
+
     # DEBUG-verbosity detection frame movies: realtime playback fps (= 1/exposure_s) for the
     # per-gallery-frame MP4s written under <step>/frame_movies/. nothing -> 20 fps fallback.
     movie_fps::Union{Float64, Nothing} = nothing
@@ -85,7 +95,7 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
     # the abstract AbstractVector{Int}.
     function DetectFitConfig(
             boxer, fitter, camera, path, paths, dataset_frames,
-            datasets, h5_format, pixel_size, qe, movie_fps
+            datasets, h5_format, pixel_size, qe, gain, movie_fps
         )
         path !== nothing && paths !== nothing && throw(
             ArgumentError(
@@ -103,10 +113,13 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
                     "build it with build_camera_from_mic_h5(path; pixel_size, qe) instead."
             )
         )
+        gain in (:map, :uniform) || throw(
+            ArgumentError("DetectFitConfig.gain must be :map (the gain of each pixel) or :uniform (one gain for all pixels), not :$gain")
+        )
         new(
             boxer, fitter, camera, path, paths, dataset_frames,
             datasets === nothing ? nothing : collect(Int, datasets),
-            h5_format, pixel_size, qe, movie_fps
+            h5_format, pixel_size, qe, gain, movie_fps
         )
     end
 end
@@ -312,6 +325,9 @@ function _detectfit_core(
         v::Int, checkpoint::Int, n_datasets_val::Int,
         selected_indices::Union{Vector{Int}, Nothing}, from_file::Bool = false, camera_of = nothing
     )
+    chosen_gain(camera) = cfg.gain === :uniform ? _uniform_gain(camera) : camera
+    camera = chosen_gain(camera)
+
     # Process each dataset. Each dataset's fit yields an already-concretely-typed
     # emitter vector (BasicSMLD{T,E} is parametric); collect those per-dataset
     # vectors and vcat once at the end instead of pushing into an AbstractEmitter[]
@@ -323,6 +339,7 @@ function _detectfit_core(
     total_fits = 0
     total_out_of_field = 0
     counts_problem = ""          # a camera's counts given as photons; said once, before the fits
+    gain_check, checked_gain = nothing, nothing      # the last check of a gain map, and the map that needs none any more
     brightest = -Inf             # largest pixel of the datasets in which nothing was detected
     calibrations = @NamedTuple{gain::Float64, offset::Float64, readnoise::Float64}[]      # of each dataset, when they have their own
 
@@ -351,13 +368,22 @@ function _detectfit_core(
             n_frames_ds = size(images, 3)
             n_frames_per_dataset = max(n_frames_per_dataset, n_frames_ds)
             push!(frames_per_dataset, n_frames_ds)
-            camera_ds = camera_of === nothing ? camera : camera_of(ds)
+            camera_ds = camera_of === nothing ? camera : chosen_gain(camera_of(ds))
             camera_of === nothing || push!(calibrations, map(_usual_value, (; camera_ds.gain, camera_ds.offset, camera_ds.readnoise)))
             if isempty(counts_problem)
                 counts_problem = _counts_problem(camera_ds, images, from_file)
                 isempty(counts_problem) || @warn "detectfit: $counts_problem"
             end
             camera_ds = _mark_stuck_pixels(camera_ds)
+            # Each gain map until it is settled, and none after the first that does harm: one warning is enough.
+            if (gain_check === nothing || !_does_harm(gain_check)) && !isequal(_gain_of(camera_ds), checked_gain)
+                found = _check_gain_map(images, camera_ds)
+                if found !== nothing
+                    gain_check = found
+                    _is_settled(found) && (checked_gain = _gain_of(camera_ds))
+                    _does_harm(found) && @warn "detectfit: $(n_datasets_val == 1 ? "" : "dataset $ds: ")$(_gain_map_problem(found))"
+                end
+            end
 
             v >= Verbosity.PROGRESS && @info "  Dataset $ds: $(size(images)) images"
 
@@ -501,7 +527,8 @@ function _detectfit_core(
         n_datasets = n_datasets_val, n_rois = total_rois, n_fits = total_fits,
         n_frames_per_dataset = n_frames_per_dataset, elapsed_s = t,
         selected_source_indices = selected_indices, n_nonfinite = n_nonfinite,
-        n_out_of_field = total_out_of_field, width_stats = _width_stats(smld, frames_per_dataset, set_width)
+        n_out_of_field = total_out_of_field, width_stats = _width_stats(smld, frames_per_dataset, set_width),
+        gain_check = gain_check
     )
 
     if dir !== nothing
@@ -1010,7 +1037,7 @@ function _save_detectfit_outputs!(
     end
 
     return if v >= Verbosity.STANDARD
-        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field, n_nonfinite = detect_info.n_nonfinite, n_converged = sum(i -> i.n_converged, all_fit_info), width_stats = detect_info.width_stats)
+        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field, n_nonfinite = detect_info.n_nonfinite, n_converged = sum(i -> i.n_converged, all_fit_info), width_stats = detect_info.width_stats, gain_check = detect_info.gain_check)
 
         # Generate detection overlay and save sample cache for filter step
         if sample_images !== nothing && sample_roi_batch !== nothing
@@ -1029,7 +1056,7 @@ end
 
 const _SAMPLE_CACHE = "detectfit_samples.jld2"
 
-function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, n_nonfinite = 0, n_converged = nothing, width_stats = nothing)
+function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, n_nonfinite = 0, n_converged = nothing, width_stats = nothing, gain_check = nothing)
     emitters = smld.emitters
     n = length(emitters)
 
@@ -1082,6 +1109,8 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "## Fit Parameters")
         println(io, "- psf_model: $(typeof(cfg.fitter.psf_model))")
         println(io, "- iterations: at most $(cfg.fitter.iterations)")
+        cfg.gain === :uniform && println(io, "- gain: one for all pixels")
+        gain_check === nothing || println(io, "- gain map: $(_gain_check_text(gain_check))$(_does_harm(gain_check) ? ". **The map does not fit the images.** $_GAIN_ADVICE" : "")")
         if isempty(emitters)
             println(io, "\nNo localizations remain after fit cleanup.")
             return

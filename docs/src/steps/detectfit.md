@@ -82,6 +82,7 @@ camera options:
 | `datasets` | `nothing` | subset of source slots to include |
 | `h5_format` | `:auto` | `:auto`, `:smart`, or `:mic` (see [I/O & Resume](@ref)) |
 | `pixel_size`, `qe` | `nothing`, `1.0` | build an SCMOS camera from MIC H5 calibration when `camera` is unset; only for a direct `analyze(cfg)`, since a pipeline's camera is `AnalysisConfig.camera` (setting these there is an `ArgumentError`) |
+| `gain` | `:map` | `:map` takes the gain of each pixel from the camera's gain map, `:uniform` one gain for all pixels; see [A gain map that does not fit](@ref) |
 
 With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold; see [Detection threshold](@ref).
 
@@ -120,6 +121,39 @@ config = AnalysisConfig(
 (result, info) = analyze(image_stacks, config)
 stepinfo(info, :detectfit).info    # the DetectFitInfo
 ```
+
+## A gain map that does not fit
+
+The gain map of an sCMOS camera corrects for pixels that give more or fewer counts per electron than others. A map measured on too few frames holds mostly noise, and then it adds
+differences between pixels instead of taking them away. That moves the positions. The error belongs to the pixels, so it is the same in every frame: repeated positions agree with each other,
+joining frames does not average it out, and no later step shows it.
+
+Detection therefore compares the map with the images. Neighboring pixels see nearly the same light, so in the mean of many frames they differ mostly by their own gain. The report `stats.md`
+says how much of the map's differences between neighbors that mean confirms: 100 % for a right map, 0 % for one that has nothing to do with the pixels. Below 50 % the mean image is
+rougher with the map than without it. When it is below by at least 5 times its uncertainty, and the map adds at least 0.5 % to the differences between neighbors, a warning says so. Structure in the image,
+few frames and dim light make the share uncertain, so there the check says nothing rather than something wrong. It takes about 0.1 s for each gain map.
+
+`gain = :uniform` takes one gain for all pixels:
+
+```julia
+DetectFitConfig(gain = :uniform, boxer = BoxerConfig(boxsize = 7, psf_sigma = 0.130, min_photons = 200))
+```
+
+The gain is 1 over the mean of the map's counts per electron, without dead pixels and without those more than a factor of 2 from the median. The offset stays that of each pixel, and so does the read
+noise in counts. The camera of the result and of the step's `config.toml` is the one with this gain. Without a warning, keep the map.
+
+How far a wrong map moves the positions depends on the background. In simulated movies of molecules with 1400 photons per frame, on a camera whose pixels differ by 1 %, with a map that is
+wrong by 3 % (nm; two thirds of the molecules lie within this distance of their place along each axis, after averaging over 150 frames):
+
+| Background, photons per pixel | 20 | 100 | 250 |
+|---|---|---|---|
+| right map | 0.5 | 0.7 | 1.1 |
+| wrong map | 1.4 | 3.0 | 5.9 |
+| `gain = :uniform` | 0.7 | 1.1 | 2.1 |
+| uncertainty of one fit | 6.2 | 9.3 | 13.1 |
+
+A map that is right but lies wrong on the images gives the same warning: one that is turned, mirrored, or of another part of the sensor. So does an offset that is too low, in images with less light than the offset is off by. Check these
+first, and measure the gain again when they are right.
 
 ## Detection threshold
 
@@ -173,6 +207,7 @@ or grouped. At 0.3 per µm², which the report gives as 0.2, and below the small
 | `n_out_of_field` | fits removed because x or y lies outside the camera |
 | `n_datasets`, `n_frames_per_dataset` | dataset/frame structure of the result |
 | `width_stats` | the usual width, how many fits are wider, and how crowded the movie is (below) |
+| `gain_check` | whether the camera's gain map fits the images, `nothing` without a map; see [A gain map that does not fit](@ref) |
 
 The step returns `n_fits - n_nonfinite - n_out_of_field` localizations.
 

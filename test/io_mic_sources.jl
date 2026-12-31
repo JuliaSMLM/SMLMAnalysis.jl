@@ -129,6 +129,16 @@ end
         @test photons(smld, 1) ≈ 1000 rtol = 0.05
         @test all(==(0.5), smld.camera.gain)
 
+        # Each file's gain map is looked at, also when only a later one is wrong, and each file has its own one gain.
+        noisy = file("noisy.h5", 2.0)
+        _write_mic(noisy, [_movie(1) .* 2 .+ 100]; maps = true, gain = Float32.(2 .* (1 .+ 0.1 .* randn(Xoshiro(5), 40, 48))))
+        said = r"dataset 2: the camera's gain map does not fit the images"
+        @test_logs (:warn, said) min_level = Logging.Warn analyze(config(paths = [a, noisy], pixel_size = 0.1); quiet...)
+        smld, _ = @test_logs min_level = Logging.Warn analyze(config(paths = [a, noisy], pixel_size = 0.1, gain = :uniform); quiet...)
+        @test smld.camera.gain == 0.25
+        @test smld.metadata["camera_gain_by_dataset"] ≈ [0.25, 0.5] rtol = 0.01
+        @test photons(smld, 2) ≈ photons(smld, 1) rtol = 0.02
+
         # Images passed in memory with the files only to build the camera: one camera for all, and it says what is off.
         stack(gain) = Float32.(_movie(1) .* gain .+ 100)
         @test_logs (:warn, r"b\.h5 holds gain 0\.5") match_mode = :any analyze([stack(4), stack(2)], config(paths = [a, b], pixel_size = 0.1); quiet...)

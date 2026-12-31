@@ -140,7 +140,9 @@ For large acquisitions you usually do not load images into memory yourself.
 (one file per dataset), with `h5_format = :auto` (default), `:smart`, or `:mic`;
 MIC blocks are auto-detected as datasets. A pipeline takes its camera from
 `AnalysisConfig`; build one from the file's calibration with
-`build_camera_from_mic_h5(path; pixel_size, qe)`.
+`build_camera_from_mic_h5(path; pixel_size, qe)`. Detection warns when the gain map of a
+file does not fit its images; `DetectFitConfig(gain = :uniform)` then does without it
+(see [A gain map that does not fit](@ref)).
 
 ```julia
 cam = build_camera_from_mic_h5("experiment.h5"; pixel_size = 0.1, qe = 0.9)

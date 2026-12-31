@@ -190,6 +190,7 @@ include("steps/common.jl")  # Shared helpers for steps (step_outdir is an
 # extension hook, not exported — see workflows/extending.md)
 
 include("steps/width_rule.jl")  # used by detectfit and filter
+include("steps/gain_map.jl")  # used by detectfit
 include("steps/detectfit.jl")
 export DetectFitConfig
 

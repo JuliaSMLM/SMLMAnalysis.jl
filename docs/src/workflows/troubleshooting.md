@@ -64,6 +64,18 @@ to set it from the background. (`minval` has no effect once `psf_sigma` is set.)
 for 3D); inspect the overlay figure after each adjustment. See
 [Detection & Fitting](@ref "Detection & Fitting").
 
+## "The camera's gain map does not fit the images"
+
+**Symptom.** Detection warns that the mean of the frames confirms little of the gain map.
+
+**Cause.** The map holds mostly noise, because it was measured on too few frames; or it is right
+and lies wrong on the images (turned, mirrored, of another part of the sensor); or the images are
+dim and the camera's offset is too low. The positions are then off by the same amount in every frame.
+
+**Fix.** Check how the map lies and the offset. When they are right, fit with
+`DetectFitConfig(gain = :uniform)` and measure the camera's gain again. See
+[A gain map that does not fit](@ref).
+
 ## Large inter-dataset shift warnings / bad drift
 
 **Symptom.** A `PROGRESS`-level warning that inter-dataset shifts exceed ~500 nm,
