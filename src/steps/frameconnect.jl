@@ -69,6 +69,7 @@ function _step_summary(info::SMLMFrameConnection.FrameConnectInfo)
         d[:k_scale] = round(cal.k_scale, digits = 2)
         d[:sigma_motion_nm] = round(cal.sigma_motion_nm, digits = 1)
         d[:mean_chi2] = round(cal.mean_chi2, digits = 2)
+        cal.z === nothing || (d[:k_scale_z] = round(cal.z.k_scale, digits = 2))
     end
     return d
 end
@@ -98,6 +99,7 @@ function _save_frameconnect_outputs!(
     _save_info!(dir, connect_info)
     if connect_info.calibration !== nothing
         _save_info!(dir, connect_info.calibration; section = "calibration")
+        connect_info.calibration.z === nothing || _save_info!(dir, connect_info.calibration.z; section = "calibration_z")
     end
 
     return if v >= Verbosity.STANDARD
@@ -145,6 +147,11 @@ function _write_frameconnect_stats(dir, cfg, info, t, mean_length = NaN)
                 println(io, "- **Tracks filtered (chi2)**: $(cal.n_tracks_filtered)")
             end
             isempty(cal.warning) || println(io, "- **Warning**: $(cal.warning)")
+            if cal.z !== nothing     # z has a fit of its own
+                println(io, "- **k for z**: $(round(cal.z.k_scale, digits = 2))")
+                println(io, "- **sigma_motion for z**: $(round(cal.z.sigma_motion_nm, digits = 1)) nm")
+                isempty(cal.z.warning) || println(io, "- **Warning for z**: $(cal.z.warning)")
+            end
         elseif cal !== nothing && !cal.calibration_applied
             println(io, "")
             println(io, "## Uncertainty Calibration")

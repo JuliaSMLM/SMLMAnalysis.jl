@@ -15,6 +15,7 @@ steps = [
     DetectFitConfig(boxer = BoxerConfig(boxsize = 13, psf_sigma = 0.15, min_photons = 300),
                     psf_file = "calibration/psf.h5", psf_z_range = (-0.6, 0.6)),
     FilterConfig(photons = (500, Inf), precision = (0.0, 0.03), z = (-0.55, 0.55), sigma_z = (0.0, 0.05)),
+    FrameConnectConfig(max_frame_gap = 5),
     DriftConfig(degree = 2),
     RenderConfig(zoom = 20, colormap = :inferno),
 ]
@@ -131,6 +132,7 @@ With two focal planes the light divides evenly for every molecule, and the p-val
 ## The steps that follow
 
 - **Filter**: `z` and `sigma_z` work as for any 3D fit. Cuts on the width, `psf_sigma`, have no effect, because these fits have none.
+- **Frame connection** links in x, y and z, and its tracks are 3D localizations without `bg2` and p-value. In simulated movies the uncertainties of the tracks were right to within 7 %.
 - **Drift correction** corrects z too.
 - **Rendering** draws x and y, and can color by z.
 - **Bayesian grouping** uses x and y. It leaves z out and says so, so molecules above each other are grouped as one.

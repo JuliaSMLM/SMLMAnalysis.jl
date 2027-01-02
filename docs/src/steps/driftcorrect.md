@@ -110,7 +110,7 @@ if that leaves at least 500 localizations in every chunk; the last one of a movi
   with 300 to 600 localizations it left 2 to 3 nm (median) of a drift that is straight or turns a few times, where degree 3 left up to 10 nm and degree 1 up to 35 nm; the worst movie was 18 nm off. Of waves it left 20 nm, and 118 nm in the worst movie. Chunks of 2,500 frames
   ended more than 100 nm off in 14 of 18 fits with 600 to 1,000 localizations. For a drift known to be straight take degree 1.
 - **With fewer than 300 localizations** the drift cannot be measured from them.
-- **3D localizations** cannot go through frame connection, so correct the single fits. Chunks need much memory on a wide field: about 10 to 16 GB for a field 15 µm wide and
+- **3D localizations** are corrected in x, y and z. Chunks need much memory on a wide field: about 10 to 16 GB for a field 15 µm wide and
   0.6 µm deep, 70 to 80 GB for one 49 µm wide, however few the localizations are. Without that memory use one polynomial over the whole movie.
 
 **Trying several settings.** With at least 2,000 localizations after frame connection, the setting with the lowest `entropy` is within 1 nm of the best one you try, among degrees up to 12 on the

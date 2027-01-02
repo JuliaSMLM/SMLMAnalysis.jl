@@ -170,7 +170,9 @@ end
     region1, region2 = two_regions(n)
     camera = two_view_camera(n)
     psfs = two_psfs(psf_table(), n)
-    molecules = [molecule(1.2 + 0.8 * (k % 3), 1.2 + 0.8 * (k ÷ 3), 0.05 * k - 0.2, 2000.0, f) for f in 1:(2n_frames) for k in 0:8 if (f + k) % 4 == 0]
+    places = [(x = 1.0 + 1.4 * (k % 3), y = 1.0 + 1.4 * (k ÷ 3), z = 0.05 * k - 0.2) for k in 0:8]
+    # On for two frames, off for two, and not equally bright: the calibration compares precise localizations with others.
+    molecules = [molecule(p..., (700.0, 1500.0, 4000.0)[mod1(f ÷ 2 + k, 3)], f) for f in 1:(2n_frames) for (k, p) in enumerate(places) if (f + k) % 4 < 2]
     data = [two_view_images(psfs, n, [molecule(m.x, m.y, m.z, m.photons, m.frame - (d - 1) * n_frames) for m in molecules if fld1(m.frame, n_frames) == d], n_frames; seed = d) for d in 1:2]
     mktempdir() do dir
         file = joinpath(dir, "psf.h5")
@@ -181,19 +183,29 @@ end
                 fitter = GaussMLEConfig(backend = :cpu), psf_file = file, views = TwoViewConfig(; region1, region2)
             ),
             FilterConfig(photons = (500.0, Inf), precision = (0.0, 0.05), z = (-0.4, 0.4), sigma_z = (0.0, 0.1)),
+            FrameConnectConfig(max_frame_gap = 1, calibration = CalibrationConfig()),
             DriftConfig(degree = 1), DensityFilterConfig(n_sigma = 3.0, min_neighbors = 1), RenderConfig(zoom = 10),
             BaGoLConfig(n_iterations = 1000, burn_in = 500, se_adjust = 0.0, posterior_pixel_size = 0.02),
         ]
         ((result, info), said) = warnings(() -> analyze(data, AnalysisConfig(; camera, steps, outdir = dir)))
-        for name in (:filter, :driftcorrect, :densityfilter)
-            @test stepinfo(info, name) !== nothing
+        raw = load_smld(joinpath(dir, "01_detectfit", "smld_raw.h5"))
+        @test eltype(raw.emitters) <: GaussMLE.Emitter3DFitJoint
+        @test median(e.bg2 for e in raw.emitters) ≈ 5 rtol = 0.1
+        # Two frames to a track, in x, y and z.
+        linked = stepinfo(info, :frameconnect)
+        corrected = load_smld(joinpath(dir, "04_driftcorrect", "smld_corrected.h5"))
+        @test eltype(corrected.emitters) <: SMLMAnalysis.Emitter3DFit
+        @test linked.summary[:compression] ≈ 2 atol = 0.2
+        @test linked.summary[:k_scale_z] ≈ 1 atol = 0.15
+        @test contains(read(joinpath(dir, "03_frameconnect", "stats.md"), String), "**k for z**")
+        place(e) = argmin(p -> hypot(e.x - p.x, e.y - p.y), places)
+        for f in (:x, :y, :z)
+            pull = [(getfield(e, f) - getfield(place(e), f)) / getfield(e, Symbol(:σ_, f)) for e in corrected.emitters]
+            @test 0.8 < std(pull .- mean(pull)) < 1.2
         end
-        corrected = load_smld(joinpath(dir, "03_driftcorrect", "smld_corrected.h5"))
-        @test eltype(corrected.emitters) <: GaussMLE.Emitter3DFitJoint && length(corrected.emitters) > 150
-        @test median(e.bg2 for e in corrected.emitters) ≈ 5 rtol = 0.1
         # The grouping takes x and y, and says so.
         @test any(contains("z is left out"), said) && stepinfo(info, :bagol).summary[:z_left_out]
-        @test contains(read(joinpath(dir, "06_bagol", "summary.txt"), String), "z is left out")
+        @test contains(read(joinpath(dir, "07_bagol", "summary.txt"), String), "z is left out")
         @test 7 <= length(result.smld.emitters) <= 11
     end
 end

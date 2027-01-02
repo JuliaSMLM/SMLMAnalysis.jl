@@ -19,6 +19,8 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   it is wrong; in simulated movies of 216 molecules it noticed errors of 15 nm. `stats.md`, two new figures and
   `DetectFitInfo.two_views` give the numbers. Saved files keep the background of the second view. The guide has a
   page on both, "Learned PSF & Two Views".
+- Frame connection takes 3D localizations (SMLMFrameConnection 0.4.1): it links in x, y and z and gives 3D tracks.
+  Its calibration has a scale of its own for z, which `stats.md` and `info.toml` report. It stopped with an error before.
 - The grouping step takes localizations with a z position. It groups them by x and y, as `BaGoLConfig` can, and says
   that z was left out. It stopped with an error before.
 - Detection compares the camera's gain map with the images, and warns when the map does not fit them. A

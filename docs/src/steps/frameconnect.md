@@ -19,7 +19,7 @@ analyze(smld, FrameConnectConfig(max_frame_gap = 5))   # → (combined_smld, Ste
 
 ## When to use / prerequisites
 
-- Run on a `BasicSMLD` of `Emitter2DFit` localizations, after
+- Run on a `BasicSMLD` of fitted localizations, 2D or 3D, after
   [detection/fitting](@ref "Detection & Fitting") and usually after a
   [quality filter](@ref "Quality Filter"). It is normally run before
   [drift correction](@ref "Drift Correction").
@@ -109,7 +109,7 @@ The step's `StepInfo.summary` reports the headline numbers:
 | `n_after` | output tracks / combined localizations (`n_combined`) |
 | `n_filtered` | tracks dropped by the `track_length` filter |
 | `compression` | `n_before / n_after` — mean localizations per track; with `track_length` set it is higher than that, since `n_before` still counts the dropped tracks |
-| `k_scale`, `sigma_motion_nm`, `mean_chi2` | added only when calibration was applied |
+| `k_scale`, `sigma_motion_nm`, `mean_chi2` | added only when calibration was applied; `k_scale_z` for 3D localizations |
 
 Sanity checks: `compression` should be ≳ 1 (a few-to-many for blinky dyes); a
 value of ~1 means almost nothing connected — `max_frame_gap`/`max_sigma_dist`
@@ -137,7 +137,9 @@ molecules move, or neighbors are linked. The links allow for it; the uncertainti
 - **Tune `max_frame_gap` to the dye.** dSTORM dyes with long dark states want a
   larger gap (10–20); too large over-links distinct emitters, too small fragments
   one emitter into many tracks.
-- **2D only.** SMLMFrameConnection operates on `Emitter2DFit` data.
+- **2D and 3D.** Localizations with z are linked in x, y and z, and a track is an `Emitter3DFit` with z combined as x and y are, with all covariances. 2D localizations give an
+  `Emitter2DFit`. With `calibration`, z has a scale and a motion term of its own (`FrameConnectInfo.calibration.z`): what makes the uncertainty of z wrong is mostly the PSF, and that says
+  nothing about x and y.
 
 ## References
 
