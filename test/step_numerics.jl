@@ -200,6 +200,24 @@ end
     mc.intra[2].dm[1].coefficients = [0.1]
     @test SMLMAnalysis._calc_max_drift(mc, :continuous) ≈ 400.0 atol = 1.0e-6
     @test SMLMAnalysis._calc_max_drift(mc, :registered) ≈ 200.0 atol = 1.0e-6
+    # The same two entries as chunks of ONE registered dataset: the step between them is drift.
+    @test SMLMAnalysis._calc_max_drift(mc, :registered; n_datasets = 1) ≈ 400.0 atol = 1.0e-6
+
+    # Two registered datasets of two chunks each, the second 5 um off: the drift runs over the
+    # chunks of a dataset (400 nm), and the offset between the datasets stays out of it.
+    mr = SMLMDriftCorrection.LegendrePolynomial(2, 4, 100; degree = 1)
+    for (entry, at) in enumerate((0.1, 0.3, 5.1, 5.3))
+        mr.inter[entry].dm[1] = at
+        mr.intra[entry].dm[1].coefficients = [0.1]
+    end
+    @test SMLMAnalysis._calc_max_drift(mr, :registered; n_datasets = 2) ≈ 400.0 atol = 1.0e-6
+    mktempdir() do dir
+        shifts = SMLMAnalysis._calc_inter_shifts(mr)
+        SMLMAnalysis._save_drift_detailed(dir, mr, 200, shifts, :registered; n_datasets = 2)
+        table = read(joinpath(dir, "per_dataset.md"), String)
+        @test occursin("Per-Chunk", table)
+        @test occursin("| 4 | 400.0 | 0.0 |", table)
+    end
 
     # (c) One dataset whose trajectory starts at zero: both modes give the old
     # drift_trajectory excursion (max |x| over the trajectory).

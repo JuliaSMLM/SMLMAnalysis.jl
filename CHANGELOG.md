@@ -20,6 +20,14 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
   keeps the maps of offset and read noise. Pixels whose gain lies more than a factor of 2 from the median
   are left out like dead ones. The default, `gain = :map`, changes nothing.
 
+### Fixed
+
+- The drift report with `quality = :joint` of SMLMDriftCorrection 0.2.12 on registered datasets. That fit
+  cuts the datasets into chunks by itself, and the report took the drift of each chunk from the chunk's own
+  first frame, so `max_drift_nm` came out too small. It is taken from the first frame of the dataset, as the
+  report says. Positions were not affected. The warning that `chunk_frames` and `n_chunks` have no effect
+  on registered datasets no longer comes with this fit, which uses them.
+
 ## [0.3.0] - 2026-12-26
 
 Four things that ran in 0.2.0 now stop with an error:
