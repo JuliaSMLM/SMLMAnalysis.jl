@@ -82,6 +82,8 @@ camera options:
 | `datasets` | `nothing` | subset of source slots to include |
 | `h5_format` | `:auto` | `:auto`, `:smart`, or `:mic` (see [I/O & Resume](@ref)) |
 | `pixel_size`, `qe` | `nothing`, `1.0` | build an SCMOS camera from MIC H5 calibration when `camera` is unset; only for a direct `analyze(cfg)`, since a pipeline's camera is `AnalysisConfig.camera` (setting these there is an `ArgumentError`) |
+| `psf_file`, `psf_z_range` | `nothing` | fit x, y and z with a learned PSF from a file; see [Learned PSF & Two Views](@ref) |
+| `views` | `nothing` | a [`TwoViewConfig`](@ref), for a movie with two images of each molecule; see [Learned PSF & Two Views](@ref) |
 | `gain` | `:map` | `:map` takes the gain of each pixel from the camera's gain map, `:uniform` one gain for all pixels; see [A gain map that does not fit](@ref) |
 
 With `psf_sigma` set, `BoxerConfig`'s `min_photons` (default 500) is the detection threshold; see [Detection threshold](@ref).
@@ -106,7 +108,7 @@ Choose either `path` or `paths`. `dataset_frames` requires `path` to split one
 file. These conflicting combinations raise `ArgumentError` at construction.
 
 PSF models (from GaussMLE) include `GaussianXYNB`, `GaussianXYNBS` (free width),
-`GaussianXYNBSXSY` (elliptical), and `AstigmaticXYZNB` (3D).
+`GaussianXYNBSXSY` (elliptical), and `AstigmaticXYZNB` (3D). A PSF that was learned from data is read from a file, `psf_file`.
 
 ```julia
 config = AnalysisConfig(
@@ -219,6 +221,7 @@ or grouped. At 0.3 per µm², which the report gives as 0.2, and below the small
 | `n_datasets`, `n_frames_per_dataset` | dataset/frame structure of the result |
 | `width_stats` | the usual width, how many fits are wider, and how crowded the movie is (below) |
 | `gain_check` | whether the camera's gain map fits the images, `nothing` without a map; see [A gain map that does not fit](@ref) |
+| `two_views` | how many molecules each view shows, and whether the registration is right; `nothing` for one view. See [Learned PSF & Two Views](@ref) |
 
 The step returns `n_fits - n_nonfinite - n_out_of_field` localizations.
 

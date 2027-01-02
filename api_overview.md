@@ -192,8 +192,27 @@ DetectFitConfig(;
     pixel_size=nothing,       # µm; direct analyze(cfg) only: with h5_format=:mic and camera=nothing, builds an SCMOSCamera from the file's calibration
     qe=1.0,                   # quantum efficiency for that MIC-built camera
     movie_fps=nothing,        # frame rate used for DEBUG-verbosity frame movies
+    psf_file=nothing,         # learned 3D PSF (HDF5 from PSFLearning or MicroscopePSFs) in place of fitter.psf_model
+    psf_z_range=nothing,      # (min, max) z to fit, µm; nothing = all the PSF covers
+    views=nothing,            # TwoViewConfig: two images of each molecule (polarizations, focal planes), fitted together
 )
 ```
+
+**TwoViewConfig** (with a `psf_file` that holds a two-channel `MultiChannelPSF`; view 1 is its reference channel, and positions come out in its coordinates):
+
+```julia
+TwoViewConfig(;
+    region1=nothing,          # pixels of view 1 on the camera, e.g. (x = 1:256, y = 1:512); a backward range turns a mirrored view round
+    region2=nothing,          # pixels of view 2; needed when both views are on one camera
+    origin=:chip,             # positions of the PSF's registration count from the camera's corner; :view = from each region's first pixel
+    camera2=nothing,          # camera of view 2, when it has its own; then data = (stacks1, stacks2)
+    paths2=nothing,           # files of view 2, one for each of path/paths
+    pair_distance=nothing,    # µm; nothing = 2 * psf_sigma, at least 2 pixels
+)
+```
+
+Results are `GaussMLE.Emitter3DFitJoint`: `z`, `σ_z`, `photons` (both views), `bg` and `bg2`. `stepinfo(info, :detectfit).info.two_views` holds the check of the registration; a warning says when it is wrong.
+Do not filter a polarization movie by p-value: the split of the light is fixed in the PSF.
 
 **BoxerConfig** key fields: `boxsize` (Int, default 7), `psf_sigma` (Float64, microns), `min_photons` (Float64, default 500: photons of a noise-free spot centered on a pixel that is just detected. Too high for most movies: set the value that the step's `stats.md` gives, 5 times the noise), `overlap` (Float64), `backend` (Symbol), `sigma_small`/`sigma_large` (advanced).
 

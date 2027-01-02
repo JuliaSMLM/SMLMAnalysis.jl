@@ -6,10 +6,12 @@
 # - Emitter3DFit (standard 3D)
 # - Emitter2DFitSigma (GaussMLE: isotropic fitted σ)
 # - Emitter2DFitSigmaXY (GaussMLE: anisotropic fitted σx, σy)
+# - Emitter2DFitGaussMLE, Emitter3DFitGaussMLE (GaussMLE: fixed width; 3D)
+# - Emitter3DFitJoint (GaussMLE: 3D from two images, with the background of the second)
 
 const SMLD_FORMAT_VERSION = "1.3"  # v1.3: polygon / CellPolygon user metadata (edge-classify geometry); v1.2: Added σ_xy position covariance (round-trips Emitter2DFit/Sigma/SigmaXY); v1.1: PSF width fields
 # A 1.3 file may also hold drift_correction/intra_n_frames (since SMLMAnalysis 0.3.0); readers
-# that do not know it ignore it, so it needs no new version.
+# that do not know it ignore it, so it needs no new version. So do emitters/bg2 and emitters/sigma_bg2.
 
 # metadata entries load_smld fills from a file's header; save_smld does not copy them
 const _LOADED_HEADER_KEYS = ("smld_format_version", "saved_package_version", "save_timestamp")
@@ -216,6 +218,12 @@ function save_smld(
                 if has_pvalue
                     pvalue = [e.pvalue for e in smld.emitters]
                     em["pvalue", deflate = compression] = pvalue
+                end
+
+                # Background of the second view (Emitter3DFitJoint)
+                if hasproperty(smld.emitters[1], :bg2)
+                    em["bg2", deflate = compression] = [e.bg2 for e in smld.emitters]
+                    em["sigma_bg2", deflate = compression] = [e.σ_bg2 for e in smld.emitters]
                 end
             end
 
@@ -505,6 +513,10 @@ function load_smld(filepath::String)
             σ_xz = haskey(em, "sigma_xz") ? read(em["sigma_xz"]) : nothing
             σ_yz = haskey(em, "sigma_yz") ? read(em["sigma_yz"]) : nothing
 
+            # Background of the second view (fits of two views)
+            bg2 = haskey(em, "bg2") ? read(em["bg2"]) : nothing
+            σ_bg2 = haskey(em, "sigma_bg2") ? read(em["sigma_bg2"]) : nothing
+
             # Construct emitters based on type
             emitters = _construct_emitters(
                 emitter_type_str, T, n_emitters, is_3d,
@@ -512,7 +524,7 @@ function load_smld(filepath::String)
                 σ_x, σ_y, σ_z, σ_photons, σ_bg, σ_xy, σ_xz, σ_yz,
                 psf_sigma, σ_sigma,
                 psf_sigma_x, psf_sigma_y, σ_sigma_x, σ_sigma_y,
-                pvalue,
+                pvalue, bg2, σ_bg2,
                 frame, dataset, track_id, id
             )
         else
@@ -605,7 +617,7 @@ function _construct_emitters(
         σ_x, σ_y, σ_z, σ_photons, σ_bg, σ_xy, σ_xz, σ_yz,
         psf_sigma, σ_sigma,
         psf_sigma_x, psf_sigma_y, σ_sigma_x, σ_sigma_y,
-        pvalue,
+        pvalue, bg2, σ_bg2,
         frame, dataset, track_id, id
     )
     if emitter_type_str == "Emitter2DFitSigmaXY" && psf_sigma_x !== nothing
@@ -673,6 +685,19 @@ function _construct_emitters(
             ) for i in 1:n
         ]
 
+    elseif emitter_type_str == "Emitter3DFitJoint" && bg2 !== nothing
+        # GaussMLE 3D type of a fit to two views (JointSplinePSFModel)
+        zeros_if_missing(v) = something(v, zeros(T, n))
+        pvalue, σ_xy, σ_xz, σ_yz, σ_bg2 = map(zeros_if_missing, (pvalue, σ_xy, σ_xz, σ_yz, σ_bg2))
+        return [
+            GaussMLE.Emitter3DFitJoint{T}(;
+                x = T(x[i]), y = T(y[i]), z = T(z[i]), photons = T(photons[i]), bg = T(bg[i]),
+                σ_x = T(σ_x[i]), σ_y = T(σ_y[i]), σ_z = T(σ_z[i]), σ_xy = T(σ_xy[i]), σ_xz = T(σ_xz[i]), σ_yz = T(σ_yz[i]),
+                σ_photons = T(σ_photons[i]), σ_bg = T(σ_bg[i]), pvalue = T(pvalue[i]), bg2 = T(bg2[i]), σ_bg2 = T(σ_bg2[i]),
+                frame = Int(frame[i]), dataset = Int(dataset[i]), track_id = Int(track_id[i]), id = Int(id[i])
+            ) for i in 1:n
+        ]
+
     elseif is_3d
         # Standard 3D emitter (with full position covariance)
         return [
@@ -723,6 +748,8 @@ function _empty_emitters(emitter_type_str::String, T::Type, is_3d::Bool)
         return GaussMLE.Emitter2DFitGaussMLE{T}[]
     elseif emitter_type_str == "Emitter3DFitGaussMLE"
         return GaussMLE.Emitter3DFitGaussMLE{T}[]
+    elseif emitter_type_str == "Emitter3DFitJoint"
+        return GaussMLE.Emitter3DFitJoint{T}[]
     elseif is_3d
         return Emitter3DFit{T}[]
     else

@@ -25,7 +25,7 @@ photons, background, frame/dataset/track ids), the camera and its calibration,
 and optional provenance. `save_smld` also takes `compression` (HDF5 deflate
 level 0–9, default `3`). `load_smld` reconstructs the correct emitter type
 automatically, including the GaussMLE σ-fitting types (`Emitter2DFitSigma`,
-`Emitter2DFitSigmaXY`) and 3D (`Emitter3DFit`).
+`Emitter2DFitSigmaXY`) and 3D (`Emitter3DFit`), and GaussMLE's fits of two views with the background of both.
 
 To inspect a file without loading all emitters, use [`smld_info`](@ref), which
 prints the format version, emitter type, counts, PSF model, save timestamp, and

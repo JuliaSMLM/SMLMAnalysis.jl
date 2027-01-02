@@ -114,6 +114,9 @@ function _normalize_data(data::AbstractArray{<:Real, 3})
     return [data]
 end
 
+# The images of two views that two cameras took.
+_normalize_data(data::Union{_ImagePair, _StackPair}) = map(_normalize_data, data)
+
 # Fallback: anything else (e.g. a file path String, mistaking this for the
 # file-based DetectFitConfig path) gets a message naming what IS accepted,
 # instead of the bare MethodError multiple dispatch would otherwise give.
@@ -170,6 +173,7 @@ Returns a tuple of (AnalysisResult, AnalysisInfo) following the JuliaSMLM tuple-
 - `data`: Image data - one of:
   - `Vector{AbstractArray{<:Real,3}}`: Multiple datasets (primary path)
   - `AbstractArray{<:Real,3}`: Single dataset
+  - a pair of either, when each of two views has a camera of its own (see [`TwoViewConfig`](@ref))
 
   Each array is `(ny, nx, frames)`, `[y, x]` then frame, and the camera's per-pixel
   maps are `(ny, nx)` (lab image layout, decision 0040; SMLMDocs
@@ -204,6 +208,8 @@ function analyze(data, config::AnalysisConfig)
         # pixel edges (offset localizations, sCMOS maps read from the wrong pixels).
         any(s -> s isa DetectFitConfig && s.camera !== nothing, config.steps) &&
             throw(ArgumentError("roi crops the pipeline camera, but DetectFitConfig has its own camera that would not be cropped; set camera on AnalysisConfig instead"))
+        any(s -> s isa DetectFitConfig && s.views !== nothing, config.steps) &&
+            throw(ArgumentError("roi crops one image, and DetectFitConfig has two views; give smaller regions in TwoViewConfig instead"))
         data = _apply_roi(data, config.roi)
         camera = crop_camera(camera, config.roi.x, config.roi.y)
     end

@@ -8,10 +8,29 @@ Requires frame-connected (and ideally calibrated) data.
 # BaGoLConfig is upstream-owned (like DriftConfig/RenderConfig); the alias itself
 # lives in SMLMAnalysis.jl, next to the other upstream aliases.
 
+_has_z(smld) = any(e -> hasproperty(e, :z), smld.emitters)
+
+const _GROUPED_WITHOUT_Z = "the grouping uses x and y; z is left out, so molecules above each other, closer in x and y than it can separate, are grouped as one"
+
+# Localizations of a 3D fit as BaGoL takes them: x and y with their own errors, which are right without z. In Float64, because in
+# Float32 two strongly correlated errors can round to a correlation of 1, which it refuses.
+function _without_z(smld::BasicSMLD)
+    flat = map(smld.emitters) do e
+        σ_x, σ_y, σ_xy = Float64(e.σ_x), Float64(e.σ_y), Float64(e.σ_xy)
+        most = (1 - 1.0e-6) * σ_x * σ_y
+        Emitter2DFit{Float64}(
+            Float64.((e.x, e.y, e.photons, e.bg, σ_x, σ_y, e.σ_photons, e.σ_bg))...;
+            σ_xy = isfinite(most) ? clamp(σ_xy, -most, most) : 0.0, e.frame, e.dataset, e.track_id, e.id
+        )
+    end
+    return BasicSMLD(flat, smld.camera, smld.n_frames, smld.n_datasets, smld.metadata)
+end
+
 """
     bagol_step(smld, cfg; outdir=nothing, step_number=0, verbose=Verbosity.STANDARD)
 
-Group localizations into emitters via BaGoL. Returns `(bagol_smld, BaGoLInfo)`.
+Group localizations into emitters via BaGoL. Returns `(bagol_smld, BaGoLInfo)`. Localizations of a 3D fit are grouped
+by x and y, and come back without z; a warning says so.
 """
 function bagol_step(
         smld::BasicSMLD, cfg::BaGoLConfig;
@@ -26,6 +45,11 @@ function bagol_step(
     v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg))" μ = cfg.μ shape = cfg.shape n_iterations = cfg.n_iterations
 
     n_locs_in = length(smld.emitters)
+    has_z = _has_z(smld)
+    if has_z
+        @warn "bagol: $_GROUPED_WITHOUT_Z"
+        smld = _without_z(smld)
+    end
 
     # Config dispatch: BaGoLConfig fields map 1:1 to run_bagol kwargs
     # Override verbose from pipeline verbosity level
@@ -64,6 +88,7 @@ function bagol_step(
         end
         report = SMLMBaGoL.compute_report(bagol_smld, diagnostics; locs_smld = locs_for_report)
         SMLMBaGoL.write_report(report; output_dir = dir)
+        has_z && open(io -> println(io, "\nNote: $_GROUPED_WITHOUT_Z."), joinpath(dir, "summary.txt"), "a")
         SMLMBaGoL.plot_report(report; output_dir = dir)
 
         # BaGoL renders via upstream render_report (SMLMBaGoL v0.3.7-DEV): writes the render_<noun>
@@ -115,5 +140,7 @@ function analyze(
         smld, cfg;
         outdir = outdir, step_number = step_number, verbose = verbose, checkpoint = checkpoint
     )
-    return (bagol_smld, StepInfo(step_number, cfg, t, _step_summary(bagol_info); info = bagol_info))
+    summary = _step_summary(bagol_info)
+    _has_z(smld) && (summary[:z_left_out] = true)
+    return (bagol_smld, StepInfo(step_number, cfg, t, summary; info = bagol_info))
 end

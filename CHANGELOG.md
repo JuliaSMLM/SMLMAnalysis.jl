@@ -9,6 +9,18 @@ the last number (0.1.Z) is non-breaking; one that raises the middle number
 
 ### Added
 
+- `DetectFitConfig(psf_file = "psf.h5")` fits x, y and z with a PSF learned from data, as PSFLearning or
+  MicroscopePSFs saves it. `psf_z_range` sets the range of z. In simulated movies of isolated molecules
+  with 3000 photons the errors were the best possible ones to within 5 %: 4, 4 and 9 nm in x, y and z.
+- `DetectFitConfig(views = TwoViewConfig(...))` analyzes movies with two images of each molecule, the two
+  polarizations behind a beam splitter or two focal planes, on one camera or on two. Molecules are detected
+  in both views, paired, and fitted in both images at once. A molecule that is bright in one view only is kept.
+  Each run checks the registration between the views with molecules fitted in each view by itself, and warns when
+  it is wrong; in simulated movies of 216 molecules it noticed errors of 15 nm. `stats.md`, two new figures and
+  `DetectFitInfo.two_views` give the numbers. Saved files keep the background of the second view. The guide has a
+  page on both, "Learned PSF & Two Views".
+- The grouping step takes localizations with a z position. It groups them by x and y, as `BaGoLConfig` can, and says
+  that z was left out. It stopped with an error before.
 - Detection compares the camera's gain map with the images, and warns when the map does not fit them. A
   gain taken from the variance of the counts against their mean says how noisy a pixel is, not how strongly
   it answers to light. The two differ when the camera evens out its pixels itself, or when the map was

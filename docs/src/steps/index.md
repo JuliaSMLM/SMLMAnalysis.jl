@@ -15,6 +15,7 @@ order, and where each method comes from in the literature.
 | Step | Config | Backed by | What it does |
 |------|--------|-----------|--------------|
 | [Detection & Fitting](@ref "Detection & Fitting") | `DetectFitConfig` | SMLMBoxer + GaussMLE | Detect ROIs in raw frames and fit a PSF to each → the initial localizations |
+| [Learned PSF & Two Views](@ref) | `DetectFitConfig` with `psf_file`, `views` | SMLMBoxer + GaussMLE | The same step with a PSF learned from data (x, y, z), and with two images of each molecule |
 | [Quality Filter](@ref) | `FilterConfig` | SMLMAnalysis | Threshold on photons, precision, p-value, PSF width, z |
 | [Intensity Filter](@ref) | `IntensityFilterConfig` | SMLMAnalysis | Reject multi-emitter events via a Poisson upper-tail test |
 | [Frame Connection](@ref) | `FrameConnectConfig` | SMLMFrameConnection | Link repeated blinks into single, higher-precision localizations |

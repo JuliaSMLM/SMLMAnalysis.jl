@@ -20,6 +20,8 @@ pipeline on simulated data and shows the output of every step.
 | Set the output detail level (verbosity) | [Running a Pipeline](@ref) |
 | Process multiple files, or chunk one long movie | [Multi-Dataset Acquisitions](@ref) |
 | Analyze multiple color channels and overlay them | [Multi-Channel Analysis](@ref) |
+| Localize in 3D with a learned PSF | [Learned PSF & Two Views](@ref) |
+| Analyze a movie with two images of each molecule (polarizations, focal planes) | [Learned PSF & Two Views](@ref) |
 | Save intermediate state and resume a session later | [I/O & Resume](@ref) |
 | Import SMART / MIC microscope `.h5` data | [I/O & Resume](@ref) |
 | Add a custom step to the pipeline | [Extending the Pipeline](@ref) |
@@ -30,7 +32,7 @@ pipeline on simulated data and shows the output of every step.
 Every pipeline step has a reference page documenting its config fields, the
 algorithm it dispatches to, and the diagnostic outputs it writes:
 
-[Detection & Fitting](@ref) · [Quality Filter](@ref) · [Intensity Filter](@ref) ·
+[Detection & Fitting](@ref) · [Learned PSF & Two Views](@ref) · [Quality Filter](@ref) · [Intensity Filter](@ref) ·
 [Frame Connection](@ref) · [Drift Correction](@ref) · [Density Filter](@ref) ·
 [Rendering](@ref) · [Bayesian Grouping (BaGoL)](@ref) · [Clustering](@ref clustering-step)
 

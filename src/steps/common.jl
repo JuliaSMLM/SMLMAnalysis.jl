@@ -570,7 +570,7 @@ function _write_config_fields!(io::IO, cfg; section::String = "", table_prefix::
         # config nested two deep lands under its parent table, not at the root.
         path = section == "" ? [string(f)] : [split(section, '.')..., string(f)]
         println(io, "\n[$(table_prefix)$(join(_toml_key.(path), '.'))]")
-        println(io, "type = \"$(nameof(typeof(v)))\"")
+        v isa NamedTuple || println(io, "type = \"$(nameof(typeof(v)))\"")
         _write_config_fields!(io, v; section = key, table_prefix = table_prefix)
     end
     return

@@ -118,7 +118,8 @@ underestimated upstream.
 
 ## Notes & caveats
 
-- **2D only.** Localizations with a z position stop the step with an error. In a 3D analysis, leave this step out.
+- **2D only.** Localizations of a 3D fit are grouped by x and y with their uncertainties. z is left out, which a warning and `summary.txt` say: molecules above each other, closer in x and y than the
+  step can separate, are grouped as one. Filter on `z` first to group a layer.
 - **Clean first.** Spurious and multi-emitter fits violate BaGoL's single-emitter
   assumption; filter them out before grouping or they corrupt the count.
 - **Calibrated σ matters.** Underestimated precision over-splits emitters. Prefer

@@ -191,8 +191,11 @@ include("steps/common.jl")  # Shared helpers for steps (step_outdir is an
 
 include("steps/width_rule.jl")  # used by detectfit and filter
 include("steps/gain_map.jl")  # used by detectfit
+include("steps/two_views.jl")  # used by detectfit
+export TwoViewConfig
 include("steps/detectfit.jl")
 export DetectFitConfig
+include("steps/learned_psf.jl")
 
 include("steps/filter.jl")
 export FilterConfig
@@ -273,7 +276,7 @@ export install_agent_guide, uninstall_agent_guide, agent_guide_status
 # — extending Base.show for them would be type piracy.
 Base.show(io::IO, cfg::AbstractMultiTargetStep) = _show_config(io, cfg)
 for T in (
-        AnalysisConfig, MultiTargetConfig, DetectFitConfig,
+        AnalysisConfig, MultiTargetConfig, DetectFitConfig, TwoViewConfig,
         FilterConfig, DensityFilterConfig, IntensityFilterConfig,
     )
     @eval Base.show(io::IO, cfg::$T) = _show_config(io, cfg)

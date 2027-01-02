@@ -260,6 +260,42 @@ Whether the camera's gain map explains the differences between neighboring pixel
 end
 
 """
+    TwoViewInfo <: AbstractSMLMInfo
+
+What the two views of a movie say about each other (`DetectFitInfo.two_views`).
+
+- `n_both`, `n_view1`, `n_view2`: molecules found in both views, in view 1 only, and in view 2 only. All are fitted in both images.
+- `n_outside`: molecules left out because their place in the other view lies outside it.
+- `n_checked`: molecules found in both views whose position was also fitted in each view by itself, to check the registration.
+- `shift_nm`, `shift_error_nm`: how far view 2 lies from where the registration puts it, in x and y at the middle of these molecules, and
+  the standard error. NaN with fewer than 5 of them.
+- `turn_mrad`, `scale_percent`: the same for a turn and for a scale. NaN with fewer than 20.
+- `scatter`: how far single molecules lie from that, in units of their stated errors: 1 when these errors are right.
+- `mismatch_nm`, `mismatch_error_nm`: the distance between the views that the registration leaves, rms over the field, and its error.
+- `shift_by_dataset_nm`: the shift of each dataset, 2 rows (x, y), one column for each; NaN with fewer than 20 molecules.
+- `share1`, `share1_psf`: the share of the light in view 1, the median over these molecules, and the one the PSF was learned with.
+- `problem`: what is wrong with the registration; empty when nothing was noticed.
+"""
+@kwdef struct TwoViewInfo <: SMLMCore.AbstractSMLMInfo
+    n_both::Int = 0
+    n_view1::Int = 0
+    n_view2::Int = 0
+    n_outside::Int = 0
+    n_checked::Int = 0
+    shift_nm::NTuple{2, Float64} = (NaN, NaN)
+    shift_error_nm::NTuple{2, Float64} = (NaN, NaN)
+    turn_mrad::Float64 = NaN
+    scale_percent::Float64 = NaN
+    scatter::Float64 = NaN
+    mismatch_nm::Float64 = NaN
+    mismatch_error_nm::Float64 = NaN
+    shift_by_dataset_nm::Matrix{Float64} = zeros(2, 0)
+    share1::Float64 = NaN
+    share1_psf::Float64 = NaN
+    problem::String = ""
+end
+
+"""
     DetectFitInfo <: AbstractSMLMInfo
 
 Info from combined detection and fitting step.
@@ -281,6 +317,9 @@ p-value of isolated fits. `nothing` in results built without it.
 
 `gain_check` says whether the camera's gain map fits the images (a `SMLMAnalysis.GainMapCheck`). `nothing` for a camera
 without one.
+
+`two_views` holds what the two views say about each other (a `SMLMAnalysis.TwoViewInfo`): how many molecules were found in
+each, and whether the registration between them is right. `nothing` for one view.
 """
 @kwdef struct DetectFitInfo <: SMLMCore.AbstractSMLMInfo
     boxes_info::Vector{SMLMBoxer.BoxesInfo}
@@ -295,9 +334,12 @@ without one.
     n_out_of_field::Int = 0
     width_stats::Union{WidthStats, Nothing} = nothing
     gain_check::Union{GainMapCheck, Nothing} = nothing
+    two_views::Union{TwoViewInfo, Nothing} = nothing
 end
 
 # Back-compat constructors (older positional forms default newer fields)
+DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field, width_stats, gain_check) =
+    DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field, width_stats, gain_check, nothing)
 DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field, width_stats) =
     DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field, width_stats, nothing)
 DetectFitInfo(boxes_info, fit_info, n_datasets, n_rois, n_fits, n_frames_per_dataset, elapsed_s, selected_source_indices, n_nonfinite, n_out_of_field) =

@@ -10,7 +10,8 @@ how to analyze every channel with its own pipeline and then run cross-channel
 steps (composite renders, alignment, cross-correlation) that operate on all
 channels together. The orchestrator is `MultiTargetConfig`; if you are new to the
 single-channel flow, read [The Pipeline Model](@ref) and [Running a Pipeline](@ref)
-first.
+first. Two images of the *same* molecules, polarizations or focal planes, are something
+else: one channel, fitted in both images at once ([Learned PSF & Two Views](@ref)).
 
 ## The `MultiTargetConfig`
 

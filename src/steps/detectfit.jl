@@ -25,6 +25,12 @@ localizations via GaussMLE in a single step, with per-dataset processing.
 - `boxer::BoxerConfig`: Detection parameters (boxsize, min_photons, psf_sigma, etc.)
 - `fitter::GaussMLEConfig`: Fitting parameters (psf_model, iterations, constraints, etc.)
 
+# Learned PSF, and two views
+- `psf_file`: a PSF to fit with in x, y and z, saved by PSFLearning or `MicroscopePSFs.save_psf`: a 3D `SplinePSF`,
+  or the `MultiChannelPSF` of two views. It takes the place of `fitter.psf_model`, which then stays at its default
+- `psf_z_range`: the range of z to fit in, microns, such as `(-0.6, 0.6)`; `nothing` takes all that the PSF covers
+- `views`: a [`TwoViewConfig`](@ref), for a movie with two images of each molecule (polarizations, or focal planes)
+
 # Data Source Keywords (for file-based workflows)
 - `path`: Single H5 file path
 - `paths`: Vector of H5 file paths (one per dataset)
@@ -91,12 +97,19 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
     # per-gallery-frame MP4s written under <step>/frame_movies/. nothing -> 20 fps fallback.
     movie_fps::Union{Float64, Nothing} = nothing
 
+    # A learned PSF in place of fitter.psf_model, and the range of z to fit in
+    psf_file::Union{String, Nothing} = nothing
+    psf_z_range::Union{Tuple{Float64, Float64}, Nothing} = nothing
+
+    # Two images of each molecule
+    views::Union{TwoViewConfig, Nothing} = nothing
+
     # `datasets` accepts any AbstractVector{Int} at the call site (e.g. a UnitRange
     # like `1:19`) but is stored as a concrete Vector{Int} so the field type isn't
     # the abstract AbstractVector{Int}.
     function DetectFitConfig(
             boxer, fitter, camera, path, paths, dataset_frames,
-            datasets, h5_format, pixel_size, qe, gain, movie_fps
+            datasets, h5_format, pixel_size, qe, gain, movie_fps, psf_file, psf_z_range, views
         )
         path !== nothing && paths !== nothing && throw(
             ArgumentError(
@@ -117,13 +130,26 @@ attribute decides the stored layout; legacy untagged SMART and MATLAB MIC files 
         gain in (:map, :uniform) || throw(
             ArgumentError("DetectFitConfig.gain must be :map (the gain of each pixel) or :uniform (one gain for all pixels), not :$gain")
         )
+        psf_z_range === nothing || (psf_file !== nothing && all(isfinite, psf_z_range) && psf_z_range[1] < psf_z_range[2]) || throw(
+            ArgumentError("DetectFitConfig.psf_z_range is the lowest and the highest z to fit, in microns, with the PSF of psf_file; got $psf_z_range" * (psf_file === nothing ? " without a psf_file" : ""))
+        )
+        if views !== nothing && views.paths2 !== nothing
+            n = path !== nothing ? 1 : paths !== nothing ? length(paths) : 0
+            length(views.paths2) == n || throw(
+                ArgumentError("TwoViewConfig.paths2 gives $(length(views.paths2)) files for view 2, and DetectFitConfig's path or paths $n for view 1; they belong together one by one")
+            )
+        end
         new(
             boxer, fitter, camera, path, paths, dataset_frames,
             datasets === nothing ? nothing : collect(Int, datasets),
-            h5_format, pixel_size, qe, gain, movie_fps
+            h5_format, pixel_size, qe, gain, movie_fps, psf_file, psf_z_range, views
         )
     end
 end
+
+# The images of two views that two cameras took: one stack for each dataset in both, or a single dataset.
+const _ImagePair = Tuple{Vector{<:AbstractArray{<:Real, 3}}, Vector{<:AbstractArray{<:Real, 3}}}
+const _StackPair = Tuple{AbstractArray{<:Real, 3}, AbstractArray{<:Real, 3}}
 
 # Remove this empty-batch guard once GaussMLE returns an empty result for an empty batch.
 _empty_gaussmle_fit_info() = GaussMLE.GaussMLEFitInfo(0.0, :cpu, -1, 0, 0, 0, 0, 0)  # -1: GaussMLE's CPU device id
@@ -155,7 +181,7 @@ fit itself, and a NaN `pvalue` is already rejected by the optional FilterConfig
 `pvalue` range where that matters.
 """
 const _NONFINITE_CHECK_FIELDS = (
-    :x, :y, :z, :photons, :bg, :σ_x, :σ_y, :σ_z, :σ_xy, :σ_xz, :σ_yz, :σ, :σx, :σy,
+    :x, :y, :z, :photons, :bg, :bg2, :σ_x, :σ_y, :σ_z, :σ_xy, :σ_xz, :σ_yz, :σ, :σx, :σy,
 )
 
 """
@@ -199,6 +225,8 @@ Run combined detection and fitting on image data.
 - `camera::AbstractCamera`: Camera model
 - `cfg::DetectFitConfig`: Detection and fitting configuration
 
+With a camera for each of two views, `data` is a pair, the stacks of view 1 and those of view 2 (see [`TwoViewConfig`](@ref)).
+
 # Keywords
 - `outdir::Union{String,Nothing}=nothing`: Output directory for results
 - `step_number::Int=1`: Step number in the pipeline
@@ -208,12 +236,13 @@ Run combined detection and fitting on image data.
 `(smld::BasicSMLD, info::DetectFitInfo)`
 """
 function detectfit(
-        data::Vector{<:AbstractArray{<:Real, 3}}, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig;
+        data::Union{Vector{<:AbstractArray{<:Real, 3}}, _ImagePair}, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig;
         outdir::Union{String, Nothing} = nothing,
         step_number::Int = 1,
         verbose::Int = Verbosity.STANDARD,
         checkpoint::Int = Checkpoint.EXPENSIVE
     )
+    cfg = _resolve_psf(cfg, camera)
     v = verbose
     dir = step_outdir(outdir, step_number, cfg)
 
@@ -223,16 +252,32 @@ function detectfit(
 
     # Apply dataset selection (Option C: uniform across all source modes)
     selected_indices = cfg.datasets === nothing ? nothing : collect(cfg.datasets)
+    (data, camera2_of) = _with_second_view(data, cfg)
     data = _select_sources(data, cfg.datasets)
     n_datasets_val = length(data)
 
-    v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg))" n_datasets = n_datasets_val psf_model = typeof(cfg.fitter.psf_model)
+    v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg))" n_datasets = n_datasets_val psf_model = _model_name(cfg.fitter.psf_model)
 
     # `data` is already materialized; the core iterates it directly.
     return _detectfit_core(
         data, camera, cfg; outdir = outdir, dir = dir, v = v, checkpoint = checkpoint,
-        n_datasets_val = n_datasets_val, selected_indices = selected_indices
+        n_datasets_val = n_datasets_val, selected_indices = selected_indices, camera2_of
     )
+end
+
+# The stacks of both views dataset by dataset, and the camera of view 2; the images as they are when one camera took them all.
+function _with_second_view(data, cfg::DetectFitConfig)
+    own_camera = cfg.views !== nothing && cfg.views.camera2 !== nothing
+    if !(data isa _ImagePair)
+        own_camera && throw(ArgumentError("TwoViewConfig has a camera for view 2, so the images must be a pair: (images of view 1, images of view 2)"))
+        return data, nothing
+    end
+    own_camera || throw(
+        ArgumentError("the images are a pair, those of two views, but DetectFitConfig has no camera for the second: set views = TwoViewConfig(camera2 = ...) and a psf_file")
+    )
+    (first_view, second_view) = data
+    length(first_view) == length(second_view) || throw(ArgumentError("view 1 has $(length(first_view)) datasets and view 2 has $(length(second_view))"))
+    return collect(zip(first_view, second_view)), Returns(cfg.views.camera2)
 end
 
 # How to get the counts of a TIFF from what TiffImages returns: gray pixels and the number type of the file.
@@ -313,6 +358,32 @@ function _threshold_text(t)
     return text
 end
 
+# What was checked of a camera so far, over the datasets.
+@kwdef mutable struct _CameraChecks
+    counts_problem::String = ""          # a camera's counts given as photons; said once, before the fits
+    gain_check::Union{GainMapCheck, Nothing} = nothing       # the last check of a gain map
+    checked_gain::Any = nothing          # the map that needs none any more
+end
+
+# Check a dataset's camera against its images, and mark the pixels it says are stuck. `where` opens the message on the gain map.
+function _check_camera!(checks::_CameraChecks, images, camera, from_file, where)
+    if isempty(checks.counts_problem)
+        checks.counts_problem = _counts_problem(camera, images, from_file)
+        isempty(checks.counts_problem) || @warn "detectfit: $(checks.counts_problem)"
+    end
+    camera = _mark_stuck_pixels(camera)
+    # Each gain map until it is settled, and none after the first that does harm: one warning is enough.
+    if (checks.gain_check === nothing || !_does_harm(checks.gain_check)) && !isequal(_gain_of(camera), checks.checked_gain)
+        found = _check_gain_map(images, camera)
+        if found !== nothing
+            checks.gain_check = found
+            _is_settled(found) && (checks.checked_gain = _gain_of(camera))
+            _does_harm(found) && @warn "detectfit: $where$(_gain_map_problem(found))"
+        end
+    end
+    return camera
+end
+
 # Shared core for both the in-memory and file-based detectfit paths. `image_stacks`
 # is any iterable yielding one image stack per dataset — a materialized Vector (in
 # memory) or a lazy generator that loads one file at a time (file-based). The two
@@ -320,11 +391,12 @@ end
 # per-dataset detect/fit loop through overlay assembly, the SMLD build, and output
 # writing lives here. `camera` is that of the first dataset, which the result carries;
 # `camera_of(ds)` is that of dataset `ds`, `nothing` when one camera counts for all.
+# With a second camera for the second view, each element is a pair of stacks and `camera2_of(ds)` is that camera.
 function _detectfit_core(
         image_stacks, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig;
         outdir::Union{String, Nothing}, dir::Union{String, Nothing},
         v::Int, checkpoint::Int, n_datasets_val::Int,
-        selected_indices::Union{Vector{Int}, Nothing}, from_file::Bool = false, camera_of = nothing
+        selected_indices::Union{Vector{Int}, Nothing}, from_file::Bool = false, camera_of = nothing, camera2_of = nothing
     )
     chosen_gain(camera) = cfg.gain === :uniform ? _uniform_gain(camera) : camera
     camera = chosen_gain(camera)
@@ -339,8 +411,8 @@ function _detectfit_core(
     total_rois = 0
     total_fits = 0
     total_out_of_field = 0
-    counts_problem = ""          # a camera's counts given as photons; said once, before the fits
-    gain_check, checked_gain = nothing, nothing      # the last check of a gain map, and the map that needs none any more
+    checks, checks2 = _CameraChecks(), _CameraChecks()       # of the camera, and of a second one
+    view_counts, view_differences, view_offsets = (n_both = 0, n_view1 = 0, n_view2 = 0, n_outside = 0), _ViewDifference[], _ViewOffsets()
     brightest = -Inf             # largest pixel of the datasets in which nothing was detected
     calibrations = @NamedTuple{gain::Float64, offset::Float64, readnoise::Float64}[]      # of each dataset, when they have their own
 
@@ -356,6 +428,7 @@ function _detectfit_core(
     sample_roi_y = Int[]
     sample_roi_frames = Int[]       # remapped to 1:n_total_samples for indexing sample_images
     sample_ds_frames = Tuple{Int, Int}[]  # (dataset, frame in dataset) of each sampled frame
+    sample_slices2, sample_roi2_x, sample_roi2_y = [], Int[], Int[]       # the same frames and boxes in view 2
     samples_collected = 0
     # With more datasets than samples, take one frame from each of n_sample_frames datasets
     # spread from the first to the last, not from the first n_sample_frames datasets.
@@ -365,31 +438,32 @@ function _detectfit_core(
     sample_movie_starts = Int[]           # frame in dataset of each window's first frame
 
     t = @elapsed begin
-        for (ds, images) in enumerate(image_stacks)
+        for (ds, stack) in enumerate(image_stacks)
+            images, images2 = stack isa Tuple ? stack : (stack, nothing)
             n_frames_ds = size(images, 3)
             n_frames_per_dataset = max(n_frames_per_dataset, n_frames_ds)
             push!(frames_per_dataset, n_frames_ds)
             camera_ds = camera_of === nothing ? camera : chosen_gain(camera_of(ds))
             camera_of === nothing || push!(calibrations, map(_usual_value, (; camera_ds.gain, camera_ds.offset, camera_ds.readnoise)))
-            if isempty(counts_problem)
-                counts_problem = _counts_problem(camera_ds, images, from_file)
-                isempty(counts_problem) || @warn "detectfit: $counts_problem"
-            end
-            camera_ds = _mark_stuck_pixels(camera_ds)
-            # Each gain map until it is settled, and none after the first that does harm: one warning is enough.
-            if (gain_check === nothing || !_does_harm(gain_check)) && !isequal(_gain_of(camera_ds), checked_gain)
-                found = _check_gain_map(images, camera_ds)
-                if found !== nothing
-                    gain_check = found
-                    _is_settled(found) && (checked_gain = _gain_of(camera_ds))
-                    _does_harm(found) && @warn "detectfit: $(n_datasets_val == 1 ? "" : "dataset $ds: ")$(_gain_map_problem(found))"
-                end
-            end
+            dataset_text = n_datasets_val == 1 ? "" : "dataset $ds: "
+            camera_ds = _check_camera!(checks, images, camera_ds, from_file, dataset_text)
+            camera2_ds = images2 === nothing ? nothing : _check_camera!(checks2, images2, chosen_gain(camera2_of(ds)), from_file, dataset_text * "camera of view 2: ")
 
             v >= Verbosity.PROGRESS && @info "  Dataset $ds: $(size(images)) images"
 
-            # Detect (tuple-pattern: returns (ROIBatch, BoxesInfo))
-            (roi_batch, boxes_info) = SMLMBoxer.getboxes(images, camera_ds, cfg.boxer)
+            # Detect (tuple-pattern: returns (ROIBatch, BoxesInfo)). `rois` is what the fit gets: the boxes, or those of both views.
+            if cfg.views === nothing
+                (rois, boxes_info) = SMLMBoxer.getboxes(images, camera_ds, cfg.boxer)
+                roi_batch = rois
+            else
+                images, camera_ds, images2, camera2_ds = _split_views(cfg.views, images, camera_ds, images2, camera2_ds)
+                distance = _pair_distance(cfg.views, cfg.boxer, camera_ds)
+                (rois, boxes_info, seen, found, offsets) = _boxes_in_two_views(images, camera_ds, images2, camera2_ds, cfg.fitter.psf_model.registration, cfg.boxer, distance)
+                roi_batch = first(rois)
+                view_counts = map(+, view_counts, found)
+                append!(view_offsets, offsets)
+                append!(view_differences, _view_differences(rois, seen, cfg.fitter, ds))
+            end
             push!(all_boxes_info, boxes_info)
             n_rois = length(roi_batch)
             total_rois += n_rois
@@ -403,7 +477,7 @@ function _detectfit_core(
                 n_fits = 0
                 n_out_of_field = 0
             else
-                (smld_ds, fit_info) = GaussMLE.fit(roi_batch, cfg.fitter)
+                (smld_ds, fit_info) = GaussMLE.fit(rois, cfg.fitter)
                 n_fits = length(smld_ds.emitters)
                 n_out_of_field = _drop_out_of_field_emitters!(smld_ds.emitters, smld_ds.camera)
             end
@@ -424,6 +498,7 @@ function _detectfit_core(
                 for idx in idxs
                     push!(sample_image_slices, collect(images[:, :, idx]))
                     push!(sample_ds_frames, (ds, idx))
+                    rois isa Tuple && push!(sample_slices2, collect(images2[:, :, idx]))
                     if v >= Verbosity.DEBUG
                         # 100-frame window kept in-block (shifted if idx near the block end);
                         # the gallery frame idx is always within it. Order matches sample_ds_frames.
@@ -440,6 +515,10 @@ function _detectfit_core(
                         push!(sample_roi_x, roi_batch.x_corners[ri])
                         push!(sample_roi_y, roi_batch.y_corners[ri])
                         push!(sample_roi_frames, frame_to_sample[f])
+                        if rois isa Tuple
+                            push!(sample_roi2_x, last(rois).x_corners[ri])
+                            push!(sample_roi2_y, last(rois).y_corners[ri])
+                        end
                     end
                 end
                 samples_collected += n_this
@@ -477,6 +556,13 @@ function _detectfit_core(
         end
     end
 
+    two_views = nothing
+    if cfg.views !== nothing
+        camera = _view_camera(camera, cfg.views.region1, cfg.views.origin)      # positions are in view 1
+        two_views = _two_view_info(view_differences, view_offsets, view_counts, cfg.fitter.psf_model, _pair_distance(cfg.views, cfg.boxer, camera), n_datasets_val)
+        isempty(two_views.problem) || @warn "detectfit: $(two_views.problem)"
+    end
+
     # Concatenate the per-dataset (already concretely-typed) emitter vectors. A
     # single fitter yields one concrete emitter type across every dataset, so this
     # vcat produces a concrete Vector{E} directly -- no AbstractEmitter[] narrowing
@@ -493,6 +579,7 @@ function _detectfit_core(
                 "($total_rois ROIs detected, 0 fits). Common causes: detection threshold too " *
                 "high, boxsize too small, or a camera gain/offset mismatch. Check " *
                 "BoxerConfig (psf_sigma, min_photons) and the camera calibration." *
+                (two_views === nothing || two_views.n_outside == 0 ? "" : " $(two_views.n_outside) molecules were left out because the registration puts them outside the other view.") *
                 (
                 0 < brightest <= 1 ? " No pixel is above $(round(brightest, sigdigits = 3)): a TIFF opened with TiffImages holds " *
                     "gray values from 0 to 1, and $(_tiff_counts(UInt16)) gives the counts of a 16-bit file." : ""
@@ -512,7 +599,7 @@ function _detectfit_core(
             "$total_out_of_field outside the camera); returning an empty result."
     end
 
-    problem = isempty(counts_problem) ? _noise_problem(emitters, camera) : ""
+    problem = isempty(checks.counts_problem) ? _noise_problem(emitters, camera) : ""
     isempty(problem) || @warn "detectfit: $problem"
 
     set_width = cfg.boxer.psf_sigma
@@ -529,7 +616,7 @@ function _detectfit_core(
         n_frames_per_dataset = n_frames_per_dataset, elapsed_s = t,
         selected_source_indices = selected_indices, n_nonfinite = n_nonfinite,
         n_out_of_field = total_out_of_field, width_stats = _width_stats(smld, frames_per_dataset, set_width),
-        gain_check = gain_check
+        gain_check = checks.gain_check, two_views = two_views
     )
 
     if dir !== nothing
@@ -539,6 +626,8 @@ function _detectfit_core(
             sample_images, sample_roi_batch, sample_original_frames,
             detect_info, calibrations
         )
+        two_views === nothing || v < Verbosity.STANDARD ||
+            _save_two_view_figures(dir, sample_slices2, sample_roi2_x, sample_roi2_y, sample_roi_frames, cfg.boxer.boxsize, sample_abs_frames, view_differences, two_views)
 
         if v >= Verbosity.DEBUG && !isempty(sample_movie_stacks)
             _write_detection_frame_movies(
@@ -569,6 +658,7 @@ Convenience method for a single image stack. Wraps into a 1-element vector.
 function detectfit(images::AbstractArray{<:Real, 3}, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig; kwargs...)
     return detectfit([images], camera, cfg; kwargs...)
 end
+detectfit(images::_StackPair, camera::SMLMCore.AbstractCamera, cfg::DetectFitConfig; kwargs...) = detectfit(map(stack -> [stack], images), camera, cfg; kwargs...)
 
 """
     detectfit(camera, cfg; kwargs...) -> (smld, info)
@@ -590,6 +680,7 @@ end
 # With `own_calibration`, each file is fitted with the calibration it holds, and `camera` is that of the first one.
 function _detectfit_files(camera, cfg::DetectFitConfig, own_calibration::Bool; outdir, step_number, verbose, checkpoint)
     (cfg.path !== nothing || cfg.paths !== nothing) || throw(ArgumentError("File-based detectfit requires path or paths in config"))
+    cfg = _resolve_psf(cfg, camera)
     sources = _resolve_file_sources(cfg)
 
     # Apply dataset selection (Option C: uniform across all source modes)
@@ -600,7 +691,7 @@ function _detectfit_files(camera, cfg::DetectFitConfig, own_calibration::Bool; o
     dir = step_outdir(outdir, step_number, cfg)
     n_datasets_val = length(sources)
 
-    v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg)) [file-based]" n_datasets = n_datasets_val psf_model = typeof(cfg.fitter.psf_model)
+    v >= Verbosity.PROGRESS && @info "[$step_number] $(step_name(cfg)) [file-based]" n_datasets = n_datasets_val psf_model = _model_name(cfg.fitter.psf_model)
     paths = [s.path for s in sources]
     own_calibration = own_calibration && length(unique(paths)) > 1
     problem = own_calibration ? "" : _calibration_problem(camera, [s.path for s in sources if s.format === :mic])
@@ -608,12 +699,33 @@ function _detectfit_files(camera, cfg::DetectFitConfig, own_calibration::Bool; o
 
     # Lazy per-dataset load: the generator loads one stack at a time as the core
     # iterates, so only a single dataset is resident in memory at once.
-    image_stacks = (_load_source(source, v) for source in sources)
+    sources2, camera2_of = _second_sources(cfg, own_calibration || cfg.camera === nothing)
+    sources2 === nothing || length(sources2) == length(sources) ||
+        throw(ArgumentError("TwoViewConfig.paths2: the files of view 2 hold $(length(sources2)) datasets, those of view 1 $(length(sources))"))
+    image_stacks = sources2 === nothing ? (_load_source(source, v) for source in sources) :
+        ((_load_source(a, v), _load_source(b, v)) for (a, b) in zip(sources, sources2))
     return _detectfit_core(
         image_stacks, camera, cfg; outdir = outdir, dir = dir, v = v, checkpoint = checkpoint,
         n_datasets_val = n_datasets_val, selected_indices = selected_indices, from_file = true,
-        camera_of = own_calibration ? _file_cameras(cfg, paths, camera) : nothing
+        camera_of = own_calibration ? _file_cameras(cfg, paths, camera) : nothing, camera2_of
     )
+end
+
+# The files of view 2 when it has a camera of its own, and that camera for each dataset: the one given, or the calibration in each
+# file. `nothing` twice when both views are on one camera.
+function _second_sources(cfg::DetectFitConfig, from_calibration::Bool)
+    (cfg.views === nothing || (cfg.views.paths2 === nothing && cfg.views.camera2 === nothing)) && return nothing, nothing
+    files = cfg.views.paths2
+    files === nothing && throw(ArgumentError("TwoViewConfig has a camera for view 2, but no files of it: give paths2"))
+    other = DetectFitConfig(;
+        (f => getfield(cfg, f) for f in fieldnames(DetectFitConfig) if !(f in (:path, :paths, :views)))...,
+        path = cfg.path === nothing ? nothing : only(files), paths = cfg.paths === nothing ? nothing : files
+    )
+    sources = _select_sources(_resolve_file_sources(other), cfg.datasets)
+    cfg.views.camera2 === nothing || return sources, Returns(cfg.views.camera2)
+    from_calibration && cfg.pixel_size !== nothing || throw(ArgumentError("TwoViewConfig.paths2 needs camera2, the camera of view 2"))
+    paths = [s.path for s in sources]
+    return sources, _file_cameras(cfg, paths, _camera_from_file(cfg, first(paths)))
 end
 
 # The camera of each dataset, built from the calibration in its own file, `paths[ds]`. Every file is looked at before the
@@ -808,13 +920,14 @@ _step_summary(info::DetectFitInfo) = Dict{Symbol, Any}(
 Run combined detection and fitting. Camera must be set in `cfg.camera`.
 """
 function analyze(
-        data::Vector{<:AbstractArray{<:Real, 3}}, cfg::DetectFitConfig;
+        data::Union{Vector{<:AbstractArray{<:Real, 3}}, _ImagePair}, cfg::DetectFitConfig;
         outdir = nothing, step_number::Int = 1, verbose::Int = Verbosity.STANDARD,
         checkpoint::Int = Checkpoint.EXPENSIVE
     )
-    camera = _auto_camera(cfg, length(data))
+    n_stacks = length(data isa _ImagePair ? first(data) : data)
+    camera = _auto_camera(cfg, n_stacks)
     if cfg.camera === nothing && cfg.paths !== nothing
-        problem = _calibration_problem(camera, _dataset_files(cfg, length(data)))
+        problem = _calibration_problem(camera, _dataset_files(cfg, n_stacks))
         isempty(problem) || @warn "detectfit: $problem"
     end
     t = @elapsed (smld, detect_info) = detectfit(
@@ -831,6 +944,7 @@ function analyze(
     )
     return analyze([images], cfg; outdir = outdir, step_number = step_number, verbose = verbose, checkpoint = checkpoint)
 end
+analyze(images::_StackPair, cfg::DetectFitConfig; kwargs...) = analyze(map(stack -> [stack], images), cfg; kwargs...)
 
 """File-based dispatch for pipeline use: `analyze(nothing, DetectFitConfig(path=...))`.
 Routes to file-based `analyze(cfg::DetectFitConfig)` when no data is provided."""
@@ -1025,6 +1139,7 @@ function _save_detectfit_outputs!(
 
     # Write DetectFit totals, then append upstream per-dataset info sections.
     _save_info!(dir, detect_info)
+    detect_info.two_views === nothing || _save_info!(dir, detect_info.two_views; section = "two_views")
     all_boxes_info, all_fit_info = detect_info.boxes_info, detect_info.fit_info
     n_ds = length(all_boxes_info)
     if n_ds == 1
@@ -1038,7 +1153,7 @@ function _save_detectfit_outputs!(
     end
 
     return if v >= Verbosity.STANDARD
-        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field, n_nonfinite = detect_info.n_nonfinite, n_converged = sum(i -> i.n_converged, all_fit_info), width_stats = detect_info.width_stats, gain_check = detect_info.gain_check)
+        _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = detect_info.n_out_of_field, n_nonfinite = detect_info.n_nonfinite, n_converged = sum(i -> i.n_converged, all_fit_info), width_stats = detect_info.width_stats, gain_check = detect_info.gain_check, two_views = detect_info.two_views)
 
         # Generate detection overlay and save sample cache for filter step
         if sample_images !== nothing && sample_roi_batch !== nothing
@@ -1057,7 +1172,7 @@ end
 
 const _SAMPLE_CACHE = "detectfit_samples.jld2"
 
-function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, n_nonfinite = 0, n_converged = nothing, width_stats = nothing, gain_check = nothing)
+function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n_frames_per_dataset; n_out_of_field = 0, n_nonfinite = 0, n_converged = nothing, width_stats = nothing, gain_check = nothing, two_views = nothing)
     emitters = smld.emitters
     n = length(emitters)
 
@@ -1108,10 +1223,12 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         threshold === nothing || println(io, "- detection threshold: $(_threshold_text(threshold))")
         println(io, "")
         println(io, "## Fit Parameters")
-        println(io, "- psf_model: $(typeof(cfg.fitter.psf_model))")
+        println(io, "- psf_model: $(_model_name(cfg.fitter.psf_model))")
         println(io, "- iterations: at most $(cfg.fitter.iterations)")
         cfg.gain === :uniform && println(io, "- gain: one for all pixels")
         gain_check === nothing || println(io, "- gain map: $(_gain_check_text(gain_check))$(_does_harm(gain_check) ? ". **The map does not fit the images.** $_GAIN_ADVICE" : "")")
+        cfg.psf_file === nothing || println(io, "- psf_file: $(cfg.psf_file)")
+        two_views === nothing || _write_two_views(io, two_views)
         if isempty(emitters)
             println(io, "\nNo localizations remain after fit cleanup.")
             return
@@ -1124,6 +1241,11 @@ function _write_detectfit_stats(dir, smld, cfg, t, n_rois, n_fits, n_datasets, n
         println(io, "| Background | $(round(median(bg), digits = 1)) | $(round(quantile(bg, 0.05), digits = 1)) | $(round(quantile(bg, 0.95), digits = 1)) |")
         println(io, "| σ_x (nm) | $(round(median(σ_x) * 1000, digits = 1)) | $(round(quantile(σ_x, 0.05) * 1000, digits = 1)) | $(round(quantile(σ_x, 0.95) * 1000, digits = 1)) |")
         println(io, "| σ_y (nm) | $(round(median(σ_y) * 1000, digits = 1)) | $(round(quantile(σ_y, 0.05) * 1000, digits = 1)) | $(round(quantile(σ_y, 0.95) * 1000, digits = 1)) |")
+        if cfg.fitter.psf_model isa _TabulatedModel
+            z, σ_z = [e.z for e in emitters], [e.σ_z for e in emitters]
+            println(io, "| z (nm) | $(round(median(z) * 1000, digits = 0)) | $(round(quantile(z, 0.05) * 1000, digits = 0)) | $(round(quantile(z, 0.95) * 1000, digits = 0)) |")
+            println(io, "| σ_z (nm) | $(round(median(σ_z) * 1000, digits = 1)) | $(round(quantile(σ_z, 0.05) * 1000, digits = 1)) | $(round(quantile(σ_z, 0.95) * 1000, digits = 1)) |")
+        end
         println(io, "")
         println(io, "## P-value")
         pval_pass = sum(pvalue .> 0.001) / n
